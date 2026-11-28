@@ -180,8 +180,6 @@ export function PositionDetailPanel({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-terminal-text">{position.symbol}</h3>
-            <Badge tone="accent">{position.exchange}</Badge>
-            <Badge>{position.market}</Badge>
             <Badge tone={isShort ? 'negative' : 'positive'}>{isShort ? 'Short' : 'Long'}</Badge>
             <span className="truncate text-2xs text-terminal-muted">{position.name}</span>
           </div>

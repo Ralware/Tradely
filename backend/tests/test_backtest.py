@@ -13,7 +13,7 @@ def test_backtest_requires_enough_history():
         "close": np.arange(100) + 10.5,
         "volume": np.full(100, 100_000.0),
     }, index=index)
-    with pytest.raises(ValueError, match="240 daily bars"):
+    with pytest.raises(ValueError, match="240 candles"):
         run_trend_breakout_backtest(frame)
 
 

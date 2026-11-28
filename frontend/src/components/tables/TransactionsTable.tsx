@@ -77,7 +77,6 @@ export function TransactionsTable({
           <tr className="border-b border-terminal-border text-left text-2xs text-terminal-muted">
             <th className="py-1.5 pr-3 font-medium">Time</th>
             <th className="py-1.5 pr-3 font-medium">Symbol</th>
-            <th className="py-1.5 pr-3 font-medium">Exchange</th>
             <th className="py-1.5 pr-3 font-medium">Intent</th>
             <th className="py-1.5 pr-3 text-right font-medium">
               Reference Notional
@@ -125,9 +124,6 @@ export function TransactionsTable({
                       {transaction.instrument_name ?? transaction.name}
                     </p>
                   ) : null}
-                </td>
-                <td className="py-1.5 pr-3 text-terminal-muted">
-                  {transaction.exchange ?? "—"}
                 </td>
                 <td className="py-1.5 pr-3">
                   <Badge

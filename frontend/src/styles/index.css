@@ -206,6 +206,17 @@
     animation: wave-flow 1.15s linear infinite;
   }
 
+  .button-spinner {
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 9999px;
+    animation: button-spin 0.7s linear infinite;
+  }
+
+  @keyframes button-spin {
+    to { transform: rotate(360deg); }
+  }
+
   /* Native selects are appearance-none, so draw the disclosure caret ourselves. */
   .select-caret {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23929292' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");

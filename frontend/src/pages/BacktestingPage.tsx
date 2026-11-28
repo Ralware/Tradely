@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
 import { backtestService } from '../services/backtestService';
-import type { BacktestRequest, BacktestResult, DirectionMode, Instrument, StrategyConfig } from '../types/api';
+import type { BacktestInterval, BacktestRequest, BacktestResult, DirectionMode, Instrument, StrategyConfig } from '../types/api';
 import { formatNumber, formatPercent } from '../utils/format';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
@@ -47,6 +47,13 @@ const COMPARISON_METRICS: Array<{ label: string; value: (item: BacktestResult) =
   },
   { label: 'Max drawdown', value: (item) => formatPercent(item.max_drawdown_pct) },
 ];
+const BACKTEST_INTERVALS: Array<{ value: BacktestInterval; label: string }> = [
+  { value: '15m', label: '15 minutes' },
+  { value: '1h', label: '1 hour' },
+  { value: '4h', label: '4 hours' },
+  { value: '1d', label: '1 day' },
+  { value: '1wk', label: '1 week' },
+];
 
 function readArray(key: string): unknown[] {
   try {
@@ -73,32 +80,14 @@ function isPreset(value: unknown): value is { name: string; config: StrategyConf
   return record(value) && typeof value.name === 'string' && validConfig(value.config);
 }
 
-function isResult(value: unknown): value is BacktestResult {
-  return record(value) && validConfig(value.strategy_config)
-    && ['symbol', 'market', 'strategy', 'strategy_version', 'source'].every(key => typeof value[key] === 'string')
-    && typeof value.data_adjusted === 'boolean'
-    && record(value.strategy_indicators)
-    && Object.values(value.strategy_indicators).every(n => n === null || Number.isFinite(n))
-    && Array.isArray(value.limitations) && value.limitations.every(s => typeof s === 'string')
-    && Array.isArray(value.trades) && value.trades.every(t => record(t)
-      && ['signal_time', 'entry_time', 'exit_time', 'direction', 'exit_reason'].every(key => typeof t[key] === 'string')
-      && ['entry_price', 'exit_price', 'quantity', 'net_pnl', 'total_costs'].every(key => Number.isFinite(t[key])))
-    && Array.isArray(value.equity_curve) && value.equity_curve.every(p =>
-      record(p) && typeof p.timestamp === 'string' && Number.isFinite(p.equity))
-    && ['initial_capital', 'final_equity', 'net_return_pct', 'trade_count'].every(key => Number.isFinite(value[key]))
-    && (value.date_range === undefined || (record(value.date_range)
-      && typeof value.date_range.start === 'string' && typeof value.date_range.end === 'string'))
-    && (value.execution_assumptions === undefined || (record(value.execution_assumptions)
-      && Object.values(value.execution_assumptions).every(v => v === null || typeof v !== 'object')));
-}
-
 export function BacktestingPage() {
   const [instrument, setInstrument] = useState<Pick<Instrument, 'instrument_id' | 'symbol' | 'market' | 'exchange'> | null>({
-    instrument_id: 'india:NSE:RELIANCE', symbol: 'RELIANCE', market: 'india', exchange: 'NSE',
+    instrument_id: 'crypto:BINANCE:BTCUSDT', symbol: 'BTCUSDT', market: 'crypto', exchange: 'BINANCE',
   });
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const [days, setDays] = useState('3650');
+  const [interval, setInterval] = useState<BacktestInterval>('1d');
   const [directionMode, setDirectionMode] = useState<DirectionMode>('long_only');
   const [capital, setCapital] = useState('1000');
   const [riskPercent, setRiskPercent] = useState('0.5');
@@ -111,7 +100,7 @@ export function BacktestingPage() {
   });
   const [presetName, setPresetName] = useState('');
   const [comparisons, setComparisons] = useState<BacktestResult[]>(() => {
-    return readArray('results').slice(-2).filter(isResult);
+    return [];
   });
   const [editorOpen, setEditorOpen] = useState(true);
   const strategyErrors = useMemo(() => {
@@ -129,6 +118,9 @@ export function BacktestingPage() {
   const [loading, setLoading] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    localStorage.removeItem('tradely.backtest.results');
+  }, []);
 
   function persist(key: string, value: unknown) {
     try {
@@ -185,7 +177,7 @@ export function BacktestingPage() {
 
     const payload: BacktestRequest = {
       instrument_id: instrument.instrument_id,
-      interval: '1d',
+      interval,
       days: parsedDays,
       initial_capital: parsedCapital,
       risk_fraction: parsedRisk,
@@ -253,6 +245,7 @@ export function BacktestingPage() {
       comparisons[0].date_range?.start !== comparisons[1].date_range?.start ||
       comparisons[0].date_range?.end !== comparisons[1].date_range?.end ||
       comparisons[0].source !== comparisons[1].source ||
+      comparisons[0].interval !== comparisons[1].interval ||
       comparisons[0].data_adjusted !== comparisons[1].data_adjusted ||
       comparisons[0].direction_mode !== comparisons[1].direction_mode ||
       JSON.stringify(comparisons[0].execution_assumptions) !==
@@ -260,12 +253,12 @@ export function BacktestingPage() {
 
   return (
     <div className="app-page">
-      <PageHeader title="Backtesting" subtitle="Trend breakout · Daily bars · Costs included" />
+      <PageHeader title="Backtesting" subtitle={`Research workspace · Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Costs included`} />
 
       <Card
         className="mb-3"
         title="Backtest Configuration"
-        subtitle="Trend breakout · Daily bars · Execution costs included"
+        subtitle={`Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Latest fetched candle excluded · Execution costs included`}
       >
         <form onSubmit={runBacktest} className="space-y-3">
           <div className="border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wide text-terminal-muted">
@@ -282,8 +275,12 @@ export function BacktestingPage() {
                 inputClassName="h-8"
               />
             </div>
-            <Input label="Market" value={instrument?.market ?? ''} readOnly />
-            <Input label="Exchange" value={instrument?.exchange ?? ''} readOnly />
+            <Select
+              label="Backtest Timeframe"
+              value={interval}
+              onChange={(event) => setInterval(event.target.value as BacktestInterval)}
+              options={BACKTEST_INTERVALS}
+            />
             <Select
               label="Strategy Direction"
               value={directionMode}
@@ -484,7 +481,7 @@ export function BacktestingPage() {
               Run Backtest
             </Button>
             <span className="text-2xs text-terminal-muted">
-              Daily bars only · Execution assumptions are configured above.
+              The newest fetched candle is excluded · Execution assumptions are configured above.
             </span>
           </div>
         </form>
@@ -533,13 +530,13 @@ export function BacktestingPage() {
             <Stat label="Calmar ratio" value={formatNumber(result.calmar_ratio, 2)} hint="Annual growth / maximum drawdown" />
             <Stat label="Turnover" value={formatNumber(result.two_way_turnover_over_starting_capital, 2)} hint="Traded notional / initial capital" />
             <Stat label="Execution costs" value={formatPercent(result.trading_cost_pct_initial_capital)} hint="Fees and slippage / initial capital" />
-            <Stat label="Tradable history" value={result.effective_bars == null ? '�' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
+            <Stat label="Tradable history" value={result.effective_bars == null ? '�' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
             <Stat label="Sharpe (Annualised)" value={formatNumber(result.sharpe_daily_annualized, 2)} hint="Daily Returns" />
             <Stat label="Sortino (Annualised)" value={formatNumber(result.sortino_daily_annualized, 2)} hint="Daily Returns" />
             <Stat
               label="Costs per Side"
               value={`${formatNumber(result.cost_bps_per_side, 2)} bps`}
-              hint={result.data_adjusted ? 'Adjusted Data' : 'Unadjusted Data'}
+              hint={result.data_adjusted === true ? 'Adjusted Data' : result.data_adjusted === false ? 'Unadjusted Data' : 'Adjustment status unknown'}
             />
           </div>
 
@@ -621,7 +618,7 @@ export function BacktestingPage() {
             </div>
             <p className="mt-2 text-2xs leading-relaxed text-terminal-muted">
               {result.date_range?.start} — {result.date_range?.end} · {result.source} ·{' '}
-              {result.data_adjusted ? 'Adjusted' : 'Unadjusted'} data · Capital{' '}
+              {result.data_adjusted === true ? 'Adjusted' : result.data_adjusted === false ? 'Unadjusted' : 'Adjustment status unknown'} data · Capital{' '}
               {result.execution_assumptions?.initial_capital} · Risk{' '}
               {Number(result.execution_assumptions?.risk_fraction ?? 0) * 100}% · Max position{' '}
               {Number(result.execution_assumptions?.max_position_fraction ?? 0) * 100}% · Commission{' '}

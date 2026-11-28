@@ -15,6 +15,7 @@ Market = Literal["india", "global", "crypto"]
 TransactionIntent = Literal["BUY", "SELL", "SELL_SHORT", "BUY_TO_COVER"]
 Side = TransactionIntent
 DirectionMode = Literal["long_only", "short_only", "long_short"]
+BacktestInterval = Literal["15m", "1h", "4h", "1d", "1wk"]
 PositionDirection = Literal["LONG", "SHORT"]
 AssetType = Literal["equity", "crypto"]
 QuoteFreshness = Literal[
@@ -184,7 +185,7 @@ class BacktestRequest(BaseModel):
     market: Market | None = None
     exchange: str | None = None
     instrument_id: str | None = None
-    interval: str = "1d"
+    interval: BacktestInterval = "1d"
     days: int = Field(default=1825, ge=240, le=3650)
     provider: str = "auto"
     initial_capital: float = Field(default=1000, gt=0)
@@ -195,7 +196,6 @@ class BacktestRequest(BaseModel):
     max_position_fraction: float = Field(default=0.95, gt=0, le=1)
     direction_mode: DirectionMode = "long_only"
     strategy_config: StrategyConfig = Field(default_factory=StrategyConfig)
-
     @model_validator(mode="after")
     def validate_cost_assumptions(self):
         for name in ("initial_capital", "risk_fraction", "cost_bps_per_side", "max_position_fraction", "slippage_bps_per_side"):

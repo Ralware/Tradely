@@ -836,8 +836,6 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     symbol = instrument["symbol"]
     market = instrument["market"]
     exchange = instrument["exchange"]
-    if payload.interval != "1d":
-        raise HTTPException(status_code=422, detail="The initial backtest is defined for daily candles only.")
     try:
         frame, source = request.app.state.market_service.candles(
             symbol, market=market, exchange=exchange, interval=payload.interval,
@@ -848,10 +846,16 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                 status_code=409,
                 detail="Backtest refused: the latest candle is stale for this market. Refresh data before evaluating results.",
             )
-        if market == "india" and get_adjustment_status(frame) != "adjusted":
-            status = get_adjustment_status(frame)
+        if len(frame) < 2:
+            raise HTTPException(status_code=422, detail="Backtest requires at least two candles so the latest candle can be excluded.")
+        # Always leave the newest fetched candle out of the simulation. This is
+        # deliberate even when the provider marks it final: it prevents the
+        # newest bar from influencing signals, execution, or reported metrics.
+        frame = frame.iloc[:-1].copy()
+        adjustment_status = get_adjustment_status(frame)
+        if market == "india" and adjustment_status != "adjusted":
             detail = ("Backtest refused: historical corporate-action adjustment status could not be verified."
-                      if status == "unknown" else
+                      if adjustment_status == "unknown" else
                       "Backtest refused: Indian-equity history is known to be unadjusted.")
             raise HTTPException(status_code=409, detail=detail)
         fingerprint = ohlcv_fingerprint(frame)
@@ -868,6 +872,7 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                 slippage_bps_per_side=payload.slippage_bps_per_side,
                 max_position_fraction=payload.max_position_fraction,
                 market=market,
+                interval=payload.interval,
                 direction_mode=payload.direction_mode,
                 strategy_config=payload.strategy_config,
             ),
@@ -878,9 +883,11 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     result.update({"cache_hit": cache_hit, "fingerprint": fingerprint,
                    "requested_days": payload.days, "symbol": symbol, "market": market, "instrument": instrument,
+                   "interval": payload.interval, "excluded_latest_candle": True,
                    "source": source,
                    "strategy": "Trend + Donchian 20 Breakout", "strategy_version": BACKTEST_STRATEGY_VERSION,
                    "data_adjusted": _is_adjusted(frame), "adjustment_status": get_adjustment_status(frame),
+                   "data_quality_policy": "strict_verified",
                    "date_range": {"start": frame.index[0].isoformat(), "end": frame.index[-1].isoformat()},
                    "executed_at": datetime.now(UTC).isoformat(),
                    "execution_assumptions": {"initial_capital": payload.initial_capital,

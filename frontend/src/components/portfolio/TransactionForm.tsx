@@ -28,10 +28,12 @@ import { Notice } from '../common/States';
 import { InstrumentSearch } from '../instruments/InstrumentSearch';
 
 const sideOptions = [
-  { value: 'BUY', label: 'Buy' },
-  { value: 'SELL', label: 'Sell' },
-  { value: 'SELL_SHORT', label: 'Sell Short' },
-  { value: 'BUY_TO_COVER', label: 'Buy To Cover' },
+  { value: 'BUY', label: 'Long' },
+  { value: 'SELL_SHORT', label: 'Short' },
+];
+const closeSideOptions = [
+  { value: 'SELL', label: 'Close Long' },
+  { value: 'BUY_TO_COVER', label: 'Close Short' },
 ];
 
 const PREVIEW_DEBOUNCE_MS = 450;
@@ -470,26 +472,14 @@ export function TransactionForm({
               inputClassName="h-9"
             />
           </div>
-          <Input
-            label="Market"
-            value={resolution?.market ?? ''}
-            readOnly
-            placeholder="Select instrument"
-          />
-          <Input
-            label="Exchange"
-            value={resolution?.exchange ?? ''}
-            readOnly
-            placeholder="Select instrument"
-          />
           <Select
-            label="Transaction Intent"
+            label={closeRequest ? "Position action" : "Opening direction"}
             value={side}
             onChange={(event) => {
               setSide(event.target.value as TransactionIntent);
               setError(null);
             }}
-            options={sideOptions}
+            options={closeRequest ? closeSideOptions : sideOptions}
           />
           <Input
             label="Currency"

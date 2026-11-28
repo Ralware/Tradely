@@ -44,6 +44,7 @@ export function Button({
     <button
       type="button"
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
         'inline-flex items-center justify-center whitespace-nowrap rounded font-medium transition-all duration-200 ease-out hover:-translate-y-px active:translate-y-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent focus-visible:ring-offset-2 focus-visible:ring-offset-terminal-bg disabled:cursor-not-allowed disabled:hover:translate-y-0',
         variants[variant],
@@ -53,7 +54,7 @@ export function Button({
       {...rest}
     >
       {loading ? (
-        <span className="skeleton-block inline-block h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="button-spinner inline-block h-3 w-3 shrink-0" aria-hidden="true" />
       ) : icon ? (
         <Icon name={icon} size={size === 'sm' ? 12 : 14} />
       ) : null}

@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.fills import FeeSchedule
+from app.providers.tradingview import INTERVAL_SECONDS
 from app.services.indicators import compute_indicators
 from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
 
@@ -20,12 +21,13 @@ def run_trend_breakout_backtest(
     slippage_bps_per_side: float = 0.0,
     max_position_fraction: float = 0.95,
     market: str = "global",
+    interval: str = "1d",
     direction_mode: Literal["long_only", "short_only", "long_short"] = "long_only",
     strategy_config: StrategyConfig = DEFAULT_STRATEGY_CONFIG,
 ) -> dict:
     """Single-instrument directional backtest.
 
-    Signal is evaluated on a completed close; entry/market exit is next bar open.
+    Signal is evaluated on a completed close; entry/market exit is next candle open.
     Existing protective stop is checked against the current bar's range. If the
     market gaps through the stop, fill is conservatively modelled at the open.
     Short exposure is a simulation only and is not an exchange order.
@@ -41,8 +43,10 @@ def run_trend_breakout_backtest(
                  strategy_config.adx_period * 2, strategy_config.atr_period + 1,
                  strategy_config.donchian_entry_period + 1,
                  strategy_config.donchian_exit_period + 1, strategy_config.rvol_period + 1, 220)
+    if interval not in INTERVAL_SECONDS:
+        raise ValueError(f"Unsupported backtest interval: {interval}")
     if len(frame) < max(indicator_warmup, 240):
-        raise ValueError("At least 240 daily bars are required for this strategy backtest")
+        raise ValueError("At least 240 candles are required for this strategy backtest")
     if not math.isfinite(initial_capital) or initial_capital <= 0 or not 0 < risk_fraction <= 0.02:
         raise ValueError("Invalid initial capital or risk fraction")
     if not (math.isfinite(cost_bps_per_side) and 0 <= slippage_bps_per_side <= cost_bps_per_side) or not 0 < max_position_fraction <= 1:
@@ -232,7 +236,8 @@ def run_trend_breakout_backtest(
     drawdown = curve / running_max - 1 if not curve.empty else pd.Series(dtype=float)
     returns = curve.pct_change().dropna() if not curve.empty else pd.Series(dtype=float)
     sharpe = None
-    annualization = 365 if market == "crypto" else 252
+    periods_per_calendar_year = (365.2425 * 86400) / INTERVAL_SECONDS[interval]
+    annualization = periods_per_calendar_year if market == "crypto" else (252 * 86400) / INTERVAL_SECONDS[interval]
     if len(returns) > 1 and (curve > 0).all() and returns.std(ddof=1) > 0:
         sharpe = float(np.sqrt(annualization) * returns.mean() / returns.std(ddof=1))
     # Downside deviation is measured against a zero daily target across the
@@ -254,7 +259,7 @@ def run_trend_breakout_backtest(
                         / (first_open * (1 + entry_cost_fraction)) - 1)
     limitations = [
         f"Single instrument, {direction_mode.replace('_', '-')} simulation; not a portfolio backtest.",
-        "Signals use completed daily bars and entries/exits execute at next bar open.",
+        f"Signals use completed {interval} candles and entries/exits execute at the next candle open.",
         "Protective stop fills model gap-through conservatively, but intrabar price path is unknown.",
         "Cost is a configurable aggregate basis-point estimate, not a broker-specific Indian tax engine.",
         "No survivorship-free historical universe or point-in-time symbol membership is supplied by this endpoint.",
@@ -312,6 +317,7 @@ def run_trend_breakout_backtest(
         "sortino_daily_annualized": sortino,
         "cost_bps_per_side": cost_bps_per_side,
         "annualization_factor": annualization,
+        "interval": interval,
         "risk_free_rate_annual": 0.0,
         "sortino_target_daily": 0.0,
         "trades": trades,

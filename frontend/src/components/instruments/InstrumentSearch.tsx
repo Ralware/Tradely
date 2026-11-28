@@ -296,7 +296,7 @@ function CandidateRow({
           <span className="truncate text-2xs text-terminal-muted">{candidate.name}</span>
         </span>
         <span className="block truncate text-2xs text-terminal-muted">
-          {assetLabel} · {candidate.exchange} · {candidate.currency}
+          {assetLabel} · {candidate.currency}
         </span>
       </span>
       {primary ? <span className="text-2xs text-terminal-accent">Best Match</span> : null}

@@ -137,11 +137,29 @@ def test_backtest_validates_risk_budget_before_fetching_data():
         assert response.status_code == 422
 
 
-def test_daily_backtest_rejects_intraday_interval():
+def test_backtest_accepts_selected_intraday_interval_and_excludes_newest_candle(monkeypatch):
+    instrument = app.state.db.resolve_instrument("MSFT", "global", exchange="NASDAQ")
+    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("15min"), periods=300, freq="15min")
+    close = pd.Series(100 + np.arange(300) * 0.1, index=index)
+    frame = pd.DataFrame({
+        "open": close - 0.05, "high": close + 0.2, "low": close - 0.2,
+        "close": close, "volume": 1000 + np.arange(300),
+    }, index=index)
+    frame.attrs.update({"adjustment_status": "adjusted", "is_adjusted": True})
+    received = {}
+    monkeypatch.setattr(app.state.market_service, "candles",
+                        lambda *args, **kwargs: received.update(kwargs) or (frame.copy(), "mock"))
+
     response = client.post("/api/backtests/trend-breakout", json={
-        "symbol": "RELIANCE", "market": "india", "interval": "15m"
+        "instrument_id": instrument.instrument_id, "interval": "15m", "days": 365,
     })
-    assert response.status_code == 422
+
+    assert response.status_code == 200
+    body = response.json()
+    assert received["interval"] == "15m"
+    assert body["interval"] == "15m"
+    assert body["excluded_latest_candle"] is True
+    assert body["date_range"]["end"] == index[-2].isoformat()
 
 
 def test_market_candles_route_passes_bounded_days_to_provider(monkeypatch):

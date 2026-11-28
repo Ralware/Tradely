@@ -4,6 +4,7 @@ export type AdjustmentStatus = 'adjusted' | 'unadjusted' | 'unknown';
 export type TransactionIntent = 'BUY' | 'SELL' | 'SELL_SHORT' | 'BUY_TO_COVER';
 export type Side = 'BUY' | 'SELL';
 export type DirectionMode = 'long_only' | 'short_only' | 'long_short';
+export type BacktestInterval = '15m' | '1h' | '4h' | '1d' | '1wk';
 export type PositionDirection = 'LONG' | 'SHORT';
 
 export type AssetType = 'equity' | 'crypto';
@@ -291,7 +292,7 @@ export interface BacktestRequest {
   symbol?: string;
   market?: Market;
   exchange?: string | null;
-  interval?: string;
+  interval?: BacktestInterval;
   days?: number;
   provider?: string;
   initial_capital?: number;
@@ -331,6 +332,8 @@ export interface EquityPoint {
 }
 
 export interface BacktestResult {
+  interval?: BacktestInterval;
+  excluded_latest_candle?: boolean;
   cagr_pct?: number | null;
   calmar_ratio?: number | null;
   buy_hold_return_pct?: number;
@@ -372,7 +375,9 @@ export interface BacktestResult {
   source: string;
   strategy: string;
   strategy_version: string;
-  data_adjusted: boolean;
+  data_adjusted: boolean | null;
+  adjustment_status?: AdjustmentStatus;
+  data_quality_policy?: string;
 }
 
 export interface Transaction {
@@ -737,4 +742,3 @@ export interface AnalyticsSnapshotResponse {
   technical_ratings: TechnicalSummaryResponse;
   provenance: AnalyticsProvenance;
 }
-
