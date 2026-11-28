@@ -1,11 +1,13 @@
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
 import { WatchlistPage } from "./pages/WatchlistPage";
-import { AnalysisPage } from "./pages/AnalysisPage";
-import { PortfolioPage } from "./pages/PortfolioPage";
-import { BacktestingPage } from "./pages/BacktestingPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { NewsPage } from "./pages/NewsPage";
+
+const AnalysisPage = lazy(() => import("./pages/AnalysisPage").then(module => ({ default: module.AnalysisPage })));
+const PortfolioPage = lazy(() => import("./pages/PortfolioPage").then(module => ({ default: module.PortfolioPage })));
+const BacktestingPage = lazy(() => import("./pages/BacktestingPage").then(module => ({ default: module.BacktestingPage })));
+const NewsPage = lazy(() => import("./pages/NewsPage").then(module => ({ default: module.NewsPage })));
 
 export function App() {
   return (

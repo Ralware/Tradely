@@ -23,7 +23,7 @@ def site(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.syspath_prepend(str(ROOT / "backend"))
         for key, value in {
-            "DATABASE_PATH": str(folder / "browser.sqlite3"), "BACKUP_ENABLED": "false",
+            "DATABASE_PATH": str(folder / "browser.sqlite3"), "BACKUP_ENABLED": "true",
             "BACKUP_GIT_DIR": str(folder / "portable"), "BACKUP_LOCAL_DIR": str(folder / "local"),
             "BACKUP_ON_STARTUP": "false", "BACKUP_ON_SHUTDOWN": "false",
             "TRADINGVIEW_LIVE_SEARCH_ENABLED": "false",
@@ -32,7 +32,7 @@ def site(tmp_path_factory):
             patch.setenv(key, value)
 
         from app.main import app
-        assert app.state.db.path.resolve() == (folder / "browser.sqlite3").resolve()
+        assert Path(app.state.db.file_path).resolve() == (folder / "browser.sqlite3").resolve()
         market = app.state.market_service
 
         def candles(symbol, **kwargs):

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError } from '../services/api';
-import { newsService } from '../services/newsService';
+import { newsService, safeArticleHref } from '../services/newsService';
 import type { NewsArticle, NewsFeedResponse, NewsInstrumentCandidate } from '../services/newsService';
 import { getDefaultNewsDateRange, isCalendarDate, isValidNewsDateRange } from '../services/newsDateRange';
 import { Button } from '../components/common/Button';
@@ -12,15 +12,6 @@ function timeLabel(value: string | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Publication time unavailable';
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
-function safeArticleHref(value: string): string | null {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
-  } catch {
-    return null;
-  }
 }
 
 function ArticleRow({ article }: { article: NewsArticle }) {

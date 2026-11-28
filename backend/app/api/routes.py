@@ -16,6 +16,7 @@ from app.core.database import LedgerRevisionChanged
 from app.core.instruments import canonical_instrument, parse_instrument_id
 from app.core.config import get_settings
 from app.core.models import (
+    HOLDING_QUANTITY_TOLERANCE,
     AmountTransactionRequest,
     BacktestRequest,
     HoldingTransaction,
@@ -43,10 +44,11 @@ from app.services.tv_technical_rating import (
     build_technical_summary as build_tv_technical_summary,
     ohlcv_fingerprint,
 )
-from app.services.technical_rating_cache import technical_rating_cache
+from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 
 router = APIRouter(prefix="/api")
-BACKTEST_STRATEGY_VERSION = "trend-donchian-v1.2.0"
+BACKTEST_STRATEGY_VERSION = "trend-donchian-v1.3.0"
+backtest_cache = SnapshotCalculationCache(max_entries=12)
 
 
 def _clean_symbol(symbol: str) -> str:
@@ -852,20 +854,30 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                       if status == "unknown" else
                       "Backtest refused: Indian-equity history is known to be unadjusted.")
             raise HTTPException(status_code=409, detail=detail)
-        result = run_trend_breakout_backtest(
-            frame, initial_capital=payload.initial_capital, risk_fraction=payload.risk_fraction,
-            cost_bps_per_side=(payload.commission_bps_per_side if payload.commission_bps_per_side is not None else payload.cost_bps_per_side) + payload.slippage_bps_per_side,
-            slippage_bps_per_side=payload.slippage_bps_per_side,
-            max_position_fraction=payload.max_position_fraction,
-            market=market,
-            direction_mode=payload.direction_mode,
-            strategy_config=payload.strategy_config,
+        fingerprint = ohlcv_fingerprint(frame)
+        # Include finality because two frames can share OHLCV while disagreeing
+        # about whether their last candle is tradable.
+        finality = frame["is_final"].eq(True).fillna(False).to_numpy(dtype=bool).tobytes() if "is_final" in frame else b""
+        key = (instrument["instrument_id"], payload.model_dump_json(), BACKTEST_STRATEGY_VERSION,
+               source, fingerprint, get_adjustment_status(frame), str(frame.index.dtype), finality)
+        result, cache_hit = backtest_cache.get_or_compute(
+            key=key, scope=instrument["instrument_id"], ttl_seconds=600,
+            compute=lambda: run_trend_breakout_backtest(
+                frame, initial_capital=payload.initial_capital, risk_fraction=payload.risk_fraction,
+                cost_bps_per_side=(payload.commission_bps_per_side if payload.commission_bps_per_side is not None else payload.cost_bps_per_side) + payload.slippage_bps_per_side,
+                slippage_bps_per_side=payload.slippage_bps_per_side,
+                max_position_fraction=payload.max_position_fraction,
+                market=market,
+                direction_mode=payload.direction_mode,
+                strategy_config=payload.strategy_config,
+            ),
         )
     except HTTPException:
         raise
     except (ProviderError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    result.update({"symbol": symbol, "market": market, "instrument": instrument,
+    result.update({"cache_hit": cache_hit, "fingerprint": fingerprint,
+                   "requested_days": payload.days, "symbol": symbol, "market": market, "instrument": instrument,
                    "source": source,
                    "strategy": "Trend + Donchian 20 Breakout", "strategy_version": BACKTEST_STRATEGY_VERSION,
                    "data_adjusted": _is_adjusted(frame), "adjustment_status": get_adjustment_status(frame),
@@ -1208,7 +1220,17 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
         return _transaction_saved_response(request, existing, duplicate=True)
 
     revision = db.portfolio_revision()
-    instrument, quote, rules, calculation = _prepare_amount_transaction(request, transaction)
+    try:
+        instrument, quote, rules, calculation = _prepare_amount_transaction(request, transaction)
+    except HTTPException:
+        # A simultaneous close may already have consumed the available balance.
+        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key or "")
+        if existing:
+            _check_saved_request(transaction, existing)
+            return _transaction_saved_response(request, existing, duplicate=True)
+        if transaction.preview_id and revision != db.portfolio_revision():
+            raise _preview_conflict("preview_changed")
+        raise
     problem = preview_problem(transaction, instrument["currency"], revision, quote, calculation)
     if problem:
         # A concurrent retry may have committed while the quote was being resolved.
@@ -1355,15 +1377,15 @@ def _prepare_amount_transaction(
         from app.core.trading_rules import default_trading_rules
         rules = default_trading_rules(instrument)
     intent = payload.intent
-    position_side = db.position_side_at(
+    long_available, short_available = db.available_balances(
         instrument["instrument_id"], instrument["currency"], payload.trade_time
     )
-    if intent == "BUY" and position_side == "SHORT":
+    if intent == "BUY" and short_available > HOLDING_QUANTITY_TOLERANCE:
         raise HTTPException(
             status_code=422,
             detail="BUY cannot reverse an open SHORT exposure; use BUY_TO_COVER first",
         )
-    if intent == "SELL_SHORT" and position_side == "LONG":
+    if intent == "SELL_SHORT" and long_available > HOLDING_QUANTITY_TOLERANCE:
         raise HTTPException(
             status_code=422,
             detail="SELL_SHORT cannot reverse an open LONG exposure; use SELL first",
@@ -1371,13 +1393,9 @@ def _prepare_amount_transaction(
 
     available = None
     if intent == "SELL":
-        available = db.available_quantity(
-            instrument["instrument_id"], instrument["currency"], payload.trade_time
-        )
+        available = long_available
     elif intent == "BUY_TO_COVER":
-        available = db.available_short_quantity(
-            instrument["instrument_id"], instrument["currency"], payload.trade_time
-        )
+        available = short_available
     try:
         calculation = calculate_amount_transaction(
             side="SELL" if intent in {"SELL", "BUY_TO_COVER"} else "BUY",

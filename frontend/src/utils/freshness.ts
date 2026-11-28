@@ -30,7 +30,7 @@ function canonical(interval: string): string {
   return interval;
 }
 
-function marketClosed(market: string, now: Date): boolean {
+export function marketClosed(market: string, now: Date): boolean {
   if (market === 'crypto') return false;
   const timeZone = market === 'india' ? 'Asia/Kolkata' : 'America/New_York';
   const parts = new Intl.DateTimeFormat('en-US', {

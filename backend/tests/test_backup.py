@@ -388,3 +388,32 @@ def test_git_guard_rejects_forbidden_paths_and_oversized_backups(tmp_path, monke
     report = guard.check(tmp_path, ["backups/portable/big.json.gz"])
     assert not report.ok
     assert report.backup_total > guard.MAX_TOTAL_BACKUP_BYTES
+
+def test_distinct_keyed_and_identical_legacy_rows_survive_repeated_restore(tmp_path):
+    from app.backup.restore import restore_backup
+
+    db, _ = _manager(tmp_path)
+    with db.connect() as connection:
+        data = export_essential(connection)
+    row = data["holding_transactions"][0]
+    data["holding_transactions"] = [
+        {**row, "id": i, "idempotency_key": key}
+        for i, key in enumerate(("first", "second", "", ""), 1)
+    ]
+    envelope = build_envelope(data, schema_version=SCHEMA_VERSION)
+    target = Database(tmp_path / "restore.sqlite3")
+    for _ in range(2):
+        restore_backup(target, envelope)
+        assert len(target.list_transactions()) == 4
+
+    # Source id 1 collides with another target row. Overwrite by the matched key.
+    data["holding_transactions"] = [{**row, "id": 1, "idempotency_key": "second", "notes": "updated"}]
+    restore_backup(target, build_envelope(data, schema_version=SCHEMA_VERSION), overwrite=True)
+    saved = target.list_transactions()
+    assert [r["idempotency_key"] for r in saved if r["notes"] == "updated"] == ["second"]
+
+
+def test_expanded_backup_limit(monkeypatch):
+    monkeypatch.setattr("app.backup.portable.MAX_DOCUMENT_BYTES", 32)
+    with pytest.raises(BackupValidationError, match="Expanded backup"):
+        decode_envelope(gzip.compress(b" " * 33))

@@ -143,6 +143,8 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             account = Account(**fields)
             accounts[key] = account
 
+        if fields["currency"] != account.currency:
+            raise ValueError("Ledger contains conflicting currencies for one instrument")
         quantity = _decimal(row.get("quantity"))
         price = _decimal(row.get("price"))
         fees = _decimal(row.get("fees"))
@@ -226,7 +228,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             if abs(account.quantity) <= _EPSILON:
                 account.quantity = _ZERO
             account.cost_basis -= consumed_cost
-            if account.cost_basis <= _EPSILON:
+            if account.quantity == _ZERO:
                 account.cost_basis = _ZERO
             account.realised_pnl += realised
             account.total_sold += quantity
@@ -286,7 +288,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             if abs(account.quantity) <= _EPSILON:
                 account.quantity = _ZERO
             account.cost_basis -= consumed_proceeds
-            if account.cost_basis <= _EPSILON:
+            if account.quantity == _ZERO:
                 account.cost_basis = _ZERO
             account.realised_pnl += realised
             account.total_bought += quantity
@@ -313,7 +315,10 @@ def _quote_price(account: Account, quote: dict[str, Any] | None) -> tuple[Decima
         return None, (
             f"Quote currency {quote_currency} does not match holding currency {account.currency}"
         )
-    return _decimal(quote.get("price")), None
+    price = _decimal(quote["price"])
+    if not price.is_finite() or price <= 0:
+        return None, "Market price must be finite and positive"
+    return price, None
 
 
 def position_view(account: Account, quote: dict[str, Any] | None) -> dict[str, Any]:
@@ -393,6 +398,8 @@ def summary_view(
             "open_positions": 0,
             "closed_positions": 0,
             "priced_positions": 0,
+            "priced_long_positions": 0,
+            "priced_short_positions": 0,
             "unpriced_positions": 0,
             "long_positions": 0,
             "short_positions": 0,
@@ -427,6 +434,7 @@ def summary_view(
             continue
         market_value = price * abs(account.quantity)
         bucket["priced_positions"] += 1
+        bucket["priced_short_positions" if is_short else "priced_long_positions"] += 1
         bucket["gross_market_value"] += market_value
         if is_short:
             bucket["short_market_value"] += market_value
@@ -444,6 +452,7 @@ def summary_view(
     output: list[dict[str, Any]] = []
     for currency in sorted(currencies):
         bucket = currencies[currency]
+        bucket["valuation_complete"] = bucket["unpriced_positions"] == 0
         bucket["total_pnl"] = bucket["realized_pnl"] + bucket["unrealized_pnl"]
         bucket["unrealized_pnl_pct"] = (
             (

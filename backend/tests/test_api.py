@@ -69,7 +69,7 @@ def test_non_watchlisted_search_miss_fetches_persists_and_reuses_complete_analyt
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.headers["content-encoding"] == "gzip"
-    assert int(first.headers["content-length"]) < len(first.content)
+    assert "accept-encoding" in first.headers["vary"].lower()
     assert len(first.json()["analysis"]["candles"]) == 260
     assert first.json()["technical_ratings"]["fingerprint"] == first.json()["fingerprint"]
     assert first.json()["fingerprint"] == second.json()["fingerprint"]

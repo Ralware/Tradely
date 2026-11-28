@@ -82,3 +82,12 @@ def test_tradingview_symbol_precision_is_capped_at_eight_decimals():
 def test_tradingview_symbol_precision_requires_a_usable_scale():
     with pytest.raises(ValueError, match="usable price scale"):
         tradingview_rules_from_symbol_info({"pricescale": 0})
+
+
+def test_near_maximum_sell_amount_never_derives_oversized_quantity():
+    step = TradingRules(quantity_step=1e-8, min_quantity=1e-8, min_notional=1,
+                        source="synthetic lot size", fractional=True)
+    result = calculate_amount_transaction(side="SELL", requested_amount=1.0000005, price=1,
+                                          available_quantity=Decimal("1"), rules=step)
+    assert result["quantity"] == 1
+    assert result["remaining_amount"] == pytest.approx(0.0000005)

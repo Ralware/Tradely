@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSelectedInstrument } from "../contexts/SelectedInstrumentContext";
 import { AnalysisWorkspace } from "../components/analysis/AnalysisWorkspace";
@@ -13,13 +13,21 @@ export function AnalysisPage() {
   const selected = useSelectedInstrument();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  useEffect(() => {
-    if (!drawerOpen) return undefined;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setDrawerOpen(false);
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (!drawerOpen) return;
+    const dialog = drawer.current;
+    dialog?.showModal();
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    const onResize = () => { if (desktop.matches) setDrawerOpen(false); };
+    desktop.addEventListener('change', onResize);
+    return () => {
+      desktop.removeEventListener('change', onResize);
+      dialog?.close();
+      opener.current?.focus();
+    };
   }, [drawerOpen]);
 
   function handleSelectInstrument(item: WatchlistItem) {
@@ -52,6 +60,8 @@ export function AnalysisPage() {
         <div className="mb-2 flex justify-end xl:hidden">
           <button
             type="button"
+            ref={opener}
+            aria-haspopup="dialog"
             onClick={() => setDrawerOpen(true)}
             className="tv-analysis-watchlist-toggle inline-flex items-center gap-1.5 rounded-md border border-terminal-border bg-terminal-panel px-2.5 py-1.5 text-2xs font-medium text-terminal-muted transition-colors hover:text-terminal-text"
           >
@@ -78,19 +88,25 @@ export function AnalysisPage() {
 
       {/* Mobile/Tablet Watchlist Slide-out Drawer */}
       {drawerOpen ? (
-        <div className="fixed inset-0 z-50 flex xl:hidden">
-          <div
-            className="fixed inset-0 bg-black"
-            onClick={() => setDrawerOpen(false)}
-          />
-          <div className="tv-analysis-watchlist-drawer relative ml-auto flex h-full w-80 max-w-[85vw] flex-col overflow-hidden border-l border-terminal-border bg-terminal-panel">
+        <dialog
+          ref={drawer}
+          aria-label="Watchlist"
+          onCancel={event => { event.preventDefault(); setDrawerOpen(false); }}
+          onMouseDown={event => {
+            if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) {
+              setDrawerOpen(false);
+            }
+          }}
+          className="tv-analysis-watchlist-drawer m-0 ml-auto h-dvh max-h-dvh w-80 max-w-[85vw] overflow-hidden border-l border-terminal-border bg-terminal-panel p-0 text-terminal-text backdrop:bg-black/80"
+        >
+          <div className="flex h-full flex-col">
             <AnalysisWatchlist
               selectedInstrumentId={selected.instrumentId}
               onSelectInstrument={handleSelectInstrument}
               onClose={() => setDrawerOpen(false)}
             />
           </div>
-        </div>
+        </dialog>
       ) : null}
     </div>
   );

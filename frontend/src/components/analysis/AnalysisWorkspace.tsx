@@ -8,7 +8,7 @@ import { snapshotStore } from '../../services/snapshotStore';
 import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot } from '../../services/analyticsSnapshotLoader';
 import { portfolioService } from '../../services/portfolioService';
 import { marketService } from '../../services/marketService';
-import { createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
+import { candlePollDelay, createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
 import { changeDigits, cn, formatDate, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
 import { defaultDaysFor, intervalLabel, isIntradayInterval, pollDaysFor } from '../../utils/timeframes';
@@ -179,7 +179,7 @@ export function AnalysisWorkspace() {
   const error = manifest?.last_error ?? null;
 
   // Provider candle data supplies the authoritative open, accumulated high/low,
-  // close, and cumulative volume. One one-second poll feeds both the confirmed
+  // close, and cumulative volume. One adaptive poll feeds both the confirmed
   // tail and the forming bar through the reconciler; it is aborted on any
   // instrument/timeframe change and never starts a second loop.
   useEffect(() => {
@@ -187,8 +187,8 @@ export function AnalysisWorkspace() {
     const key = `${instrumentId}\u0000${interval}`;
     const controller = createCandlePollController({
       key,
-      intervalMs: 1_000,
-      shouldPoll: () => !document.hidden,
+      intervalMs: () => candlePollDelay(market, interval),
+      shouldPoll: () => !document.hidden && navigator.onLine,
       fetch: (signal) => marketService.getCandles(
         {
           instrumentId,
@@ -215,8 +215,10 @@ export function AnalysisWorkspace() {
     const onVisibilityChange = () => {
       if (!document.hidden) void controller.pollOnce();
     };
+    window.addEventListener('online', onVisibilityChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      window.removeEventListener('online', onVisibilityChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       controller.stop();
     };

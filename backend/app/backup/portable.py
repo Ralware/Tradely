@@ -340,7 +340,9 @@ def validate_envelope(
     for table, rows in data.items():
         if not isinstance(rows, list):
             raise BackupValidationError(f"Backup table {table!r} is not a list")
-        if int(record_counts.get(table, -1)) != len(rows):
+        if table not in TABLE_SPECS:
+            raise BackupValidationError(f"Unknown backup table {table!r}")
+        if record_counts.get(table) != len(rows):
             raise BackupValidationError(f"Record count mismatch for {table!r}")
         spec = TABLE_SPECS.get(table)
         required_columns = _REQUIRED_COLUMNS.get(table, ())

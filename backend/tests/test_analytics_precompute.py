@@ -448,3 +448,20 @@ def test_snapshot_republication_updates_adjustment_and_preserves_unchanged_bars(
     assert updated["fingerprint"] == original["fingerprint"]
     assert updated["adjustment_status"] == "unknown"
     assert updated["snapshot_id"] != original["snapshot_id"]
+
+
+def test_truncated_latest_snapshot_falls_back_to_previous_complete_revision(tmp_path):
+    db = Database(tmp_path / "truncated.sqlite3")
+    identity = db.resolve_instrument("MSFT", "global", exchange="NASDAQ").instrument_id
+    market = FrameMarket(_valid_frame())
+    engine = AnalyticsPrecompute(db, market)
+    engine._compute_and_publish(identity, "1d")
+    previous = engine.get_snapshot(identity, "1d")
+    market.frame.loc[market.frame.index[-1], "volume"] += 10
+    engine._compute_and_publish(identity, "1d")
+    latest = engine.get_snapshot(identity, "1d")
+    assert latest["snapshot_id"] != previous["snapshot_id"]
+    with db.connect() as conn:
+        conn.execute("UPDATE market_analytics_snapshots SET payload=substr(payload,1,30) "
+                     "WHERE snapshot_id=?", (latest["snapshot_id"],))
+    assert engine.get_snapshot(identity, "1d") == previous

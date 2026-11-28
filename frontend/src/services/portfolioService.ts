@@ -207,7 +207,7 @@ export const portfolioService = {
       'positions',
       POSITIONS_TTL,
       force,
-      () => apiRequest<PositionsResponse>('/api/portfolio/positions', {
+      () => apiRequest<PositionsResponse>('/api/portfolio/snapshot', {
         query: { force },
         timeoutMs: QUOTE_TIMEOUT,
       }),

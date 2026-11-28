@@ -15,7 +15,7 @@ from concurrent.futures import Future
 from typing import Any, Callable
 
 
-class TechnicalRatingSnapshotCache:
+class SnapshotCalculationCache:
     """A small in-process LRU/TTL cache with single-flight calculation.
 
     ``scope`` is normally the canonical instrument ID. Invalidating a scope
@@ -122,4 +122,6 @@ class TechnicalRatingSnapshotCache:
             }
 
 
-technical_rating_cache = TechnicalRatingSnapshotCache()
+# Preserve the public name imported by older callers and tests.
+TechnicalRatingSnapshotCache = SnapshotCalculationCache
+technical_rating_cache = SnapshotCalculationCache()

@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { LoadingPanel } from '../common/States';
 import { Outlet } from 'react-router-dom';
 import { TopNav } from './TopNav';
 
@@ -6,7 +8,7 @@ export function AppShell() {
     <div className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-terminal-bg text-terminal-text">
       <TopNav />
       <main className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content">
-        <Outlet />
+        <Suspense fallback={<LoadingPanel label="Loading page" />}><Outlet /></Suspense>
       </main>
     </div>
   );

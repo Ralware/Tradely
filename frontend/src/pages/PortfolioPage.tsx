@@ -43,10 +43,6 @@ export function PortfolioPage() {
       getCachedData: () => portfolioService.getCachedPositions(),
     },
   );
-  const summary = useApi((signal, { force }) => portfolioService.getSummary(signal, force), [], {
-    keepPreviousData: true,
-    getCachedData: () => portfolioService.getCachedSummary(),
-  });
   const transactions = useApi(
     (signal, { force }) => portfolioService.getTransactions(signal, force),
     [],
@@ -109,7 +105,6 @@ export function PortfolioPage() {
     lastValuationRefresh.current = now;
     portfolioService.invalidateValuations();
     positions.revalidate();
-    summary.revalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteSignature]);
 
@@ -133,7 +128,6 @@ export function PortfolioPage() {
 
   function reloadPortfolio() {
     positions.reload();
-    summary.reload();
     transactions.reload();
     detail.reload();
     refreshQuotes();
@@ -220,9 +214,9 @@ export function PortfolioPage() {
         }
       >
         <PortfolioSummaryCards
-          summary={summary.data}
-          loading={summary.loading}
-          error={summary.error}
+          summary={positions.data?.summary ?? null}
+          loading={positions.loading}
+          error={positions.error}
         />
       </Card>
 

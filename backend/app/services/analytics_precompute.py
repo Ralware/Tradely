@@ -547,22 +547,15 @@ class AnalyticsPrecompute:
         connection = self.db.connect()
         try:
             connection.execute("BEGIN IMMEDIATE")
-            ids = [
-                str(row[0])
-                for row in connection.execute(
-                    """SELECT snapshot_id FROM market_analytics_snapshots
+            connection.execute(
+                """DELETE FROM market_analytics_snapshots WHERE snapshot_id IN (
+                       SELECT snapshot_id FROM market_analytics_snapshots
                        WHERE instrument_id=? AND interval=?
                        ORDER BY generated_at DESC, updated_at DESC, snapshot_id DESC
-                       LIMIT -1 OFFSET ?""",
-                    (instrument_id, interval, self.snapshot_retention),
-                )
-            ]
-            if ids:
-                marks = ",".join("?" for _ in ids)
-                connection.execute(
-                    f"DELETE FROM market_analytics_snapshots WHERE snapshot_id IN ({marks})",
-                    ids,
-                )
+                       LIMIT -1 OFFSET ?
+                   )""",
+                (instrument_id, interval, self.snapshot_retention),
+            )
             connection.commit()
         except sqlite3.Error:
             connection.rollback()
@@ -600,7 +593,7 @@ class AnalyticsPrecompute:
                         if self._snapshot_complete(payload, instrument_id, interval, row):
                             return {**payload, "snapshot_id": row["snapshot_id"]}
                         logger.warning("[CACHE] incomplete snapshot skipped instrument=%s interval=%s", instrument_id, interval)
-                    except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+                    except (ValueError, EOFError, OSError, TypeError, KeyError):
                         logger.exception("[CACHE] invalid snapshot skipped instrument=%s interval=%s", instrument_id, interval)
             return None
         finally:

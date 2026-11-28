@@ -18,7 +18,7 @@ export function TimeframeSelector({
       aria-label="Timeframe"
       className={cn('flex flex-nowrap items-center gap-0.5 whitespace-nowrap', className)}
     >
-      {options.map((option) => {
+      {options.map((option, index) => {
         const active = option.id === value;
         return (
           <button
@@ -26,6 +26,22 @@ export function TimeframeSelector({
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onKeyDown={(event) => {
+              const count = options.length;
+              const targets: Record<string, number> = {
+                ArrowRight: (index + 1) % count,
+                ArrowLeft: (index + count - 1) % count,
+                Home: 0,
+                End: count - 1,
+              };
+              const target = targets[event.key];
+              if (target === undefined) return;
+              event.preventDefault();
+              const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button');
+              tabs?.[target]?.focus();
+              onChange(options[target].id);
+            }}
             onClick={() => onChange(option.id)}
             className={cn(
               'shrink-0 rounded-md px-2.5 py-1 text-xs transition-colors',

@@ -101,7 +101,11 @@ async function synchronize(force: boolean): Promise<void> {
         .map((item) => item.instrument_id)
         .filter((id): id is string => Boolean(id)),
     );
-    const items = (manifest.items ?? []).filter((item) => watched.has(item.instrument_id));
+    // The workspace loads the selected timeframe on demand. Warm a bounded
+    // number of daily bundles instead of downloading every timeframe at startup.
+    const items = (manifest.items ?? [])
+      .filter((item) => item.interval === '1d' && watched.has(item.instrument_id))
+      .slice(0, 4);
     const errors: string[] = [];
     let completed = 0;
     const pending: SnapshotManifestItem[] = [];

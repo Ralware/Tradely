@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
+from app.core.sessions import daily_close_times, session_status as market_status_for
 
 from pydantic import BaseModel
 
@@ -27,10 +27,6 @@ CRYPTO_STALE_SECONDS = 300
 CRYPTO_LIVE_SECONDS = 60
 EQUITY_STALE_HOURS = 168
 HISTORICAL_QUOTE_AFTER = timedelta(minutes=10)
-_EQUITY_SESSIONS = {
-    "india": (ZoneInfo("Asia/Kolkata"), 15 * 60 + 30),
-    "global": (ZoneInfo("America/New_York"), 16 * 60),
-}
 
 
 class QuoteError(RuntimeError):
@@ -89,25 +85,6 @@ def _as_float(value: Any) -> float | None:
     return result
 
 
-def market_status_for(market: str, now: datetime | None = None) -> str:
-    now = now or datetime.now(UTC)
-    if market == "crypto":
-        return "24/7"
-    if market == "india":
-        zone = ZoneInfo("Asia/Kolkata")
-        local = now.astimezone(zone)
-        if local.weekday() >= 5:
-            return "closed"
-        minutes = local.hour * 60 + local.minute
-        return "open" if 9 * 60 + 15 <= minutes <= 15 * 60 + 30 else "closed"
-    zone = ZoneInfo("America/New_York")
-    local = now.astimezone(zone)
-    if local.weekday() >= 5:
-        return "closed"
-    minutes = local.hour * 60 + local.minute
-    return "open" if 9 * 60 + 30 <= minutes <= 16 * 60 else "closed"
-
-
 def _present_quote(raw: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
     """Recompute age, freshness and market status without inventing prices."""
     now = now or datetime.now(UTC)
@@ -158,7 +135,7 @@ def _present_quote(raw: dict[str, Any], now: datetime | None = None) -> dict[str
         "freshness": freshness,
         "is_stale": freshness == "stale",
         "age_seconds": round(age_seconds, 3) if age_seconds is not None else None,
-        "market_status": market_status_for(str(quote.get("market") or ""), now),
+        "market_status": market_status_for(str(quote.get("market") or ""), now, quote.get("exchange")),
         "retrieved_at": quote.get("retrieved_at") or _iso(now),
     })
     status = quote.get("adjustment_status")
@@ -357,7 +334,10 @@ class QuoteService:
         if trade_time > now + timedelta(minutes=1):
             raise QuoteError("Transaction time cannot be in the future")
         if now - trade_time <= HISTORICAL_QUOTE_AFTER:
-            return self.quote_for(instrument, force=force)
+            quote = self.quote_for(instrument, force=force)
+            observed = _parse_time(quote.get("quote_time"))
+            if observed is not None and observed <= trade_time:
+                return quote
         return self.historical_quote_for(instrument, trade_time, now=now)
 
     def trading_rules_for(self, instrument: Instrument | dict[str, Any]) -> TradingRules:
@@ -415,10 +395,8 @@ class QuoteService:
 
         # TradingView indexes bars by their opening time. Daily UTC-midnight
         # labels identify the trading date even on exchanges west of UTC.
-        if interval == "1d" and market in _EQUITY_SESSIONS:
-            zone, close_minute = _EQUITY_SESSIONS[market]
-            dates = frame.index.tz_convert("UTC").tz_localize(None).normalize()
-            closes = (dates + timedelta(minutes=close_minute)).tz_localize(zone)
+        if interval == "1d" and market != "crypto":
+            closes = daily_close_times(frame.index, market, payload["exchange"])
         else:
             duration = {"1m": timedelta(minutes=1), "1h": timedelta(hours=1),
                         "1d": timedelta(days=1)}[interval]
@@ -455,12 +433,13 @@ class QuoteService:
             "freshness": "historical",
             "is_stale": False,
             "age_seconds": round(age.total_seconds(), 3),
-            "market_status": market_status_for(market, now),
+            "market_status": market_status_for(market, now, payload["exchange"]),
             "transport": "historical",
             "is_adjusted": True if get_adjustment_status(frame) == "adjusted" else False if get_adjustment_status(frame) == "unadjusted" else None,
             "adjustment_status": get_adjustment_status(frame),
             "provider_freshness": frame.attrs.get("freshness"),
             "historical_interval": interval,
+            "reference_basis": "completed_candle_close",
             "error": None,
         }
 
@@ -564,7 +543,7 @@ class QuoteService:
             "freshness": "unavailable",
             "is_stale": False,
             "age_seconds": None,
-            "market_status": market_status_for(payload["market"]),
+            "market_status": market_status_for(payload["market"], exchange=payload["exchange"]),
             "is_adjusted": None,
             "adjustment_status": "unknown",
             "error": error,

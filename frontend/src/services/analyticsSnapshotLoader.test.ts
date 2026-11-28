@@ -4,7 +4,7 @@ import type { PreparedSnapshot } from './snapshotStore';
 
 const identity = 'global:NASDAQ:MSFT';
 function snapshot(overrides: Record<string, unknown> = {}): PreparedSnapshot {
-  const fp = 'fingerprint-1';
+  const fp = typeof overrides.fingerprint === 'string' ? overrides.fingerprint : 'fingerprint-1';
   const now = new Date().toISOString();
   return {
     schema_version: 3,
@@ -12,9 +12,9 @@ function snapshot(overrides: Record<string, unknown> = {}): PreparedSnapshot {
     fingerprint: fp,
     generated_at: now,
     analysis: { fingerprint: fp, is_stale: false, market: 'global', interval: '1d', as_of: now, candles: [{ close: 12 }] },
-    indicator_series: { fingerprint, series: [{ close: 12 }] },
+    indicator_series: { fingerprint: fp, series: [{ close: 12 }] },
     technical_ratings: { fingerprint: fp, summary: { overall: { available: 1 } } },
-    provenance: { ohlcv_fingerprint: fingerprint, instrument_id: identity, data_freshness: 'fresh', latest_candle_timestamp: now },
+    provenance: { ohlcv_fingerprint: fp, instrument_id: identity, data_freshness: 'fresh', latest_candle_timestamp: now },
     ...overrides,
   } as PreparedSnapshot;
 }
@@ -102,6 +102,7 @@ describe('loadAnalyticsSnapshot', () => {
         candles: [{ close: 12 }],
       },
       provenance: {
+        ohlcv_fingerprint: 'fingerprint-1',
         instrument_id: identity,
         data_freshness: 'fresh',
         latest_candle_timestamp: asOf,
@@ -172,7 +173,7 @@ describe('loadAnalyticsSnapshot', () => {
   });
 
   it('keeps the cached last-known-good value visible when a stale-data refresh fails', async () => {
-    const stale = snapshot({ provenance: { instrument_id: identity, data_freshness: 'stale' } });
+    const stale = snapshot({ provenance: { ohlcv_fingerprint: 'fingerprint-1', instrument_id: identity, data_freshness: 'stale' } });
     const io = dependencies({
       readLocal: vi.fn(async () => stale),
       request: vi.fn(async () => { throw new Error('provider unavailable'); }),
@@ -230,6 +231,7 @@ describe('loadAnalyticsSnapshot', () => {
         candles: [{ close: 12 }],
       },
       provenance: {
+        ohlcv_fingerprint: 'fingerprint-1',
         instrument_id: identity,
         data_freshness: 'fresh',
         latest_candle_timestamp: '2026-11-22T10:00:00Z',
@@ -262,6 +264,7 @@ describe('loadAnalyticsSnapshot', () => {
         candles: [{ close: 12 }],
       },
       provenance: {
+        ohlcv_fingerprint: 'fingerprint-1',
         instrument_id: identity,
         data_freshness: 'fresh',
         latest_candle_timestamp: asOf,

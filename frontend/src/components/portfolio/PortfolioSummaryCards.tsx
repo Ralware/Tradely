@@ -82,7 +82,7 @@ function CurrencyPanel({ bucket }: { bucket: CurrencySummary }) {
         <Metric
           label="Long Market Value"
           value={
-            (bucket.long_positions ?? bucket.open_positions - (bucket.short_positions ?? 0)) > 0
+            (bucket.priced_long_positions ?? bucket.priced_positions) > 0
               ? `${currency} ${formatNumber(bucket.market_value, 2)}`
               : 'Unavailable'
           }
@@ -91,7 +91,7 @@ function CurrencyPanel({ bucket }: { bucket: CurrencySummary }) {
         <Metric
           label="Short Market Exposure"
           value={
-            (bucket.short_positions ?? 0) > 0
+            (bucket.priced_short_positions ?? bucket.short_positions ?? 0) > 0
               ? `${currency} ${formatNumber(bucket.short_market_value ?? 0, 2)}`
               : '—'
           }
@@ -99,7 +99,7 @@ function CurrencyPanel({ bucket }: { bucket: CurrencySummary }) {
         />
         <Metric
           label="Gross Market Exposure"
-          value={`${currency} ${formatNumber(bucket.gross_market_value ?? bucket.market_value, 2)}`}
+          value={bucket.unpriced_positions && !bucket.priced_positions ? 'Unavailable' : `${currency} ${formatNumber(bucket.gross_market_value ?? bucket.market_value, 2)}`}
           hint="Long + Short Marked Value"
         />
         <Metric
@@ -119,8 +119,8 @@ function CurrencyPanel({ bucket }: { bucket: CurrencySummary }) {
           hint={`FIFO · Fees ${formatNumber(bucket.transaction_fees, 2)}`}
         />
         <Metric
-          label="Total Portfolio P&L"
-          value={`${formatSignedFixed(bucket.total_pnl, 2)} (${formatPercent(bucket.total_pnl_pct, 2, true)})`}
+          label={bucket.unpriced_positions ? "Total Portfolio P&L (incomplete)" : "Total Portfolio P&L"}
+          value={bucket.unpriced_positions ? 'Unavailable' : `${formatSignedFixed(bucket.total_pnl, 2)} (${formatPercent(bucket.total_pnl_pct, 2, true)})`}
           tone={toneClass(bucket.total_pnl)}
           hint="Realized + Unrealized"
         />

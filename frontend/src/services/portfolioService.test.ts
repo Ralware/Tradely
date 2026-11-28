@@ -104,3 +104,17 @@ describe('amount-based transaction client', () => {
     expect(preview.error).toContain('exceeds the available holdings');
   });
 });
+
+it('bypasses a warm portfolio snapshot and shares simultaneous manual refreshes', async () => {
+  stubBrowser();
+  portfolioService.invalidatePortfolioCaches();
+  const fetchMock = stubFetch({ positions: [], summary: { transactions: 2 } });
+  const first = await portfolioService.getPositions();
+  expect(await portfolioService.getPositions()).toBe(first);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const refresh = portfolioService.getPositions(undefined, true);
+  expect(portfolioService.getPositions(undefined, true)).toBe(refresh);
+  await refresh;
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[1][0]).toContain('/api/portfolio/snapshot?force=true');
+});

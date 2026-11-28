@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { newsService } from '../../services/newsService';
+import { newsService, safeArticleHref } from '../../services/newsService';
 import type { NewsArticle, NewsFeedResponse } from '../../services/newsService';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
@@ -30,10 +30,13 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
         .catch(() => { if (active && !controller.signal.aborted) setError(true); })
         .finally(() => { if (active && initial) setLoading(false); });
     };
+    setFeed(null);
     load(true);
     // Headlines are refreshed in the background so the preview stays live
     // without a full-page reload.
-    const timer = window.setInterval(() => load(false), 10_000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden && navigator.onLine) load(false);
+    }, 30_000);
     return () => {
       active = false;
       controller.abort();
@@ -64,27 +67,29 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
       {error && !feed ? <p role="status" className="py-4 text-xs text-terminal-muted">Stock news is temporarily unavailable.</p> : null}
       {!loading && !error && feed?.items.length === 0 ? <p className="py-4 text-xs text-terminal-muted">No cached headlines for {symbol} yet.</p> : null}
       <div>
-        {(feed?.items ?? []).slice(0, 5).map((article: NewsArticle) => (
+        {(feed?.items ?? []).slice(0, 5).map((article: NewsArticle) => {
+          const href = safeArticleHref(article.article_url);
+          return (
           <article key={article.id} className="flex items-start justify-between gap-3 border-b border-terminal-borderSoft py-2.5 last:border-0">
             <div className="min-w-0">
-              <a href={article.article_url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-xs font-medium leading-5 text-terminal-text underline-offset-4 hover:text-white hover:underline">
+              {href ? <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-xs font-medium leading-5 text-terminal-text underline-offset-4 hover:text-white hover:underline">
                 {article.title}
-              </a>
+              </a> : <span className="text-xs font-medium">{article.title}</span>}
               <p className="mt-1 text-2xs text-terminal-muted">
                 {article.publisher || 'Yahoo Finance'} · {publishedLabel(article.published_at)}
               </p>
             </div>
-            <a
-              href={article.article_url}
+            {href ? <a
+              href={href}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Open: ${article.title}`}
               className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-accent"
             >
               <Icon name="external" size={13} />
-            </a>
+            </a> : null}
           </article>
-        ))}
+        );})}
       </div>
     </section>
   );

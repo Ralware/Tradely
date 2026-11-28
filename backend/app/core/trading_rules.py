@@ -96,7 +96,7 @@ def calculate_amount_transaction(
     requested_amount: float,
     price: float,
     rules: TradingRules,
-    available_quantity: float | None = None,
+    available_quantity: Decimal | float | None = None,
     fees: float = 0.0,
 ) -> dict[str, Any]:
     """Derive quantity and reconciled notional from a monetary amount.
@@ -141,6 +141,7 @@ def calculate_amount_transaction(
                 f"Sell amount {float(amount):.8g} exceeds the available holdings market value "
                 f"{float(max_sell_amount):.8g}"
             )
+        quantity = min(quantity, max_sell_quantity)
         remaining_holding_quantity = max(_ZERO, available - quantity)
 
     if quantity <= _ZERO:

@@ -2,6 +2,15 @@ import { apiRequest } from './api';
 import type { Instrument } from '../types/api';
 import { localDateToApiBound } from './newsDateRange';
 
+export function safeArticleHref(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface NewsArticle {
   id: string;
   title: string;

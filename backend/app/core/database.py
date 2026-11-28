@@ -107,6 +107,18 @@ def _instrument_from_row(row: dict[str, Any]) -> Instrument:
 
 
 
+def _execute_schema_sql(connection: sqlite3.Connection, script: str) -> None:
+    # sqlite3.executescript commits an open transaction before executing.
+    statement = ""
+    for line in script.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            connection.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise ValueError("Incomplete schema statement")
+
+
 class LedgerRevisionChanged(ValueError):
     """A confirmed preview was made against a different ledger."""
 
@@ -138,12 +150,15 @@ class Database:
             with self.connect() as connection:
                 row = connection.execute("PRAGMA user_version").fetchone()
                 previous_version = int(row[0] if row else 0)
+        if previous_version > SCHEMA_VERSION:
+            raise ValueError(f"Database schema {previous_version} requires a newer version of Tradely")
         if existed and previous_version < SCHEMA_VERSION:
             self._backup_before_migration(previous_version)
         with self.connect() as connection:
-            connection.executescript(
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("BEGIN IMMEDIATE")
+            _execute_schema_sql(connection,
                 """
-                PRAGMA journal_mode = WAL;
                 CREATE TABLE IF NOT EXISTS instruments (
                     instrument_id TEXT PRIMARY KEY,
                     symbol TEXT NOT NULL,
@@ -477,7 +492,7 @@ class Database:
         # Signal generation and audit persistence were removed in schema v7.
         connection.execute("DROP TABLE IF EXISTS signal_audit")
         connection.execute("DROP TABLE IF EXISTS strategy_snapshots")
-        connection.executescript(
+        _execute_schema_sql(connection,
             """
             CREATE TABLE IF NOT EXISTS market_bars (
                 instrument_id TEXT NOT NULL, interval TEXT NOT NULL, timestamp TEXT NOT NULL,
@@ -1137,60 +1152,39 @@ class Database:
     # ------------------------------------------------------------------
     # Transactions and FIFO validation
     # ------------------------------------------------------------------
-    def _available_quantity(
-        self, connection: sqlite3.Connection, instrument_id: str, currency: str,
-        trade_time: str, excluding_id: int | None = None,
-    ) -> float:
-        sql = (
-            """SELECT COALESCE(SUM(CASE COALESCE(NULLIF(intent,''), side)
-                   WHEN 'BUY' THEN quantity WHEN 'SELL' THEN -quantity ELSE 0 END), 0) AS quantity
-               FROM holding_transactions
-               WHERE instrument_id=? AND currency=? AND trade_time<=?"""
-        )
-        parameters: list[Any] = [instrument_id, currency, trade_time]
-        if excluding_id is not None:
-            sql += " AND id<>?"
-            parameters.append(excluding_id)
-        row = connection.execute(sql, parameters).fetchone()
-        return float(row["quantity"] or 0)
-
-    def available_quantity(
+    def available_balances(
         self, instrument_id: str, currency: str, trade_time: datetime | str,
-    ) -> float:
+    ) -> tuple[Decimal, Decimal]:
         value = trade_time.isoformat() if isinstance(trade_time, datetime) else trade_time
-        with self.connect() as connection:
-            return self._available_quantity(connection, instrument_id, currency, value)
+        long = short = Decimal(0)
+        with closing(self.connect()) as connection:
+            for row in connection.execute(
+                """SELECT COALESCE(NULLIF(intent,''),side) AS intent, quantity
+                   FROM holding_transactions WHERE instrument_id=? AND currency=? AND trade_time<=?""",
+                (instrument_id, currency, value),
+            ):
+                quantity = Decimal(str(row["quantity"]))
+                if row["intent"] == "BUY":
+                    long += quantity
+                elif row["intent"] == "SELL":
+                    long -= quantity
+                elif row["intent"] == "SELL_SHORT":
+                    short += quantity
+                elif row["intent"] == "BUY_TO_COVER":
+                    short -= quantity
+        return long, short
 
-    def _available_short_quantity(
-        self, connection: sqlite3.Connection, instrument_id: str, currency: str,
-        trade_time: str,
-    ) -> float:
-        row = connection.execute(
-            """SELECT COALESCE(SUM(CASE COALESCE(NULLIF(intent,''), side)
-                   WHEN 'SELL_SHORT' THEN quantity
-                   WHEN 'BUY_TO_COVER' THEN -quantity
-                   ELSE 0 END), 0) AS quantity
-               FROM holding_transactions
-               WHERE instrument_id=? AND currency=? AND trade_time<=?""",
-            (instrument_id, currency, trade_time),
-        ).fetchone()
-        return float(row["quantity"] or 0)
+    def available_quantity(self, instrument_id: str, currency: str, trade_time: datetime | str) -> float:
+        return float(self.available_balances(instrument_id, currency, trade_time)[0])
 
-    def available_short_quantity(
-        self, instrument_id: str, currency: str, trade_time: datetime | str,
-    ) -> float:
-        value = trade_time.isoformat() if isinstance(trade_time, datetime) else trade_time
-        with self.connect() as connection:
-            return self._available_short_quantity(connection, instrument_id, currency, value)
+    def available_short_quantity(self, instrument_id: str, currency: str, trade_time: datetime | str) -> float:
+        return float(self.available_balances(instrument_id, currency, trade_time)[1])
 
-    def position_side_at(
-        self, instrument_id: str, currency: str, trade_time: datetime | str,
-    ) -> str | None:
-        long_quantity = self.available_quantity(instrument_id, currency, trade_time)
-        short_quantity = self.available_short_quantity(instrument_id, currency, trade_time)
-        if long_quantity > HOLDING_QUANTITY_TOLERANCE:
+    def position_side_at(self, instrument_id: str, currency: str, trade_time: datetime | str) -> str | None:
+        long, short = self.available_balances(instrument_id, currency, trade_time)
+        if long > HOLDING_QUANTITY_TOLERANCE:
             return "LONG"
-        if short_quantity > HOLDING_QUANTITY_TOLERANCE:
+        if short > HOLDING_QUANTITY_TOLERANCE:
             return "SHORT"
         return None
 

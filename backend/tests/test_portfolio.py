@@ -250,3 +250,16 @@ def test_detail_view_exposes_history_and_remaining_lots():
     assert detail["totals"]["realised_pnl"] == 192
     assert detail["position"]["current_price"] == 140
     assert detail["position"]["market_value"] == 840
+
+
+def test_partial_short_close_preserves_negative_net_opening_proceeds():
+    ledger = build_ledger([row(1, "SELL_SHORT", 2, 2, fees=6),
+                           row(2, "BUY_TO_COVER", 1, 1)])
+    account = ledger.accounts["india:NSE:RELIANCE"]
+    assert account.cost_basis == -1
+    assert account.realised_pnl == -2
+
+
+def test_conflicting_currency_for_one_identity_is_rejected():
+    with pytest.raises(ValueError, match="conflicting currencies"):
+        build_ledger([row(1, "BUY", 1, 100), row(2, "BUY", 2, 100, currency="USD")])

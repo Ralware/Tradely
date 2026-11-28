@@ -331,6 +331,14 @@ export interface EquityPoint {
 }
 
 export interface BacktestResult {
+  cagr_pct?: number | null;
+  calmar_ratio?: number | null;
+  buy_hold_return_pct?: number;
+  excess_return_pct?: number;
+  two_way_turnover_over_starting_capital?: number;
+  trading_cost_pct_initial_capital?: number;
+  effective_start?: string;
+  effective_bars?: number;
   gross_pnl: number;
   total_maker_fees: number;
   total_taker_fees: number;
@@ -510,6 +518,9 @@ export interface CurrencySummary {
   closed_positions: number;
   priced_positions: number;
   unpriced_positions: number;
+  priced_long_positions?: number;
+  priced_short_positions?: number;
+  valuation_complete?: boolean;
   priced_invested: number;
   unpriced_invested: number;
   short_proceeds_basis?: number;

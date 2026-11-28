@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
 import { backtestService } from '../services/backtestService';
-import type { BacktestRequest, BacktestResult, DirectionMode, Market, StrategyConfig } from '../types/api';
+import type { BacktestRequest, BacktestResult, DirectionMode, Instrument, StrategyConfig } from '../types/api';
 import { formatNumber, formatPercent } from '../utils/format';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
@@ -13,24 +14,6 @@ import { Stat } from '../components/common/Stat';
 import { TimeSeriesChart } from '../components/charts/TimeSeriesChart';
 import type { TimeSeriesPoint } from '../components/charts/TimeSeriesChart';
 import { TradesTable } from '../components/tables/TradesTable';
-
-const marketOptions = [
-  { value: 'india', label: 'Indian Equities' },
-  { value: 'global', label: 'International Equities' },
-  { value: 'crypto', label: 'Crypto Spot' },
-];
-
-const exchangeOptions: Record<Market, Array<{ value: string; label: string }>> = {
-  india: [
-    { value: 'NSE', label: 'NSE' },
-    { value: 'BSE', label: 'BSE' },
-  ],
-  global: [
-    { value: 'NASDAQ', label: 'NASDAQ / US' },
-    { value: 'NYSE', label: 'NYSE' },
-  ],
-  crypto: [{ value: 'BINANCE', label: 'Binance Spot' }],
-};
 
 const DEFAULT_STRATEGY: StrategyConfig = {
   sma_fast_period: 50, sma_slow_period: 200, rsi_period: 14, rsi_threshold: 50,
@@ -65,10 +48,56 @@ const COMPARISON_METRICS: Array<{ label: string; value: (item: BacktestResult) =
   { label: 'Max drawdown', value: (item) => formatPercent(item.max_drawdown_pct) },
 ];
 
+function readArray(key: string): unknown[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem('tradely.backtest.' + key) ?? '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validConfig(value: unknown): value is StrategyConfig {
+  return record(value) && STRATEGY_FIELDS.every(({ key, min, max, step }) => {
+    const n = value[key];
+    return typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max
+      && (step !== 1 || Number.isInteger(n));
+  });
+}
+
+function isPreset(value: unknown): value is { name: string; config: StrategyConfig } {
+  return record(value) && typeof value.name === 'string' && validConfig(value.config);
+}
+
+function isResult(value: unknown): value is BacktestResult {
+  return record(value) && validConfig(value.strategy_config)
+    && ['symbol', 'market', 'strategy', 'strategy_version', 'source'].every(key => typeof value[key] === 'string')
+    && typeof value.data_adjusted === 'boolean'
+    && record(value.strategy_indicators)
+    && Object.values(value.strategy_indicators).every(n => n === null || Number.isFinite(n))
+    && Array.isArray(value.limitations) && value.limitations.every(s => typeof s === 'string')
+    && Array.isArray(value.trades) && value.trades.every(t => record(t)
+      && ['signal_time', 'entry_time', 'exit_time', 'direction', 'exit_reason'].every(key => typeof t[key] === 'string')
+      && ['entry_price', 'exit_price', 'quantity', 'net_pnl', 'total_costs'].every(key => Number.isFinite(t[key])))
+    && Array.isArray(value.equity_curve) && value.equity_curve.every(p =>
+      record(p) && typeof p.timestamp === 'string' && Number.isFinite(p.equity))
+    && ['initial_capital', 'final_equity', 'net_return_pct', 'trade_count'].every(key => Number.isFinite(value[key]))
+    && (value.date_range === undefined || (record(value.date_range)
+      && typeof value.date_range.start === 'string' && typeof value.date_range.end === 'string'))
+    && (value.execution_assumptions === undefined || (record(value.execution_assumptions)
+      && Object.values(value.execution_assumptions).every(v => v === null || typeof v !== 'object')));
+}
+
 export function BacktestingPage() {
-  const [symbol, setSymbol] = useState('RELIANCE');
-  const [market, setMarket] = useState<Market>('india');
-  const [exchange, setExchange] = useState('NSE');
+  const [instrument, setInstrument] = useState<Pick<Instrument, 'instrument_id' | 'symbol' | 'market' | 'exchange'> | null>({
+    instrument_id: 'india:NSE:RELIANCE', symbol: 'RELIANCE', market: 'india', exchange: 'NSE',
+  });
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   const [days, setDays] = useState('3650');
   const [directionMode, setDirectionMode] = useState<DirectionMode>('long_only');
   const [capital, setCapital] = useState('1000');
@@ -78,11 +107,11 @@ export function BacktestingPage() {
   const [maxPositionPercent, setMaxPositionPercent] = useState('95');
   const [strategyConfig, setStrategyConfig] = useState<StrategyConfig>(DEFAULT_STRATEGY);
   const [savedPresets, setSavedPresets] = useState<Array<{name: string; config: StrategyConfig}>>(() => {
-    try { return JSON.parse(localStorage.getItem('tradely.backtest.presets') ?? '[]'); } catch { return []; }
+    return readArray('presets').filter(isPreset);
   });
   const [presetName, setPresetName] = useState('');
   const [comparisons, setComparisons] = useState<BacktestResult[]>(() => {
-    try { return JSON.parse(localStorage.getItem('tradely.backtest.results') ?? '[]'); } catch { return []; }
+    return readArray('results').slice(-2).filter(isResult);
   });
   const [editorOpen, setEditorOpen] = useState(true);
   const strategyErrors = useMemo(() => {
@@ -98,18 +127,22 @@ export function BacktestingPage() {
 
   const [result, setResult] = useState<BacktestResult | null>(() => comparisons[comparisons.length - 1] ?? null);
   const [loading, setLoading] = useState(false);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  function changeMarket(next: Market) {
-    setMarket(next);
-    setExchange(exchangeOptions[next][0].value);
+  function persist(key: string, value: unknown) {
+    try {
+      localStorage.setItem('tradely.backtest.' + key, JSON.stringify(value));
+    } catch {
+      setStorageWarning('Browser storage is unavailable. Changes are available for this session.');
+    }
   }
 
   async function runBacktest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
 
-    const cleanSymbol = symbol.trim().toUpperCase();
+    if (pending.current) return;
     const parsedDays = Number(days);
     const parsedCapital = Number(capital);
     const parsedRisk = Number(riskPercent) / 100;
@@ -117,8 +150,8 @@ export function BacktestingPage() {
     const parsedSlippage = Number(slippageBps);
     const parsedMaxPosition = Number(maxPositionPercent) / 100;
 
-    if (!cleanSymbol) {
-      setError('Enter a Symbol');
+    if (!instrument) {
+      setError('Select an instrument before running the backtest');
       return;
     }
     if (Object.keys(strategyErrors).length > 0) {
@@ -151,9 +184,7 @@ export function BacktestingPage() {
     }
 
     const payload: BacktestRequest = {
-      symbol: cleanSymbol,
-      market,
-      exchange: market === 'crypto' ? 'BINANCE' : exchange,
+      instrument_id: instrument.instrument_id,
       interval: '1d',
       days: parsedDays,
       initial_capital: parsedCapital,
@@ -166,19 +197,20 @@ export function BacktestingPage() {
       strategy_config: strategyConfig,
     };
 
+    const controller = new AbortController();
+    pending.current = controller;
     setLoading(true);
-    setResult(null);
     try {
-      const completed = await backtestService.run(payload);
+      const completed = await backtestService.run(payload, controller.signal);
+      if (controller.signal.aborted) return;
       setResult(completed);
-      setComparisons((previous) => {
-        const next = [...previous.slice(-1), completed];
-        localStorage.setItem('tradely.backtest.results', JSON.stringify(next));
-        return next;
-      });
+      const next = [...comparisons.slice(-1), completed];
+      setComparisons(next);
+      persist('results', next);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Backtest Failed');
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Backtest failed');
     } finally {
+      pending.current = null;
       setLoading(false);
     }
   }
@@ -217,6 +249,7 @@ export function BacktestingPage() {
     comparisons.length === 2 &&
     (comparisons[0].symbol !== comparisons[1].symbol ||
       comparisons[0].market !== comparisons[1].market ||
+      comparisons[0].instrument?.instrument_id !== comparisons[1].instrument?.instrument_id ||
       comparisons[0].date_range?.start !== comparisons[1].date_range?.start ||
       comparisons[0].date_range?.end !== comparisons[1].date_range?.end ||
       comparisons[0].source !== comparisons[1].source ||
@@ -239,26 +272,18 @@ export function BacktestingPage() {
             Instrument, Test Range &amp; Execution Assumptions
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <Input
-              label="Symbol"
-              value={symbol}
-              onChange={(event) => setSymbol(event.target.value)}
-              placeholder="RELIANCE"
-              autoComplete="off"
-            />
-            <Select
-              label="Market"
-              value={market}
-              onChange={(event) => changeMarket(event.target.value as Market)}
-              options={marketOptions}
-            />
-            <Select
-              label="Exchange"
-              value={exchange}
-              onChange={(event) => setExchange(event.target.value)}
-              options={exchangeOptions[market]}
-              disabled={market === 'crypto'}
-            />
+            <div className="min-w-0">
+              <label htmlFor="backtest-instrument" className="mb-1 block text-2xs font-medium text-terminal-muted">Instrument</label>
+              <InstrumentSearch
+                inputId="backtest-instrument"
+                value={instrument?.symbol}
+                onQueryEdit={() => setInstrument(null)}
+                onSelect={setInstrument}
+                inputClassName="h-8"
+              />
+            </div>
+            <Input label="Market" value={instrument?.market ?? ''} readOnly />
+            <Input label="Exchange" value={instrument?.exchange ?? ''} readOnly />
             <Select
               label="Strategy Direction"
               value={directionMode}
@@ -408,7 +433,7 @@ export function BacktestingPage() {
                       { name: presetName.trim(), config: strategyConfig },
                     ];
                     setSavedPresets(next);
-                    localStorage.setItem('tradely.backtest.presets', JSON.stringify(next));
+                    persist('presets', next);
                     setPresetName('');
                   }}
                 >
@@ -443,7 +468,7 @@ export function BacktestingPage() {
                         onClick={() => {
                           const next = savedPresets.filter((item) => item.name !== preset.name);
                           setSavedPresets(next);
-                          localStorage.setItem('tradely.backtest.presets', JSON.stringify(next));
+                          persist('presets', next);
                         }}
                       >
                         Delete
@@ -455,7 +480,7 @@ export function BacktestingPage() {
             </div>
           </details>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="primary" icon="flask" loading={loading}>
+            <Button type="submit" variant="primary" icon="flask" loading={loading} disabled={!instrument}>
               Run Backtest
             </Button>
             <span className="text-2xs text-terminal-muted">
@@ -467,7 +492,9 @@ export function BacktestingPage() {
         {error ? <ErrorState className="mt-2" message={error} /> : null}
       </Card>
 
-      {loading ? (
+      {storageWarning && <Notice tone="warning">{storageWarning}</Notice>}
+      {loading && result && <Notice>Running backtest. Showing the previous result.</Notice>}
+      {loading && !result ? (
         <Card>
           <EmptyState title="Running Backtest" description="Fetching history and replaying the strategy." icon="flask" />
         </Card>
@@ -500,6 +527,13 @@ export function BacktestingPage() {
               value={formatNumber(result.expectancy_per_trade, 2)}
               hint="Net of Costs"
             />
+            <Stat label="Buy and hold" value={formatPercent(result.buy_hold_return_pct)} hint="Same tradable period and costs" />
+            <Stat label="Excess return" value={formatPercent(result.excess_return_pct)} hint="Percentage points over buy and hold" />
+            <Stat label="CAGR" value={formatPercent(result.cagr_pct)} hint="At least one year of measured equity" />
+            <Stat label="Calmar ratio" value={formatNumber(result.calmar_ratio, 2)} hint="Annual growth / maximum drawdown" />
+            <Stat label="Turnover" value={formatNumber(result.two_way_turnover_over_starting_capital, 2)} hint="Traded notional / initial capital" />
+            <Stat label="Execution costs" value={formatPercent(result.trading_cost_pct_initial_capital)} hint="Fees and slippage / initial capital" />
+            <Stat label="Tradable history" value={result.effective_bars == null ? '—' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
             <Stat label="Sharpe (Annualised)" value={formatNumber(result.sharpe_daily_annualized, 2)} hint="Daily Returns" />
             <Stat label="Sortino (Annualised)" value={formatNumber(result.sortino_daily_annualized, 2)} hint="Daily Returns" />
             <Stat

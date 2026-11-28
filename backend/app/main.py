@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import logging
-import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
+from app.core.local_access import LocalAccessMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -71,25 +71,8 @@ app = FastAPI(
     description="Private, single-user quantitative market analysis. No AI, paper trading or order execution.",
     lifespan=lifespan,
 )
-_LOCAL_AUTHORITY = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
-
-
-@app.middleware("http")
-async def local_access(request: Request, call_next):
-    hosts = request.headers.getlist("host")
-    if len(hosts) != 1 or not _LOCAL_AUTHORITY.fullmatch(hosts[0]):
-        return JSONResponse({"detail": "Local host required"}, status_code=400)
-    origins = request.headers.getlist("origin")
-    if origins:
-        scheme, _, authority = origins[0].partition("://")
-        if len(origins) != 1 or scheme not in {"http", "https"} or not _LOCAL_AUTHORITY.fullmatch(authority):
-            return JSONResponse({"detail": "Local browser origin required"}, status_code=403)
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("sec-fetch-site") == "cross-site":
-        return JSONResponse({"detail": "Cross-site mutation refused"}, status_code=403)
-    return await call_next(request)
-
-
 app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=3)
+app.add_middleware(LocalAccessMiddleware)
 app.state.settings = settings
 app.state.db = Database(settings.database_file)
 app.state.db.backfill_tradingview_metadata()

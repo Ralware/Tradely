@@ -20,6 +20,7 @@ export function InstrumentSearch({
   onQueryEdit,
   className,
   inputClassName,
+  inputId,
   autoFocus = false,
   disabled = false,
   clearOnSelect = false,
@@ -30,6 +31,7 @@ export function InstrumentSearch({
   onSelect: (instrument: Instrument) => void;
   className?: string;
   inputClassName?: string;
+  inputId?: string;
   autoFocus?: boolean;
   disabled?: boolean;
   clearOnSelect?: boolean;
@@ -166,6 +168,7 @@ export function InstrumentSearch({
         <Icon name="search" size={13} />
       </span>
       <input
+        id={inputId}
         value={query}
         onChange={(event) => {
           cancelSelection();
@@ -195,6 +198,7 @@ export function InstrumentSearch({
           'h-7 w-full rounded-md border border-terminal-border bg-terminal-panelAlt pl-7 pr-2 text-xs text-terminal-text',
           'placeholder:text-terminal-muted/70 focus:border-terminal-accent focus:outline-none',
           inputClassName,
+  inputId,
         )}
       />
 

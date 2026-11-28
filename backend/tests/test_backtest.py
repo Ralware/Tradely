@@ -243,3 +243,20 @@ def test_backtest_returns_scale_consistently_across_capital(monkeypatch):
     )
     assert small["trade_count"] == large["trade_count"] == 1
     assert small["net_return_pct"] == pytest.approx(large["net_return_pct"], rel=1e-6, abs=1e-9)
+
+
+def test_flat_no_trade_benchmark_charges_both_sides_and_short_sample_has_no_cagr():
+    index = pd.date_range("2025-01-01", periods=241, freq="D", tz="UTC")
+    frame = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0,
+                          "close": 100.0, "volume": 1000.0}, index=index)
+    result = run_trend_breakout_backtest(frame, cost_bps_per_side=10)
+    assert result["trade_count"] == 0
+    expected = 100 * (0.999 / 1.001 - 1)
+    assert result["buy_hold_return_pct"] == pytest.approx(expected)
+    assert result["excess_return_pct"] == pytest.approx(-expected)
+    assert result["cagr_pct"] is None
+    assert result["calmar_ratio"] is None
+    assert result["sortino_daily_annualized"] is None
+    assert result["effective_bars"] == 21
+    with pytest.raises(ValueError, match="chronological"):
+        run_trend_breakout_backtest(frame.iloc[::-1])

@@ -138,31 +138,25 @@ def _snapshot_ids_to_prune(
     cutoff = (
         datetime.now(UTC) - timedelta(hours=min_age_hours) if min_age_hours > 0 else None
     )
-    series_rows = connection.execute(
-        "SELECT DISTINCT instrument_id, interval FROM market_analytics_snapshots"
-    ).fetchall()
-    prune: dict[str, list[str]] = {}
-    for series in series_rows:
-        rows = connection.execute(
-            """SELECT snapshot_id, generated_at
+    rows = connection.execute(
+        """SELECT snapshot_id, instrument_id, interval, generated_at
+           FROM (
+               SELECT snapshot_id, instrument_id, interval, generated_at,
+                      ROW_NUMBER() OVER (
+                          PARTITION BY instrument_id, interval
+                          ORDER BY generated_at DESC, updated_at DESC, snapshot_id DESC
+                      ) AS age_rank
                FROM market_analytics_snapshots
-               WHERE instrument_id=? AND interval=?
-               ORDER BY generated_at DESC, updated_at DESC, snapshot_id DESC""",
-            (series["instrument_id"], series["interval"]),
-        ).fetchall()
-        excess = rows[keep_per_series:]
-        if not excess:
-            continue
+           ) WHERE age_rank > ?""", (keep_per_series,),
+    )
+    prune: dict[str, list[str]] = {}
+    for row in rows:
         if cutoff is not None:
-            excess = [
-                row
-                for row in excess
-                if (parsed := _parse_timestamp(row["generated_at"])) is not None
-                and parsed < cutoff
-            ]
-        if excess:
-            key = f"{series['instrument_id']}|{series['interval']}"
-            prune[key] = [str(row["snapshot_id"]) for row in excess]
+            timestamp = _parse_timestamp(row["generated_at"])
+            if timestamp is None or timestamp >= cutoff:
+                continue
+        key = f"{row['instrument_id']}|{row['interval']}"
+        prune.setdefault(key, []).append(str(row["snapshot_id"]))
     return prune
 
 
@@ -176,13 +170,8 @@ def prune_analytics_snapshots(
     keep_per_series: int = DEFAULT_KEEP_PER_SERIES,
     dry_run: bool = False,
     min_age_hours: float = 0.0,
-    prune_orphan_strategy: bool = True,
 ) -> MaintenanceReport:
-    """Delete old regenerable analytics snapshots while keeping the newest ones.
-
-    Strategy snapshots that reference deleted analytics snapshots are removed in
-    the same transaction so no dangling ``market_snapshot_id`` remains.
-    """
+    """Delete old regenerable analytics snapshots while keeping the newest ones."""
     keep = max(1, int(keep_per_series))
     report = MaintenanceReport(dry_run=dry_run, kept_per_series=keep)
     path = Path(getattr(db, "file_path", ""))
@@ -203,21 +192,17 @@ def prune_analytics_snapshots(
             )
             report.series = len(prune)
             all_ids = [snapshot_id for ids in prune.values() for snapshot_id in ids]
-            if all_ids:
-                placeholders = ",".join("?" for _ in all_ids)
+            for chunk in _chunks(all_ids):
+                marks = ",".join("?" for _ in chunk)
                 row = connection.execute(
-                    f"""SELECT COUNT(*), COALESCE(SUM(LENGTH(payload)), 0)
-                        FROM market_analytics_snapshots
-                        WHERE snapshot_id IN ({placeholders})""",
-                    all_ids,
+                    f"SELECT COUNT(*), COALESCE(SUM(LENGTH(payload)), 0) "
+                    f"FROM market_analytics_snapshots WHERE snapshot_id IN ({marks})", chunk,
                 ).fetchone()
-                report.snapshots_deleted = int(row[0])
-                report.payload_bytes_released = int(row[1])
-                for chunk in _chunks(all_ids):
-                    marks = ",".join("?" for _ in chunk)
+                report.snapshots_deleted += int(row[0])
+                report.payload_bytes_released += int(row[1])
+                if not dry_run:
                     connection.execute(
-                        f"DELETE FROM market_analytics_snapshots WHERE snapshot_id IN ({marks})",
-                        chunk,
+                        f"DELETE FROM market_analytics_snapshots WHERE snapshot_id IN ({marks})", chunk,
                     )
             if dry_run:
                 connection.rollback()

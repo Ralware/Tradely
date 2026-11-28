@@ -151,3 +151,22 @@ describe('candle poll controller', () => {
     expect(updates[0].formingCandle).toBeNull();
   });
 });
+
+
+it('backs off after consecutive failures and restores the normal delay on success', async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ candles: [] });
+  const controller = createCandlePollController({ key: 'test', intervalMs: 1000, fetch, onUpdate: vi.fn() });
+  try {
+    controller.start();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    controller.stop();
+    vi.useRealTimers();
+  }
+});

@@ -30,6 +30,8 @@ def run_trend_breakout_backtest(
     market gaps through the stop, fill is conservatively modelled at the open.
     Short exposure is a simulation only and is not an exchange order.
     """
+    if not isinstance(frame.index, pd.DatetimeIndex) or not frame.index.is_monotonic_increasing or not frame.index.is_unique:
+        raise ValueError("Backtest requires unique, chronological candle timestamps")
     excluded_incomplete = False
     if "is_final" in frame.columns:
         final_mask = frame["is_final"].eq(True).fillna(False)
@@ -56,6 +58,29 @@ def run_trend_breakout_backtest(
     entry_col = f"donchian_upper_{strategy_config.donchian_entry_period}"
     exit_col = f"donchian_lower_{strategy_config.donchian_exit_period}"
     rvol_col = f"rvol_{strategy_config.rvol_period}"
+    ohlc = data[["open", "high", "low", "close"]].to_numpy(dtype=float)
+    if not np.isfinite(ohlc).all() or (ohlc <= 0).any():
+        raise ValueError("Backtest requires finite positive OHLC prices")
+    # Rolling channels are computed on completed bars. Signal arrays are read
+    # at i-1 when the simulator considers an entry at bar i's open.
+    signal_columns = [fast_sma, slow_sma, rsi_col, "adx", atr_col, entry_col, rvol_col]
+    eligible = data[signal_columns].notna().all(axis=1)
+    if "is_final" in data.columns:
+        eligible &= data["is_final"].eq(True)
+    slow_prior = data[slow_sma].shift(20)
+    common = eligible & (data["adx"] >= strategy_config.min_adx) & (data[rvol_col] >= strategy_config.min_rvol)
+    long_entries = (common & (direction_mode != "short_only")
+                    & (data["close"] > data[entry_col]) & (data["close"] > data[slow_sma])
+                    & (data[fast_sma] > data[slow_sma]) & (data[slow_sma] > slow_prior)
+                    & (data[rsi_col] > strategy_config.rsi_threshold)).to_numpy()
+    entry_lows = data["low"].rolling(strategy_config.donchian_entry_period).min().shift(1)
+    short_entries = (common & (direction_mode != "long_only")
+                     & (data["close"] < entry_lows) & (data["close"] < data[slow_sma])
+                     & (data[fast_sma] < data[slow_sma]) & (data[slow_sma] < slow_prior)
+                     & (data[rsi_col] < 100 - strategy_config.rsi_threshold)).to_numpy()
+    exit_low = data["low"].rolling(strategy_config.donchian_exit_period).min().shift(1).to_numpy()
+    exit_high = data["high"].rolling(strategy_config.donchian_exit_period).max().shift(1).to_numpy()
+    atr = data[atr_col].to_numpy()
     trades: list[dict] = []
     equity = float(initial_capital)
     equity_curve: list[dict] = []
@@ -89,12 +114,8 @@ def run_trend_breakout_backtest(
     equity_curve.append({"timestamp": data.index[first_bar - 1].isoformat(), "equity": equity})
     for i in range(first_bar, len(data)):
         exited_this_bar = False
-        row = data.iloc[i]
         ts = data.index[i]
-        open_price = float(row["open"])
-        high = float(row["high"])
-        low = float(row["low"])
-        close = float(row["close"])
+        open_price, high, low, close = ohlc[i]
 
         stop_hit = (
             position is not None
@@ -122,67 +143,37 @@ def run_trend_breakout_backtest(
             exited_this_bar = True
 
         # Enter at this bar's open if the prior completed bar generated a full setup.
-        if position is None and not exited_this_bar and i >= first_bar:
-            signal_row = data.iloc[i - 1]
-            required = [fast_sma, slow_sma, rsi_col, "adx", atr_col, entry_col, rvol_col]
-            candle_is_final = "is_final" not in data.columns or bool(signal_row["is_final"])
-            if (
-                candle_is_final
-                and all(pd.notna(signal_row[name]) for name in required)
-                and pd.notna(data[slow_sma].iloc[i - 21])
-            ):
-                long_setup = (
-                    direction_mode != "short_only"
-                    and signal_row["close"] > signal_row[entry_col]
-                    and signal_row["close"] > signal_row[slow_sma]
-                    and signal_row[fast_sma] > signal_row[slow_sma]
-                    and signal_row[slow_sma] > data[slow_sma].iloc[i - 21]
-                    and signal_row[rsi_col] > strategy_config.rsi_threshold
-                    and signal_row["adx"] >= strategy_config.min_adx
-                    and signal_row[rvol_col] >= strategy_config.min_rvol
-                )
-                prior_lows = data["low"].iloc[max(0, i - strategy_config.donchian_entry_period - 1):i - 1]
-                short_setup = (
-                    direction_mode != "long_only"
-                    and not prior_lows.empty
-                    and signal_row["close"] < prior_lows.min()
-                    and signal_row["close"] < signal_row[slow_sma]
-                    and signal_row[fast_sma] < signal_row[slow_sma]
-                    and signal_row[slow_sma] < data[slow_sma].iloc[i - 21]
-                    and signal_row[rsi_col] < 100 - strategy_config.rsi_threshold
-                    and signal_row["adx"] >= strategy_config.min_adx
-                    and signal_row[rvol_col] >= strategy_config.min_rvol
-                )
-                atr_value = float(signal_row[atr_col])
-                direction = "LONG" if long_setup else "SHORT" if short_setup else None
-                stop = (
-                    open_price - strategy_config.initial_stop_atr * atr_value
-                    if direction == "LONG"
-                    else open_price + strategy_config.initial_stop_atr * atr_value
-                )
-                valid_stop = (
-                    direction == "LONG" and 0 < stop < open_price
-                ) or (
-                    direction == "SHORT" and stop > open_price
-                )
-                if direction is not None and valid_stop:
-                    risk_budget = equity * risk_fraction
-                    risk_per_unit = abs(open_price - stop)
-                    # Fractional sizing keeps every positive capital usable and
-                    # makes results scale proportionally with the account size.
-                    # Flooring to whole units silently skipped entries whenever
-                    # the risk budget was smaller than one unit's stop distance.
-                    quantity_by_risk = risk_budget / risk_per_unit
-                    quantity_by_capital = (equity * max_position_fraction) / open_price
-                    quantity = min(quantity_by_risk, quantity_by_capital)
-                    # Round down to avoid ever exceeding either sizing cap.
-                    quantity = math.floor(quantity * 100_000_000) / 100_000_000
-                    if quantity > 0:
-                        position = {
-                            "entry_time": ts.isoformat(), "entry": open_price, "quantity": quantity,
-                            "stop": stop, "direction": direction,
-                            "signal_time": data.index[i - 1].isoformat(),
-                        }
+        if position is None and not exited_this_bar and (long_entries[i - 1] or short_entries[i - 1]):
+            atr_value = float(atr[i - 1])
+            direction = "LONG" if long_entries[i - 1] else "SHORT"
+            stop = (
+                open_price - strategy_config.initial_stop_atr * atr_value
+                if direction == "LONG"
+                else open_price + strategy_config.initial_stop_atr * atr_value
+            )
+            valid_stop = (
+                direction == "LONG" and 0 < stop < open_price
+            ) or (
+                direction == "SHORT" and stop > open_price
+            )
+            if direction is not None and valid_stop:
+                risk_budget = equity * risk_fraction
+                risk_per_unit = abs(open_price - stop)
+                # Fractional sizing keeps every positive capital usable and
+                # makes results scale proportionally with the account size.
+                # Flooring to whole units silently skipped entries whenever
+                # the risk budget was smaller than one unit's stop distance.
+                quantity_by_risk = risk_budget / risk_per_unit
+                quantity_by_capital = (equity * max_position_fraction) / open_price
+                quantity = min(quantity_by_risk, quantity_by_capital)
+                # Round down to avoid ever exceeding either sizing cap.
+                quantity = math.floor(quantity * 100_000_000) / 100_000_000
+                if quantity > 0:
+                    position = {
+                        "entry_time": ts.isoformat(), "entry": open_price, "quantity": quantity,
+                        "stop": stop, "direction": direction,
+                        "signal_time": data.index[i - 1].isoformat(),
+                    }
 
         entry_stop_hit = (
             position is not None
@@ -203,7 +194,7 @@ def run_trend_breakout_backtest(
 
         if position is not None:
             # Apply trailing stop only after today's close; it is effective from next bar.
-            atr_value = row[atr_col]
+            atr_value = atr[i]
             if pd.notna(atr_value):
                 if position["direction"] == "LONG":
                     candidate = close - strategy_config.trailing_stop_atr * float(atr_value)
@@ -212,12 +203,7 @@ def run_trend_breakout_backtest(
                     candidate = close + strategy_config.trailing_stop_atr * float(atr_value)
                     position["stop"] = min(float(position["stop"]), candidate)
             # Compute the configured prior-bar exit channel; current bar is excluded.
-            prior_lows = data["low"].iloc[max(0, i - strategy_config.donchian_exit_period):i]
-            prior_highs = data["high"].iloc[max(0, i - strategy_config.donchian_exit_period):i]
-            if position["direction"] == "LONG":
-                pending_exit = bool(not prior_lows.empty and close < prior_lows.min())
-            else:
-                pending_exit = bool(not prior_highs.empty and close > prior_highs.max())
+            pending_exit = bool(close < exit_low[i] if position["direction"] == "LONG" else close > exit_high[i])
             # Entry and exit fees are recognised exactly once when a trade closes.
             unrealized = _gross_pnl(position, close) - (position["entry"] + close) * position["quantity"] * entry_cost_fraction
         else:
@@ -247,15 +233,25 @@ def run_trend_breakout_backtest(
     returns = curve.pct_change().dropna() if not curve.empty else pd.Series(dtype=float)
     sharpe = None
     annualization = 365 if market == "crypto" else 252
-    if len(returns) > 1 and returns.std(ddof=1) > 0:
+    if len(returns) > 1 and (curve > 0).all() and returns.std(ddof=1) > 0:
         sharpe = float(np.sqrt(annualization) * returns.mean() / returns.std(ddof=1))
     # Downside deviation is measured against a zero daily target across the
     # full return series; using only negative observations understates risk.
     downside = np.minimum(returns.to_numpy(dtype=float), 0.0)
     sortino = None
     downside_deviation = float(np.sqrt(np.mean(np.square(downside)))) if len(downside) else 0.0
-    if len(returns) > 1 and downside_deviation > 0:
+    if len(returns) > 1 and (curve > 0).all() and downside_deviation > 0:
         sortino = float(np.sqrt(annualization) * returns.mean() / downside_deviation)
+    # Annualized growth is unstable for short samples, and undefined for
+    # nonpositive ending equity. Report it only for a full calendar year.
+    elapsed_days = (data.index[-1] - data.index[first_bar - 1]).total_seconds() / 86400
+    cagr = ((equity / initial_capital) ** (365.2425 / elapsed_days) - 1
+            if elapsed_days >= 365 and equity > 0 else None)
+    max_drawdown = float(drawdown.min()) if not drawdown.empty else None
+    first_open = float(ohlc[first_bar, 0])
+    final_close = float(ohlc[-1, 3])
+    benchmark_return = (final_close * (1 - entry_cost_fraction)
+                        / (first_open * (1 + entry_cost_fraction)) - 1)
     limitations = [
         f"Single instrument, {direction_mode.replace('_', '-')} simulation; not a portfolio backtest.",
         "Signals use completed daily bars and entries/exits execute at next bar open.",
@@ -281,6 +277,14 @@ def run_trend_breakout_backtest(
     }
     strategy_indicators = {key: (None if pd.isna(value) else float(value)) for key, value in strategy_indicators.items()}
     return {
+        "cagr_pct": cagr * 100 if cagr is not None else None,
+        "calmar_ratio": cagr / abs(max_drawdown) if cagr is not None and max_drawdown else None,
+        "buy_hold_return_pct": 100 * benchmark_return,
+        "excess_return_pct": 100 * (equity / initial_capital - 1 - benchmark_return),
+        "two_way_turnover_over_starting_capital": sum(t["entry_notional"] + t["exit_notional"] for t in trades) / initial_capital,
+        "trading_cost_pct_initial_capital": 100 * sum(t["total_costs"] for t in trades) / initial_capital,
+        "effective_start": data.index[first_bar].isoformat(),
+        "effective_bars": len(data) - first_bar,
         "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),
         "total_maker_fees": 0.0, "total_taker_fees": sum(t["taker_fees"] for t in trades),
         "total_fees": sum(t["taker_fees"] for t in trades),

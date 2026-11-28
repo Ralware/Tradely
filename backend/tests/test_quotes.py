@@ -108,7 +108,7 @@ def tv_quote(
     *,
     delay=0,
     update_mode="streaming",
-    time=NOW,
+    time=None,
     currency="USDT",
     previous_close=95.0,
 ):
@@ -120,7 +120,7 @@ def tv_quote(
         "high_price": price + 2,
         "low_price": price - 2,
         "volume": 1234,
-        "lp_time": int(time.timestamp()),
+        "lp_time": int((time or datetime.now(UTC)).timestamp()),
         "delay": delay,
         "update_mode": update_mode,
         "currency_code": currency,
@@ -302,7 +302,7 @@ def test_market_status_distinguishes_sessions():
 
 
 def historical_frame():
-    first = (NOW - timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+    first = datetime(2026, 1, 5, tzinfo=UTC)
     second = first + timedelta(days=1)
     index = pd.DatetimeIndex([first, second], tz="UTC")
     frame = pd.DataFrame(
@@ -344,7 +344,7 @@ def test_historical_intraday_equity_does_not_use_same_day_close_before_session_e
 
 def test_recent_transaction_quote_uses_live_quote_path():
     service = build_service(market=FakeMarket({
-        "NSE:RELIANCE": tv_quote(price=2500.0, currency="INR", delay=900),
+        "NSE:RELIANCE": tv_quote(price=2500.0, currency="INR", delay=900, time=NOW-timedelta(minutes=15)),
     }))
     quote = service.quote_for_transaction(INDIA, NOW - timedelta(minutes=1), now=NOW)
     assert quote["price"] == 2500.0
@@ -375,3 +375,47 @@ def test_historical_quote_error_is_raised_when_no_candle_is_eligible():
     service = build_service(market=FakeMarket(frame=frame))
     with pytest.raises(QuoteError, match="Historical price unavailable"):
         service.historical_quote_for(INDIA, NOW - timedelta(days=10), now=NOW)
+
+@pytest.mark.parametrize(("offset_seconds", "expected_price"), [(0, 100), (30, 100), (60, 200), (61, 200)])
+def test_historical_crypto_waits_for_minute_close(offset_seconds, expected_price):
+    frame, _ = historical_frame()
+    opening = NOW.replace(second=0) - timedelta(hours=1)
+    frame.index = pd.DatetimeIndex([opening - timedelta(minutes=1), opening])
+    trade_time = opening + timedelta(seconds=offset_seconds)
+    quote = build_service(market=FakeMarket(frame=frame)).historical_quote_for(CRYPTO, trade_time, now=NOW)
+    assert quote["price"] == expected_price
+    assert datetime.fromisoformat(quote["quote_time"]) <= trade_time
+
+
+def test_us_session_holiday_early_close_and_dst():
+    assert market_status_for("global", datetime(2025, 11, 27, 16, tzinfo=UTC), "NYSE") == "closed"
+    assert market_status_for("global", datetime(2025, 11, 28, 17, 59, tzinfo=UTC), "NYSE") == "open"
+    assert market_status_for("global", datetime(2025, 11, 28, 18, tzinfo=UTC), "NYSE") == "closed"
+    assert market_status_for("global", datetime(2025, 3, 10, 13, 30, tzinfo=UTC), "NASDAQ") == "open"
+    assert market_status_for("global", NOW, "UNMAPPED") == "unknown"
+
+
+def test_overlapping_forced_batches_share_one_request_per_instrument():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    entered, second_batch = Event(), Event()
+    market = FakeMarket({"BINANCE:BTCUSDT": tv_quote(), "NSE:RELIANCE": tv_quote(currency="INR")})
+    original = market.quotes
+
+    def fetch(symbols):
+        if symbols == ["BINANCE:BTCUSDT"]:
+            entered.set()
+            assert second_batch.wait(5)
+        else:
+            second_batch.set()
+        return original(symbols)
+
+    market.quotes = fetch
+    service = build_service(market=market)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(service.quote_for, CRYPTO, force=True)
+        assert entered.wait(5)
+        both = pool.submit(service.quotes_for, [INDIA, CRYPTO], force=True)
+        assert both.result(timeout=10)[1] == first.result(timeout=10)
+    assert sorted(market.quote_calls) == [["BINANCE:BTCUSDT"], ["NSE:RELIANCE"]]
