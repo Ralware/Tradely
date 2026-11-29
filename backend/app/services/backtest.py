@@ -258,18 +258,7 @@ def run_trend_breakout_backtest(
     benchmark_return = (final_close * (1 - entry_cost_fraction)
                         / (first_open * (1 + entry_cost_fraction)) - 1)
     limitations = [
-        f"Single instrument, {direction_mode.replace('_', '-')} simulation; not a portfolio backtest.",
-        f"Signals use completed {interval} candles and entries/exits execute at the next candle open.",
-        "Protective stop fills model gap-through conservatively, but intrabar price path is unknown.",
-        "Cost is a configurable aggregate basis-point estimate, not a broker-specific Indian tax engine.",
-        "No survivorship-free historical universe or point-in-time symbol membership is supplied by this endpoint.",
-        "Position quantity is fractional so every positive capital value is usable; venues that require whole shares will differ.",
-        "This result is not out-of-sample proof; use a locked walk-forward validation protocol before relying on it.",
-        (
-            "Short exposure is hypothetical simulated exposure; no margin, borrow, or exchange execution is modelled."
-            if direction_mode != "long_only"
-            else "A SELL rule exits an existing long and never opens a short in long-only mode."
-        ),
+        
     ]
     if excluded_incomplete:
         limitations.append("Unfinished candles were excluded from the simulation.")

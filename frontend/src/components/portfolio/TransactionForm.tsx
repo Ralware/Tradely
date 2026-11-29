@@ -233,7 +233,7 @@ export function TransactionForm({
         {previewValid && (preview?.remaining_amount ?? 0) > 0.01 && instrument ? <SummaryRow label="Unallocated after rounding" value={formatMoney(preview?.remaining_amount ?? 0, instrument.currency, 4)} /> : null}
       </div>
       {existing && existing.position_side === (direction === 'BUY' ? 'LONG' : 'SHORT') ? <p className="text-2xs text-terminal-muted">This increases the existing {direction === 'BUY' ? 'Long' : 'Short'} position.</p> : null}
-      <p className="text-2xs text-terminal-muted">Reference pricing is for manual exposure tracking only; no order is sent or exchange fill implied.</p>
+      <p className="text-2xs text-terminal-muted"></p>
       {error ? <Notice tone="negative">{error}</Notice> : null}
       {preview && !preview.valid && !error ? <Notice tone="warning">{preview.error ?? 'A fresh live price is unavailable.'}</Notice> : null}
       <Button type="submit" variant="primary" icon="plus" loading={saving} disabled={!canSubmit} className="w-full">

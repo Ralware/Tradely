@@ -238,7 +238,7 @@ export function ClosePositionDialog({
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Reference notional</span><span className="num">{quoteIsLive ? formatMoney(amount, position.currency) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated fees</span><span className="num">{formatMoney(numericFees, position.currency)}</span></div>
         </div>
-        <p className="text-2xs text-terminal-muted">Reference pricing is for manual exposure tracking only; no order is sent or exchange fill implied.</p>
+        <p className="text-2xs text-terminal-muted"></p>
         {error ? <Notice tone="negative">{error}</Notice> : null}
         {preview && !preview.valid && !error ? <Notice tone="warning">{preview.error ?? 'A fresh live quote is unavailable.'}</Notice> : null}
         <div className="flex gap-2"><Button type="button" variant="secondary" onClick={onClose} disabled={saving} className="flex-1">Cancel</Button>

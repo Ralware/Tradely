@@ -595,16 +595,6 @@ export function BacktestingPage() {
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-2xs leading-relaxed text-terminal-muted">
-              {result.date_range?.start} — {result.date_range?.end} · {result.source} ·{' '}
-              {result.data_adjusted === true ? 'Adjusted' : result.data_adjusted === false ? 'Unadjusted' : 'Adjustment status unknown'} data · Capital{' '}
-              {result.execution_assumptions?.initial_capital} · Risk{' '}
-              {Number(result.execution_assumptions?.risk_fraction ?? 0) * 100}% · Max position{' '}
-              {Number(result.execution_assumptions?.max_position_fraction ?? 0) * 100}% · Commission{' '}
-              {result.execution_assumptions?.commission_bps_per_side} bps + slippage{' '}
-              {result.execution_assumptions?.slippage_bps_per_side} bps per side ·{' '}
-              {result.direction_mode}
-            </p>
           </Card>
 
           {comparisons.length > 1 ? (
@@ -677,7 +667,7 @@ export function BacktestingPage() {
         </Card>
       )}
 
-      <Notice className="mt-3">Historical Simulation · Not a Forecast</Notice>
+      <Notice className="mt-3">Historical Simulation</Notice>
     </div>
   );
 }

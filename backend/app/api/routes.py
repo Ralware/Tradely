@@ -49,7 +49,7 @@ from app.services.tv_technical_rating import (
 from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 
 router = APIRouter(prefix="/api")
-BACKTEST_STRATEGY_VERSION = "trend-donchian-v1.3.0"
+BACKTEST_STRATEGY_VERSION = "Trend Donchian V1.3.0"
 backtest_cache = SnapshotCalculationCache(max_entries=12)
 
 
