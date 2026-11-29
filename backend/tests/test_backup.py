@@ -374,22 +374,22 @@ def _load_guard():
     return module
 
 
-def test_git_guard_rejects_forbidden_paths_and_oversized_backups(tmp_path, monkeypatch):
+def test_git_guard_rejects_financial_backups_and_forbidden_paths(tmp_path):
     guard = _load_guard()
     assert guard.forbidden_reason(".env") is not None
     assert guard.forbidden_reason(".env.example") is None
     assert guard.forbidden_reason("data/tradely.sqlite3-wal") is not None
     assert guard.forbidden_reason("node_modules/pkg/index.js") is not None
-    assert guard.forbidden_reason("backups/portable/ok.json.gz") is None
+    assert guard.forbidden_reason("backups/portable/ok.json.gz") is not None
+    assert guard.forbidden_reason("exports/ledger.json.gz") is not None
+    assert guard.forbidden_reason("backend/tmp_bench.py") is not None
 
-    monkeypatch.setattr(guard, "MAX_TOTAL_BACKUP_BYTES", 10)
-    monkeypatch.setattr(guard, "WARN_TOTAL_BACKUP_BYTES", 5)
-    backup = tmp_path / "backups" / "portable" / "big.json.gz"
+    backup = tmp_path / "backups" / "portable" / "ledger.json.gz"
     backup.parent.mkdir(parents=True)
-    backup.write_bytes(b"0" * 11)
-    report = guard.check(tmp_path, ["backups/portable/big.json.gz"])
+    backup.write_bytes(b"financial backup")
+    report = guard.check(tmp_path, ["backups/portable/ledger.json.gz"])
     assert not report.ok
-    assert report.backup_total > guard.MAX_TOTAL_BACKUP_BYTES
+    assert any("financial backup" in error for error in report.errors)
 
 def test_distinct_keyed_and_identical_legacy_rows_survive_repeated_restore(tmp_path):
     from app.backup.restore import restore_backup

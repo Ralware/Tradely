@@ -1109,7 +1109,6 @@ def market_quotes(
     return {
         "quotes": [_quote_payload(instrument, quote) for instrument, quote in zip(instruments, quotes)],
         "as_of": datetime.now(UTC).isoformat(),
-        "currency_conversion": "unavailable",
     }
 
 

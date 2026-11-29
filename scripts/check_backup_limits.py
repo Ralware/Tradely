@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject oversized or unsafe files before they enter Git history.
+"""Reject financial backups and unsafe files before they enter Git history.
 
 Run manually with ``python scripts/check_backup_limits.py`` or automatically via
 the pre-commit hook in ``.githooks/pre-commit``.
@@ -7,11 +7,11 @@ the pre-commit hook in ``.githooks/pre-commit``.
 The check operates on the Git index, i.e. exactly what the next commit would
 contain.  It enforces:
 
-* combined tracked ``backups/portable/*.json.gz`` size <= 100 MB
-* warning at 75 MB (preferred steady state 50-75 MB)
-* no single backup above 90 MB
+* no tracked file under ``backups/`` and no ``*.json.gz`` backup anywhere
 * no single tracked file above 100 MB
 * no secrets, SQLite databases/WAL/SHM, node_modules, bundles or research data
+
+Financial backups stay on the owner's machine.  Git is not a backup target.
 """
 
 from __future__ import annotations
@@ -91,7 +91,9 @@ def forbidden_reason(path: str) -> str | None:
         normalized.startswith(".env.") and normalized != ".env.example"
     ):
         return "environment file may contain secrets"
-    if normalized.startswith(("node_modules/", ".work/", ".manus/")):
+    if normalized.startswith("backups/") or normalized.endswith(".json.gz"):
+        return "financial backup must never be committed"
+    if normalized.startswith(("node_modules/", ".work/", ".manus/", ".pytest-")):
         return "generated dependency/work directory"
     if "/node_modules/" in normalized:
         return "generated dependency directory"
@@ -99,6 +101,8 @@ def forbidden_reason(path: str) -> str | None:
         return "SQLite database or journal file"
     if normalized.endswith((".zip", ".bundle")):
         return "archive or bundle"
+    if normalized.rsplit("/", 1)[-1].startswith("tmp_") and normalized.endswith(".py"):
+        return "generated one-off script"
     if normalized.startswith("research/") and normalized.endswith((".csv", ".jsonl")):
         return "large research dataset"
     if name.startswith(".") and name.endswith(".tmp"):

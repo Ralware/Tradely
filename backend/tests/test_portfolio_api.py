@@ -82,28 +82,17 @@ class FakeQuoteService:
         return None
 
 
-class FakeCurrencyConversionService:
-    def rate_for(self, *args, **kwargs):
-        pytest.fail("Portfolio requested a currency conversion")
-
-    rates_for = rate_for
-
-
 @pytest.fixture()
 def api(tmp_path):
     original_db, original_quotes = app.state.db, app.state.quote_service
-    original_conversion = getattr(app.state, "currency_conversion_service", None)
     db = Database(tmp_path / "portfolio-test.sqlite3")
     quotes = FakeQuoteService()
-    conversion = FakeCurrencyConversionService()
     app.state.db, app.state.quote_service = db, quotes
-    app.state.currency_conversion_service = conversion
     client = TestClient(app, base_url="http://127.0.0.1")
     try:
-        yield SimpleNamespace(client=client, db=db, quotes=quotes, conversion=conversion)
+        yield SimpleNamespace(client=client, db=db, quotes=quotes)
     finally:
         app.state.db, app.state.quote_service = original_db, original_quotes
-        app.state.currency_conversion_service = original_conversion
 
 
 def resolve_btc(client):

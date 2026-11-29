@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from threading import Lock
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,44 @@ from app.core.models import (
     WatchlistItem,
 )
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
+# Persisted accounting values are duplicated as canonical decimal strings. The
+# original REAL columns remain in place for backwards compatibility, but every
+# new read/write of quantity, price, fees and notional uses the exact text form.
+_DECIMAL_COLUMNS = ("quantity", "price", "fees", "amount", "actual_amount")
+
+
+def _canonical_decimal(value: Any) -> str | None:
+    """Return a non-exponential decimal string without binary float noise."""
+    if value is None or value == "":
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not number.is_finite():
+        return None
+    text = format(number, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if text in {"", "-0"}:
+        return "0"
+    return text
+
+
+def _decimal_total(rows: list[dict[str, Any]], column: str) -> Decimal:
+    total = Decimal(0)
+    for row in rows:
+        value = row.get(column)
+        if value in (None, ""):
+            continue
+        try:
+            number = Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError):
+            continue
+        if number.is_finite():
+            total += number
+    return total
 _CATALOGUE_COLUMNS: dict[str, str] = {
     "display_name": "TEXT NOT NULL DEFAULT ''",
     "base_currency": "TEXT NOT NULL DEFAULT ''",
@@ -488,6 +525,61 @@ class Database:
         if column not in self._columns(connection, table):
             connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
+    def _backfill_transaction_decimals(self, connection: sqlite3.Connection) -> None:
+        """Copy legacy REAL accounting values into canonical decimal strings.
+
+        The migration is idempotent: only rows with a missing exact value are
+        touched. Totals are compared before and after the backfill and the
+        surrounding transaction is rolled back if any value cannot be
+        represented faithfully.
+        """
+        columns = ", ".join(f"{column}_decimal" for column in _DECIMAL_COLUMNS)
+        missing = " OR ".join(f"({column}_decimal IS NULL OR {column}_decimal='')"
+                              for column in _DECIMAL_COLUMNS)
+        rows = [dict(row) for row in connection.execute(
+            f"SELECT id, {', '.join(_DECIMAL_COLUMNS)}, {columns} "
+            f"FROM holding_transactions WHERE {missing} ORDER BY id"
+        )]
+        if not rows:
+            return
+        before = {column: _decimal_total(rows, column) for column in _DECIMAL_COLUMNS}
+        updates: list[tuple[str, ...]] = []
+        for row in rows:
+            values = [_canonical_decimal(row.get(column)) for column in _DECIMAL_COLUMNS]
+            if any(value is None for value in values):
+                raise ValueError(
+                    f"Transaction {row['id']} contains a value that cannot be "
+                    "represented as an exact decimal"
+                )
+            # Derived notionals are the exact product of the persisted quantity
+            # and price. Replacing the float product removes binary noise while
+            # leaving genuinely different user-entered amounts untouched.
+            expected = Decimal(values[0]) * Decimal(values[1])
+            for index, column in ((3, "amount"), (4, "actual_amount")):
+                legacy = Decimal(str(row[column]))
+                tolerance = max(Decimal("1e-12"), abs(expected) * Decimal("1e-12"))
+                if abs(legacy - expected) <= tolerance:
+                    values[index] = _canonical_decimal(expected)
+            updates.append(tuple(values) + (row["id"],))
+        assignments = ", ".join(f"{column}_decimal=?" for column in _DECIMAL_COLUMNS)
+        connection.executemany(
+            f"UPDATE holding_transactions SET {assignments} WHERE id=?", updates
+        )
+        placeholders = ",".join("?" for _ in rows)
+        after_rows = [dict(row) for row in connection.execute(
+            f"SELECT {columns} FROM holding_transactions "
+            f"WHERE id IN ({placeholders}) ORDER BY id",
+            [row["id"] for row in rows],
+        )]
+        for column in _DECIMAL_COLUMNS:
+            after = _decimal_total(after_rows, f"{column}_decimal")
+            tolerance = max(Decimal("1e-12"), abs(before[column]) * Decimal("1e-12"))
+            if abs(after - before[column]) > tolerance:
+                raise ValueError(
+                    f"Decimal backfill changed the {column} total "
+                    f"({before[column]} -> {after})"
+                )
+
     def _migrate(self, connection: sqlite3.Connection) -> None:
         # Signal generation and audit persistence were removed in schema v7.
         connection.execute("DROP TABLE IF EXISTS signal_audit")
@@ -589,6 +681,13 @@ class Database:
             "provider_symbol": "TEXT NOT NULL DEFAULT ''",
             "amount": "REAL NOT NULL DEFAULT 0",
             "actual_amount": "REAL NOT NULL DEFAULT 0",
+            # Exact accounting copies of the REAL columns above. They are
+            # nullable so an interrupted migration can resume safely.
+            "quantity_decimal": "TEXT",
+            "price_decimal": "TEXT",
+            "fees_decimal": "TEXT",
+            "amount_decimal": "TEXT",
+            "actual_amount_decimal": "TEXT",
             "quote_provider": "TEXT NOT NULL DEFAULT ''",
             "quote_time": "TEXT",
             "quote_type": "TEXT NOT NULL DEFAULT ''",
@@ -635,6 +734,7 @@ class Database:
         connection.execute(
                "UPDATE holding_transactions SET intent=side WHERE intent=''"
         )
+        self._backfill_transaction_decimals(connection)
         connection.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_instrument "
             "ON watchlist(instrument_id) WHERE instrument_id <> ''"
@@ -1320,22 +1420,40 @@ class Database:
                     f"Currency {currency} does not match instrument currency {instrument.currency}"
                 )
 
-            amount = transaction.amount
-            if amount is None or amount <= 0:
-                amount = transaction.quantity * transaction.price
-            actual_amount = transaction.actual_amount
-            if actual_amount is None or actual_amount <= 0:
-                actual_amount = transaction.quantity * transaction.price
+            quantity_exact = _canonical_decimal(transaction.quantity)
+            price_exact = _canonical_decimal(transaction.price)
+            fees_exact = _canonical_decimal(transaction.fees)
+            product = Decimal(quantity_exact) * Decimal(price_exact)
+            amount_exact = (
+                _canonical_decimal(transaction.amount)
+                if transaction.amount is not None and transaction.amount > 0
+                else _canonical_decimal(product)
+            )
+            actual_amount_exact = (
+                _canonical_decimal(transaction.actual_amount)
+                if transaction.actual_amount is not None and transaction.actual_amount > 0
+                else _canonical_decimal(product)
+            )
+            amount = float(Decimal(amount_exact))
+            actual_amount = float(Decimal(actual_amount_exact))
             side = transaction.side
             legacy_side = "BUY" if side in {"BUY", "BUY_TO_COVER"} else "SELL"
+            exact_values = {
+                "quantity": quantity_exact,
+                "price": price_exact,
+                "fees": fees_exact,
+                "amount": amount_exact,
+                "actual_amount": actual_amount_exact,
+            }
             columns = (
                 "symbol, market, side, intent, quantity, price, trade_time, currency, fees, notes, "
                 "instrument_id, instrument_name, exchange, asset_type, provider, provider_symbol, "
-                "amount, actual_amount, quote_provider, quote_time, quote_type, quote_status, "
-                "quote_currency, idempotency_key, request_fingerprint, fees_usd, fee_fx_rate, "
-                "fee_fx_pair, fee_fx_provider, fee_fx_quote_time, fee_fx_status, realised_pnl_usd, "
-                "realised_fx_rate, realised_fx_pair, realised_fx_provider, realised_fx_quote_time, "
-                "realised_fx_status"
+                "amount, actual_amount, quantity_decimal, price_decimal, fees_decimal, "
+                "amount_decimal, actual_amount_decimal, quote_provider, quote_time, quote_type, "
+                "quote_status, quote_currency, idempotency_key, request_fingerprint, fees_usd, "
+                "fee_fx_rate, fee_fx_pair, fee_fx_provider, fee_fx_quote_time, fee_fx_status, "
+                "realised_pnl_usd, realised_fx_rate, realised_fx_pair, realised_fx_provider, "
+                "realised_fx_quote_time, realised_fx_status"
             )
             values = (
                 instrument.symbol, instrument.market, legacy_side, side,
@@ -1343,7 +1461,10 @@ class Database:
                 instrument.currency, transaction.fees, transaction.notes,
                 instrument.instrument_id, instrument.name, instrument.exchange,
                 instrument.asset_type, instrument.provider, instrument.provider_symbol,
-                amount, actual_amount, transaction.quote_provider or "",
+                amount, actual_amount,
+                exact_values["quantity"], exact_values["price"], exact_values["fees"],
+                exact_values["amount"], exact_values["actual_amount"],
+                transaction.quote_provider or "",
                 transaction.quote_time.isoformat() if transaction.quote_time else None,
                 transaction.quote_type or "", transaction.quote_status or "",
                 transaction.quote_currency or "", transaction.idempotency_key or "", request_fingerprint,

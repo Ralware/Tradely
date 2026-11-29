@@ -416,18 +416,6 @@ export interface Transaction {
   quote_status?: string;
   quote_currency?: string;
   realised_pnl?: number;
-  realised_pnl_usd?: number | null;
-  realised_fx_rate?: number | null;
-  realised_fx_pair?: string | null;
-  realised_fx_provider?: string | null;
-  realised_fx_quote_time?: string | null;
-  realised_fx_status?: string | null;
-  fees_usd?: number | null;
-  fee_fx_rate?: number | null;
-  fee_fx_pair?: string | null;
-  fee_fx_provider?: string | null;
-  fee_fx_quote_time?: string | null;
-  fee_fx_status?: string | null;
   unit_cost?: number;
   cost_basis_added?: number;
   cost_basis_consumed?: number;
@@ -514,20 +502,9 @@ export interface Position {
   average_cost: number;
   cost_basis: number;
   realised_pnl: number;
-  realised_pnl_usd?: number | null;
-  realised_pnl_usd_partial?: number;
-  unresolved_realised_conversions?: number;
   current_price: number | null;
   market_value: number | null;
   unrealized_pnl: number | null;
-  market_value_usd?: number | null;
-  cost_basis_usd?: number | null;
-  unrealized_pnl_usd?: number | null;
-  fees_total_usd?: number | null;
-  fees_total_usd_partial?: number;
-  unresolved_fee_conversions?: number;
-  usd_valuation_status?: string;
-  fx_conversion?: CurrencyConversionRate | null;
   return_pct: number | null;
   day_change: number | null;
   day_change_pct: number | null;
@@ -539,41 +516,6 @@ export interface Position {
   lot_count: number;
   quote: Quote | null;
   valuation_error: string | null;
-}
-
-export interface CurrencySummary {
-  currency: string;
-  long_cost_basis: number;
-  short_proceeds_basis: number;
-  long_market_value: number;
-  short_market_value: number;
-  gross_market_value: number;
-  unrealized_pnl: number;
-  realized_pnl: number;
-  transaction_fees: number;
-  open_positions: number;
-  closed_positions: number;
-  priced_positions: number;
-  unpriced_positions: number;
-  usd_rate: number | null;
-  usd_conversion_status: string;
-  usd_conversion_error?: string | null;
-}
-
-export interface CurrencyConversionRate {
-  base_currency: string;
-  target_currency: string;
-  rate_direction?: string;
-  pair?: string | null;
-  provider?: string | null;
-  rate: number | null;
-  observed_at?: string | null;
-  retrieved_at?: string | null;
-  age_seconds?: number | null;
-  status: string;
-  market_status?: string | null;
-  error?: string | null;
-  execution_usable?: boolean;
 }
 
 export interface PortfolioSummary {

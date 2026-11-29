@@ -47,8 +47,6 @@ class Settings(BaseSettings):
     # instruments keep the longer market-specific cache above.
     quote_active_ttl_seconds: int = 10
     portfolio_execution_max_quote_age_seconds: int = 30
-    currency_conversion_live_max_age_seconds: int = 60
-    currency_conversion_display_max_age_seconds: int = 604800
     # Public Binance spot last-trade endpoint is a read-only freshness fallback
     # for Binance crypto quotes when the TradingView bridge is behind.
     binance_rest_quote_fallback_enabled: bool = True
@@ -63,15 +61,16 @@ class Settings(BaseSettings):
     news_max_retries: int = 2
     news_max_concurrency: int = 3
 
-    default_account_currency: str = "INR"
     max_risk_fraction: float = 0.02
 
     # ------------------------------------------------------------------
     # Portable backups (essential user data only).
     # ------------------------------------------------------------------
     backup_enabled: bool = True
-    # The only backup directory that is intentionally tracked by Git.
-    backup_git_dir: str = "./backups/portable"
+    # Retained as a secondary local mirror for backwards compatibility. It is
+    # deliberately outside the repository tree: financial backups are never
+    # committed to Git.
+    backup_git_dir: str = "./data/local_backups/secondary"
     # Local-only snapshots and restore safety copies; never committed.
     backup_local_dir: str = "./data/local_backups"
     backup_on_startup: bool = True

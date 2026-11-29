@@ -3,7 +3,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.services.portfolio import build_ledger, detail_view, position_view, summary_view
+from app.services.portfolio import (
+    build_ledger,
+    detail_view,
+    performance_summary,
+    position_view,
+)
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -119,7 +124,7 @@ def test_short_fifo_lots_and_partial_cover_include_fees_in_realised_pnl():
     assert account.long_lots == []
 
 
-def test_short_position_view_and_summary_mark_exposure_and_pnl_in_usdt():
+def test_short_position_view_marks_exposure_and_pnl_in_usdt():
     ledger = build_ledger([row(1, "SELL_SHORT", 10, 100, fees=10)])
     account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
     mark = quote("crypto:BINANCE:BTCUSDT", 90)
@@ -132,18 +137,6 @@ def test_short_position_view_and_summary_mark_exposure_and_pnl_in_usdt():
     assert position["market_value"] == 900
     assert position["unrealized_pnl"] == 90
     assert position["order_execution"] is False
-    summary = summary_view(ledger, {"crypto:BINANCE:BTCUSDT": mark}, base_currency="INR", transactions_count=1,
-                          fx_rates={"USD": {"rate": 1, "status": "live", "execution_usable": True},
-                                    "USDT": {"rate": 0.999, "status": "live", "execution_usable": True}})
-    bucket = summary["currencies"][0]
-    assert summary["base_currency"] == "USD"
-    assert len(summary["currencies"]) == 1
-    assert bucket["currency"] == "USDT"
-    assert bucket["long_cost_basis"] == 0
-    assert bucket["long_market_value"] == 0
-    assert bucket["short_market_value"] == 900
-    assert bucket["gross_market_value"] == 900
-    assert bucket["unrealized_pnl"] == 90
 
 
 def test_cover_cannot_overclose_or_reverse_short_position():
@@ -155,48 +148,27 @@ def test_cover_cannot_overclose_or_reverse_short_position():
         build_ledger([row(1, "BUY", 1, 100), row(2, "SELL_SHORT", 1, 90, offset_days=1)])
 
 
-def test_summary_preserves_native_currencies_and_marks_legacy_usd_conversions_unresolved():
+def test_performance_summary_keeps_native_markets_separate():
     ledger = build_ledger([
         row(1, "BUY", 10, 100, fees=10, market="india", symbol="RELIANCE", exchange="NSE", currency="INR"),
         row(2, "BUY", 2, 50),
         row(3, "SELL", 1, 60, offset_days=1),
     ])
-    quotes = {
-        "india:NSE:RELIANCE": quote("india:NSE:RELIANCE", 120, "INR"),
-        "crypto:BINANCE:BTCUSDT": quote("crypto:BINANCE:BTCUSDT", 40),
-    }
-    summary = summary_view(ledger, quotes, base_currency="INR", transactions_count=3, fx_rates={
-        "USD": {"rate": 1, "status": "live", "execution_usable": True},
-        "INR": {"rate": 0.012, "status": "live", "execution_usable": True},
-        "USDT": {"rate": 0.999, "status": "live", "execution_usable": True},
-    })
-    assert summary["base_currency"] == "USD"
-    assert [bucket["currency"] for bucket in summary["currencies"]] == ["INR", "USDT"]
-    inr, crypto = summary["currencies"]
-    assert inr["long_cost_basis"] == 1010
-    assert inr["long_market_value"] == 1200
-    assert crypto["long_cost_basis"] == 50
-    assert crypto["realized_pnl"] == 10
-    assert crypto["long_market_value"] == 40
-    assert crypto["unrealized_pnl"] == -10
-    assert summary["valuation_complete"] is True
-    assert summary["realized_conversion_complete"] is False
-    assert summary["fee_conversion_complete"] is False
-    assert summary["summary_status"] == "partial"
-
-
-def test_summary_separates_live_priced_and_unpriced_invested_value():
-    ledger = build_ledger([row(1, "BUY", 10, 100), row(2, "BUY", 1, 100, symbol="ETHUSDT", offset_days=1)])
-    summary = summary_view(
-        ledger,
-        {"crypto:BINANCE:BTCUSDT": quote("crypto:BINANCE:BTCUSDT", 110)},
-        base_currency="USDT", transactions_count=2,
-    )
-    bucket = summary["currencies"][0]
-    assert bucket["priced_positions"] == 1
-    assert bucket["unpriced_positions"] == 1
-    assert bucket["long_market_value"] == 1100
-    assert bucket["long_cost_basis"] == 1100
+    accounts = [account for account in ledger.accounts.values() if account.is_open]
+    positions = [
+        position_view(account, quote(
+            account.instrument_id,
+            120 if account.currency == "INR" else 40,
+            account.currency,
+        ))
+        for account in accounts
+    ]
+    summary = performance_summary(ledger, positions)
+    assert set(summary["markets"]) == {"INR", "USD", "USDT"}
+    assert summary["markets"]["INR"]["opening_notional"] == 1000
+    assert summary["markets"]["INR"]["realised_pnl"] == 0
+    assert summary["markets"]["USDT"]["opening_notional"] == 100
+    assert summary["markets"]["USDT"]["realised_pnl"] == 10
 
 
 def test_position_view_refuses_non_usdt_quote_for_usdt_holding():

@@ -258,8 +258,31 @@ def run_trend_breakout_backtest(
     benchmark_return = (final_close * (1 - entry_cost_fraction)
                         / (first_open * (1 + entry_cost_fraction)) - 1)
     limitations = [
-        
+        "Signals are evaluated on completed bars and executed at the next bar's "
+        "open; intra-bar price paths and order-book depth are not modelled.",
+        "Protective stops are checked against each bar's range, and gap-through "
+        "stops fill at the bar open, but bar-level simulation cannot resolve the "
+        "order of events inside a single candle.",
+        "Fees and slippage use a flat per-side assumption. Funding, borrow costs, "
+        "taxes, and exchange-specific order filters are excluded.",
+        "This is a historical simulation, not a brokerage order, and past "
+        "performance does not indicate future results.",
     ]
+    if direction_mode == "long_only":
+        limitations.append(
+            "Long-only mode never opens a short, so bearish breakout signals are "
+            "ignored and the strategy cannot profit from downtrends."
+        )
+    elif direction_mode == "short_only":
+        limitations.append(
+            "Short-only mode never opens a long, so bullish breakout signals are "
+            "ignored and the strategy cannot profit from uptrends."
+        )
+    else:
+        limitations.append(
+            "Long-short mode holds at most one position at a time and does not "
+            "model simultaneous offsetting long and short exposure."
+        )
     if excluded_incomplete:
         limitations.append("Unfinished candles were excluded from the simulation.")
     latest = data.iloc[-1]

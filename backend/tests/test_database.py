@@ -1,5 +1,6 @@
 import sqlite3
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from app.core.database import Database
@@ -157,7 +158,7 @@ def test_v9_fx_migration_preserves_legacy_native_ledger_and_marks_usd_unresolved
     assert all(row["fees_usd"] is None for row in rows)
     assert "realised_fx_quote_time" in rows[0]
     with db.connect() as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 9
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 10
         assert migrated.execute("SELECT COUNT(*) FROM holding_transactions").fetchone()[0] == 2
     backup = db.latest_backup()
     assert backup is not None and backup.exists()
@@ -177,3 +178,55 @@ def test_subnanounit_oversell_rolls_back_before_fifo_reporting(tmp_path, opening
     rows = db.list_transactions()
     assert len(rows) == 2
     assert all(not a.is_open for a in build_ledger(rows).accounts.values())
+
+
+def test_schema_v10_backfills_exact_decimals_without_touching_real_values(tmp_path):
+    from app.services.portfolio import build_ledger
+
+    path = tmp_path / "schema-v9.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """CREATE TABLE holding_transactions (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               symbol TEXT NOT NULL,
+               market TEXT NOT NULL,
+               side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+               quantity REAL NOT NULL,
+               price REAL NOT NULL,
+               trade_time TEXT NOT NULL,
+               currency TEXT NOT NULL,
+               fees REAL NOT NULL DEFAULT 0,
+               notes TEXT
+           )"""
+    )
+    connection.execute(
+        """INSERT INTO holding_transactions
+           (symbol,market,side,quantity,price,trade_time,currency,fees)
+           VALUES('ABC','global','BUY',0.1,0.2,'2026-01-01T00:00:00+00:00','USD',0.3)"""
+    )
+    connection.execute("PRAGMA user_version = 9")
+    connection.commit()
+    connection.close()
+
+    db = Database(path)
+    row = db.list_transactions()[0]
+    assert row["quantity"] == 0.1
+    assert row["price"] == 0.2
+    assert row["fees"] == 0.3
+    assert row["quantity_decimal"] == "0.1"
+    assert row["price_decimal"] == "0.2"
+    assert row["fees_decimal"] == "0.3"
+    assert row["amount_decimal"] == "0.02"
+    assert row["actual_amount_decimal"] == "0.02"
+
+    inserted = db.add_transaction(HoldingTransaction(
+        symbol="XYZ", market="global", side="BUY", quantity=0.1, price=0.2,
+        trade_time=datetime(2026, 1, 2, tzinfo=UTC), currency="USD", fees=0,
+    ))
+    assert inserted["quantity_decimal"] == "0.1"
+    assert inserted["price_decimal"] == "0.2"
+    assert inserted["fees_decimal"] == "0"
+    assert inserted["amount_decimal"] == "0.02"
+    assert inserted["actual_amount_decimal"] == "0.02"
+    account = build_ledger(db.list_transactions()).accounts["global:NASDAQ:XYZ"]
+    assert account.cost_basis == Decimal("0.02")

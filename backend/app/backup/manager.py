@@ -133,7 +133,8 @@ class BackupManager:
         self.db = db
         self.settings = settings
         self.git_dir = _resolve_dir(
-            git_dir or getattr(settings, "backup_git_dir", None), "backups/portable"
+            git_dir or getattr(settings, "backup_git_dir", None),
+            "data/local_backups/secondary",
         )
         self.local_dir = _resolve_dir(
             local_dir or getattr(settings, "backup_local_dir", None), "data/local_backups"
