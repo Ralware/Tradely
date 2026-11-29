@@ -62,7 +62,7 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
         </div>
         <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" icon="refresh" loading={loading} onClick={() => setReloadToken(value => value + 1)}>
-          Refresh news
+          Refresh News
         </Button>
         <Button size="sm" variant="secondary" onClick={viewAll}>
           View All

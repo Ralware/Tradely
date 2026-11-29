@@ -202,12 +202,15 @@ export function PortfolioPage() {
   const marks = positionRows.map((position) => {
     const quote = quotes.get(position.instrument_id) ?? position.quote;
     const age = Date.now() - Date.parse(quote?.quote_time ?? "");
-    const live =
-      quote &&
+    const price = quote &&
       quote.instrument_id === position.instrument_id &&
-      quote.price !== null && Number.isFinite(quote.price) && quote.price > 0 &&
-      !["out_of_session", "closed", "close", "pre_market", "post_market"].includes(quote.provider_session?.toLowerCase() ?? "") &&
       quote.currency === position.currency &&
+      quote.price !== null && Number.isFinite(quote.price) && quote.price > 0
+      ? quote.price
+      : null;
+    const live = Boolean(
+      quote && price !== null &&
+      !["out_of_session", "closed", "close", "pre_market", "post_market"].includes(quote.provider_session?.toLowerCase() ?? "") &&
       quote.freshness === "live" &&
       quote.quote_type === "real_time" &&
       hasVerifiedNoDelay(quote) &&
@@ -216,17 +219,27 @@ export function PortfolioPage() {
       !/delay/i.test(quote.update_mode ?? "") &&
       age >= -5000 &&
       age <= 60000
-        ? quote.price
-        : null;
+    );
+    const quoteStatus = live
+      ? "Live"
+      : quote?.market_status === "closed"
+        ? "Market closed"
+        : quote?.freshness === "delayed" || quote?.freshness === "eod"
+          ? "Delayed"
+          : quote?.freshness === "stale" || quote?.freshness === "cached" || quote?.freshness === "historical"
+            ? "Stale"
+            : quote?.error
+              ? "Unavailable"
+              : "Not verified";
     const pnl =
-      live === null
+      price === null
         ? null
-        : live * position.quantity -
+        : price * position.quantity -
           Math.sign(position.quantity) * position.cost_basis;
-    return { position, live, pnl };
+    return { position, price, live, quoteStatus, pnl };
   });
   const connected =
-    Boolean(summary) && marks.every((mark) => mark.live !== null);
+    Boolean(summary) && marks.every((mark) => mark.live);
   const factor = summary?.combined_profit_factor;
   const infinite = summary?.profit_factor_result === "infinite";
 
@@ -243,7 +256,7 @@ export function PortfolioPage() {
               connected ? "text-terminal-green" : "text-terminal-amber"
             }
           >
-            {connected ? "Live" : "Partial / unavailable"}
+            {connected ? "Live" : "Partial / Unavailable"}
           </span>
           <Button size="sm" icon="refresh" onClick={reloadPortfolio}>
             Refresh
@@ -334,7 +347,7 @@ export function PortfolioPage() {
           <ErrorState message={positions.error} onRetry={positions.reload} />
         ) : positionRows.length ? (
           <div className="space-y-1">
-            {marks.map(({ position, live, pnl }) => {
+            {marks.map(({ position, price, live, quoteStatus, pnl }) => {
               return (
                 <div
                   key={position.instrument_id}
@@ -365,13 +378,18 @@ export function PortfolioPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-2xs text-terminal-muted">
-                      Live price
+                    <div className="flex items-center gap-2 text-2xs text-terminal-muted">
+                      {live ? "Live price" : "Last quote"}
+                      {price !== null && !live ? (
+                        <span className="rounded border border-terminal-border px-1.5 py-0.5 text-terminal-amber">
+                          {quoteStatus}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="num">
-                      {live == null
+                      {price == null
                         ? "Unavailable"
-                        : formatMoney(live, position.currency, 6)}
+                        : formatMoney(price, position.currency, 6)}
                     </div>
                   </div>
                   <div>
@@ -394,6 +412,11 @@ export function PortfolioPage() {
                         )
                       </span>
                     </div>
+                    {pnl !== null && !live ? (
+                      <div className="mt-0.5 text-2xs text-terminal-muted">
+                        Calculated from {quoteStatus.toLowerCase()} quote
+                      </div>
+                    ) : null}
                   </div>
                   <Button
                     size="sm"
@@ -425,7 +448,11 @@ export function PortfolioPage() {
             detail={detail.data}
             loading={detail.loading}
             error={detail.error}
-            onReload={detail.reload}
+            quote={selectedId ? quotes.get(selectedId) ?? null : null}
+            onReload={() => {
+              detail.reload();
+              refreshQuotes();
+            }}
             onClose={() => {
               setDetailsHidden(true);
               setSelectedId(null);

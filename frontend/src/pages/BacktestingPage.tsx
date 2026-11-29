@@ -509,7 +509,7 @@ export function BacktestingPage() {
             <Stat label="Turnover" value={formatNumber(result.two_way_turnover_over_starting_capital, 2)} hint="Traded notional / initial capital" />
             <Stat label="Execution costs" value={formatPercent(result.trading_cost_pct_initial_capital)} hint="Fees and slippage / initial capital" />
             <Stat label="Candles loaded" value={formatNumber(result.history_bars, 0)} hint={result.interval} />
-            <Stat label="Tradable history" value={result.effective_bars == null ? '�' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
+            <Stat label="Tradable history" value={result.effective_bars == null ? '—' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
             <Stat label="Sharpe (Annualised)" value={formatNumber(result.sharpe_daily_annualized, 2)} hint="Daily Returns" />
             <Stat label="Sortino (Annualised)" value={formatNumber(result.sortino_daily_annualized, 2)} hint="Daily Returns" />
             <Stat

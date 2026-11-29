@@ -5,9 +5,9 @@
 @layer base {
   :root {
     --terminal-bg: #000000;
-    --terminal-surface: #080808;
-    --terminal-surface-2: #0d0d0d;
-    --terminal-hover: #141414;
+    --terminal-surface: #000000;
+    --terminal-surface-2: #000000;
+    --terminal-hover: #000000;
     --terminal-border: #1c1c1c;
     --terminal-text: #f5f5f5;
     --terminal-muted: #929292;
@@ -40,9 +40,7 @@
     min-height: 100vh;
     margin: 0;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    background:
-      radial-gradient(circle at 50% -30%, rgba(22, 133, 255, 0.09), transparent 38rem),
-      var(--terminal-bg);
+    background: var(--terminal-bg);
   }
 
   button:not(:disabled),
@@ -59,7 +57,7 @@
   }
 
   ::selection {
-    background: #102033;
+    background: #000000;
     color: #f5f5f5;
   }
 
@@ -177,11 +175,7 @@
   }
 
   .app-main {
-    background:
-      linear-gradient(rgba(255, 255, 255, 0.012) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.009) 1px, transparent 1px),
-      var(--terminal-bg);
-    background-size: 36px 36px;
+    background: var(--terminal-bg);
   }
 
   .app-topbar {
@@ -193,7 +187,7 @@
     position: relative;
     overflow: hidden;
     border-radius: 2px;
-    background: #0d0d0d;
+    background: #000000;
   }
 
   .skeleton-block::after {
@@ -202,7 +196,7 @@
     top: 0;
     bottom: 0;
     width: 42%;
-    background: #1c1c1c;
+    background: #080808;
     animation: wave-flow 1.15s linear infinite;
   }
 
@@ -246,7 +240,8 @@
   }
 
   .data-table tbody tr:hover {
-    background: rgba(255, 255, 255, 0.025);
+    background: #000000;
+    box-shadow: inset 2px 0 0 var(--terminal-accent);
   }
 
   .enter-reveal {
@@ -298,7 +293,7 @@
   }
 
   .tv-analysis-page .tv-analysis-watchlist-toggle {
-    background-color: #080808;
+    background-color: #000000;
     border-color: #1c1c1c;
   }
 
@@ -425,7 +420,7 @@
   }
 
   .tv-timeframe-selector button[aria-selected="true"] {
-    background: #111111;
+    background: #000000;
     border-color: #303030;
     color: var(--tv-text);
   }
@@ -442,7 +437,7 @@
 
   .tv-timeframe-selector button:hover:not([aria-selected="true"]),
   .tv-analysis-toolbar button:not(:disabled):hover {
-    background-color: #111111;
+    background-color: #000000;
   }
 
   .tv-rating-overview {
@@ -716,7 +711,8 @@
   }
 
   .tv-technical-row:hover {
-    background: #141414;
+    background: #000000;
+    box-shadow: inset 2px 0 0 var(--terminal-accent);
   }
 
   .tv-technical-name-cell {
@@ -939,7 +935,7 @@ body,
 
 .panel-surface {
   border-radius: var(--radius-panel);
-  background: linear-gradient(145deg, rgba(18, 18, 18, 0.88), rgba(4, 4, 4, 0.96));
+  background: #000000;
 }
 
 .panel-surface:hover {
@@ -956,7 +952,7 @@ textarea {
 .tradely-nav-shell {
   border: 1px solid #292929;
   border-radius: var(--radius-pill);
-  background: rgba(8, 8, 8, 0.82);
+  background: #000000;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.03);
   backdrop-filter: blur(16px);
   padding: 5px 6px 5px 8px;
@@ -965,14 +961,14 @@ textarea {
 .tradely-nav-search input {
   border: 1px solid #252525;
   border-radius: var(--radius-pill);
-  background-color: rgba(0, 0, 0, 0.65);
+  background-color: #000000;
   transition: width 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
 
 .tradely-nav-search input:focus {
   border-color: rgba(22, 133, 255, 0.65);
   box-shadow: 0 0 0 3px var(--terminal-glow);
-  background-color: #050505;
+  background-color: #000000;
 }
 
 .app-page {
@@ -1031,7 +1027,7 @@ textarea {
 }
 
 .tv-timeframe-selector button[aria-selected="true"] {
-  background: #101b29;
+  background: #000000;
   border-color: #25394f;
   color: #70b5ff;
 }
@@ -1105,5 +1101,112 @@ textarea {
   }
   .tv-technicals {
     padding: 9px;
+  }
+}
+
+/* Final cross-app usability pass: readable type, deliberate focus and robust small screens. */
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 8px;
+  left: 8px;
+  transform: translateY(-160%);
+  border: 1px solid #397fca;
+  border-radius: 10px;
+  background: #000000;
+  color: #f5f5f5;
+  padding: 9px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform 160ms ease;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+:focus-visible {
+  outline: 2px solid #58a6ff;
+  outline-offset: 3px;
+}
+
+.app-page {
+  padding: clamp(12px, 2vw, 24px);
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+}
+
+.panel-surface {
+  background: #000000;
+  border-color: #242424;
+}
+
+.data-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #000000;
+}
+
+button:not(:disabled),
+[role="button"],
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled):active,
+[role="button"]:active {
+  transform: translateY(1px);
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-height: 36px;
+}
+
+@media (max-width: 520px) {
+  .app-topbar {
+    padding: 8px;
+  }
+
+  .tradely-nav-shell {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .tradely-nav-shell nav {
+    justify-content: space-between;
+    overflow: visible;
+  }
+
+  .tradely-nav-shell nav a {
+    min-width: 0;
+    min-height: 42px;
+    padding: 2px 4px;
+  }
+
+  .tradely-nav-shell nav a span {
+    font-size: 11px;
+  }
+
+  .app-page {
+    padding: 12px;
+  }
+
+  .data-table {
+    min-width: 620px;
+  }
+}
+
+@media (max-width: 360px) {
+  .tradely-nav-shell nav a {
+    gap: 0;
+    padding-inline: 2px;
+  }
+
+  .tradely-nav-shell nav a svg {
+    width: 15px;
+    height: 15px;
   }
 }

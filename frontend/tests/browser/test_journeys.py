@@ -186,7 +186,7 @@ def test_news_filters_secure_links_and_provider_failure(page, site):
     headline = page.get_by_role("link", name=article["title"] + " (opens in a new tab)", exact=True)
     expect(headline).to_have_attribute("rel", "noopener noreferrer")
     with page.expect_response(lambda r: "/api/news?" in r.url):
-        page.get_by_role("button", name="Refresh news").click()
+        page.get_by_role("button", name="Refresh News").click()
     with page.expect_response(lambda r: "/api/news?" in r.url and "date_from=" in r.url):
         page.get_by_label("Filter from date").fill("2025-01-01")
     expect(headline).to_have_attribute("href", article["article_url"])

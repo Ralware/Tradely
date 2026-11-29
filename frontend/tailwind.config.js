@@ -6,11 +6,11 @@ export default {
       colors: {
         terminal: {
           bg: '#000000',
-          panel: '#080808',
-          panelAlt: '#0D0D0D',
-          surface: '#080808',
-          surface2: '#0D0D0D',
-          hover: '#141414',
+          panel: '#000000',
+          panelAlt: '#000000',
+          surface: '#000000',
+          surface2: '#000000',
+          hover: '#000000',
           border: '#1C1C1C',
           borderSoft: '#141414',
           borderStrong: '#2A2A2A',
@@ -18,7 +18,7 @@ export default {
           muted: '#929292',
           faint: '#626262',
           accent: '#1685FF',
-          accentSoft: '#102033',
+          accentSoft: '#000000',
           green: '#00C78A',
           red: '#F04452',
           amber: '#C4A15A',
@@ -49,7 +49,7 @@ export default {
         '2xl': 'none',
       },
       fontSize: {
-        '2xs': ['10px', '14px'],
+        '2xs': ['11px', '16px'],
       },
       keyframes: {
         'wave-flow': {

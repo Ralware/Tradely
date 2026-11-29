@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import type { Position, PositionDetailResponse, Transaction } from '../../types/api';
+import type { Position, PositionDetailResponse, Quote, Transaction } from '../../types/api';
 import { cn, formatDateTime, formatMoney, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
 import { instrumentPath } from '../../utils/navigation';
 import { Badge } from '../common/Badge';
@@ -46,13 +46,14 @@ function HistoryTable({ title, rows, empty }: { title: string; rows: Transaction
   </div>;
 }
 
-export function PositionDetailPanel({ detail, loading, error, onReload, onClose, onClosePosition }: {
+export function PositionDetailPanel({ detail, loading, error, onReload, onClose, onClosePosition, quote }: {
   detail: PositionDetailResponse | null;
   loading: boolean;
   error: string | null;
   onReload: () => void;
   onClose: () => void;
   onClosePosition?: (position: Position) => void;
+  quote?: Quote | null;
 }) {
   if (loading && !detail) return <LoadingPanel label="Loading Position Detail" rows={5} />;
   if (error && !detail) return <ErrorState message={error} onRetry={onReload} />;
@@ -62,6 +63,33 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
   const currency = position.currency;
   const totals = detail.totals;
   const isShort = position.position_side === 'SHORT' || position.quantity < 0;
+  const candidateQuote = quote ?? position.quote;
+  const usableLastPrice = candidateQuote?.instrument_id === position.instrument_id
+    && candidateQuote.currency === currency
+    && candidateQuote.price !== null
+    && Number.isFinite(candidateQuote.price)
+    && candidateQuote.price > 0
+    ? candidateQuote.price
+    : null;
+  const price = position.current_price ?? usableLastPrice;
+  const marketValue = position.market_value ?? (price === null ? null : price * Math.abs(position.quantity));
+  const unrealized = position.unrealized_pnl ?? (marketValue === null
+    ? null
+    : isShort ? position.cost_basis - marketValue : marketValue - position.cost_basis);
+  const priceHint = position.current_price !== null
+    ? 'Verified live quote'
+    : usableLastPrice !== null
+      ? candidateQuote?.error
+        ? 'Last quote · refresh failed'
+        : candidateQuote?.market_status === 'closed'
+        ? 'Last quote · market closed'
+        : candidateQuote?.freshness === 'delayed' || candidateQuote?.freshness === 'eod'
+          ? 'Last quote · delayed'
+          : candidateQuote?.freshness === 'stale' || candidateQuote?.freshness === 'cached' || candidateQuote?.freshness === 'historical'
+            ? 'Last quote · stale'
+          : 'Last quote · not verified'
+      : undefined;
+  const estimated = position.current_price === null && usableLastPrice !== null;
   const shortHistory = detail.short_history ?? detail.transactions.filter((row) => row.intent === 'SELL_SHORT' || row.intent === 'BUY_TO_COVER');
   const entryHistory = isShort ? shortHistory.filter((row) => row.intent === 'SELL_SHORT') : detail.purchase_history;
   const exitHistory = isShort ? shortHistory.filter((row) => row.intent === 'BUY_TO_COVER') : detail.sale_history;
@@ -86,9 +114,9 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
       <Metric label="Open Quantity" value={`${formatNumber(position.absolute_quantity ?? Math.abs(position.quantity), 8)} ${position.symbol}`} />
       <Metric label={isShort ? 'Average Opening Proceeds' : 'Average Cost'} value={formatMoney(position.average_cost, currency, 6)} hint="Per asset unit" />
       <Metric label={isShort ? 'Remaining Proceeds Basis' : 'Remaining Cost Basis'} value={formatMoney(position.cost_basis, currency)} hint={`${position.lot_count} open lots`} />
-      <Metric label="Current Price" value={position.current_price === null ? 'Unavailable' : formatMoney(position.current_price, currency, 6)} />
-      <Metric label="Market Value" value={position.market_value === null ? 'Unavailable' : formatMoney(position.market_value, currency)} />
-      <Metric label="Unrealized P&L" value={position.unrealized_pnl === null ? 'Unavailable' : `${formatSignedFixed(position.unrealized_pnl, 2)} ${currency} (${formatPercent(position.return_pct, 2, true)})`} tone={toneClass(position.unrealized_pnl)} />
+      <Metric label="Current Price" value={price === null ? 'Unavailable' : formatMoney(price, currency, 6)} hint={priceHint} />
+      <Metric label="Market Value" value={marketValue === null ? 'Unavailable' : formatMoney(marketValue, currency)} hint={estimated ? 'Indicative · last quote' : undefined} />
+      <Metric label="Unrealized P&L" value={unrealized === null ? 'Unavailable' : `${formatSignedFixed(unrealized, 2)} ${currency} (${formatPercent(position.return_pct ?? (position.cost_basis ? unrealized * 100 / position.cost_basis : null), 2, true)})`} hint={estimated ? 'Estimated from last quote' : undefined} tone={toneClass(unrealized)} />
       <Metric label={isShort ? 'Total Covered' : 'Total Bought'} value={`${formatNumber(totals.total_bought, 8)} ${position.symbol}`} />
       <Metric label={isShort ? 'Total Shorted' : 'Total Sold'} value={`${formatNumber(totals.total_sold, 8)} ${position.symbol}`} />
       <Metric label="Realized P&L" value={`${formatSignedFixed(totals.realised_pnl, 2)} ${currency}`} tone={toneClass(totals.realised_pnl)} />

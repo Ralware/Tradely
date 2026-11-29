@@ -22,7 +22,7 @@ const variants: Record<Variant, string> = {
   ghost:
     'bg-terminal-bg text-terminal-muted border border-transparent hover:text-terminal-text hover:bg-terminal-hover disabled:opacity-60',
   danger:
-    'bg-terminal-bg text-terminal-red border border-[#3A1C20] hover:bg-[#1A0C0E] hover:border-[#5A3136] disabled:opacity-60',
+    'bg-terminal-bg text-terminal-red border border-[#3A1C20] hover:bg-black hover:border-[#5A3136] disabled:opacity-60',
 };
 
 const sizes: Record<Size, string> = {

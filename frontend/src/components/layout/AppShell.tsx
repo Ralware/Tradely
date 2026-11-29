@@ -6,6 +6,7 @@ import { TopNav } from './TopNav';
 export function AppShell() {
   return (
     <div className="flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-terminal-bg text-terminal-text">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <TopNav />
       <main className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content">
         <Suspense fallback={<LoadingPanel label="Loading page" />}><Outlet /></Suspense>

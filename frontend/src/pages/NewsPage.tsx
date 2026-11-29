@@ -240,7 +240,7 @@ export function NewsPage() {
           <div className="flex items-center gap-3">
           <Button size="sm" variant="secondary" icon="refresh" loading={loading} disabled={Boolean(dateRangeError)}
             onClick={() => { setPage(1); setReloadToken(value => value + 1); }}>
-            Refresh news
+            Refresh News
           </Button>
           <div className="text-right text-2xs text-terminal-muted">
             <div>
