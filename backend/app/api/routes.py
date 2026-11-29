@@ -390,14 +390,20 @@ def watchlist_sparklines(
             market=instrument["market"],
             exchange=instrument.get("exchange") or None,
             interval=interval,
-            days=days,
+            # Look back across weekends and exchange holidays. A one-calendar-day
+            # UTC window is empty for equities when requested on a non-trading day.
+            days=max(days, 7),
             provider="auto",
             full_history=False,
         )
+        # Preserve the 24-hour sparkline meaning while anchoring it to the
+        # latest available bar, not wall-clock time (which may be a weekend).
+        latest_at = frame.index[-1]
+        recent = frame.loc[frame.index >= latest_at - pd.Timedelta(24, unit="h")]
         return instrument_id, {
-            "closes": [float(value) for value in frame["close"].tolist()],
+            "closes": [float(value) for value in recent["close"].tolist()],
             "source": source,
-            "last_candle_at": frame.index[-1].isoformat(),
+            "last_candle_at": latest_at.isoformat(),
         }
 
     items: dict[str, Any] = {}

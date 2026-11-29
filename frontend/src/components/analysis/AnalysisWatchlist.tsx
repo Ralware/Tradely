@@ -225,7 +225,6 @@ export function AnalysisWatchlist({
                   <button
                     type="button"
                     onClick={(e) => void handleRemove(e, item)}
-                    aria-label="Remove from Watchlist" data-tooltip="Remove from Watchlist"
                     aria-label={`Remove ${item.symbol} from watchlist`}
                     className="flex h-5 w-5 items-center justify-center rounded text-terminal-muted opacity-0 transition-all hover:bg-terminal-hover hover:text-terminal-red group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
                   >

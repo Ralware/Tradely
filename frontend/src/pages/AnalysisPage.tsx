@@ -63,7 +63,7 @@ export function AnalysisPage() {
   return (
     <div className="tv-analysis-page flex h-full w-full overflow-hidden">
       {/* Center Main Analysis Workspace */}
-      <div className="tv-analysis-main h-full min-w-0 flex-1 overflow-y-auto px-3 py-3 lg:px-4">
+      <div className="tv-analysis-main h-full min-w-0 flex-1 overflow-y-auto px-3 pt-1.5 pb-3 lg:px-4">
         {/* Mobile/Tablet Right-Watchlist Toggle Button */}
         <div className="mb-2 flex justify-end xl:hidden">
           <button
@@ -78,13 +78,7 @@ export function AnalysisPage() {
           </button>
         </div>
 
-        <div className="mb-2 hidden justify-end xl:flex">
-          <button type="button" aria-label={expanded ? 'Collapse watchlist' : 'Expand watchlist'} aria-expanded={expanded} aria-controls="analytics-watchlist"
-            onClick={toggleWatchlist} className="flex items-center gap-1.5 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text">
-            <Icon name={expanded ? 'chevronRight' : 'chevronLeft'} size={12} />Watchlist
-          </button>
-        </div>
-        <AnalysisWorkspace />
+        <AnalysisWorkspace watchlistExpanded={expanded} onToggleWatchlist={toggleWatchlist} />
         {selected.instrumentId ? (
           <div className="mt-3 w-full">
             <StockNewsPreview instrumentId={selected.instrumentId} symbol={selected.symbol} />

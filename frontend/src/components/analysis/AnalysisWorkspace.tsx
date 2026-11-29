@@ -72,7 +72,13 @@ function ToggleChip({
   );
 }
 
-export function AnalysisWorkspace() {
+export function AnalysisWorkspace({
+  watchlistExpanded,
+  onToggleWatchlist,
+}: {
+  watchlistExpanded: boolean;
+  onToggleWatchlist: () => void;
+}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selected = useSelectedInstrument();
 
@@ -421,6 +427,17 @@ export function AnalysisWorkspace() {
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label={watchlistExpanded ? 'Collapse watchlist' : 'Expand watchlist'}
+                aria-expanded={watchlistExpanded}
+                aria-controls="analytics-watchlist"
+                onClick={onToggleWatchlist}
+                className="hidden items-center gap-1 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text xl:inline-flex"
+              >
+                <Icon name={watchlistExpanded ? 'chevronRight' : 'chevronLeft'} size={12} />
+                Watchlist
+              </button>
               {watchState.message ? (
                 <span role="status" className="mr-1 text-2xs text-terminal-green">{watchState.message}</span>
               ) : null}

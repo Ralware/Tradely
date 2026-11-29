@@ -212,7 +212,7 @@ def test_batched_sparkline_route_bounds_and_reuses_market_candles(monkeypatch):
     payload = response.json()
     assert payload["items"][instrument.instrument_id]["closes"] == [1.5, 2.5, 3.5]
     assert calls[0]["full_history"] is False
-    assert calls[0]["days"] == 1
+    assert calls[0]["days"] == 7
 
 
 def test_unknown_indian_adjustment_suppresses_analysis_and_refuses_backtest(monkeypatch):

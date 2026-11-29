@@ -62,7 +62,7 @@ async function loadOne(item: WatchlistItem, force: boolean): Promise<number[]> {
         market: item.market,
         exchange: item.exchange,
         interval: '1h',
-        days: 1,
+        days: 7,
       },
       undefined,
       { force },
@@ -107,7 +107,7 @@ async function loadBatch(items: WatchlistItem[]): Promise<Set<string>> {
     body: {
       instrument_ids: requestItems.map((item) => item.instrument_id),
       interval: '1h',
-      days: 1,
+      days: 7,
     },
     timeoutMs: 90_000,
   });

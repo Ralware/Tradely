@@ -306,7 +306,7 @@ async function candles(query) {
   );
   const loadCandles = () =>
     withSlot(() =>
-      getCandles({
+      withUpstreamRetry(() => getCandles({
         symbol,
         timeframe,
         adjustment,
@@ -314,7 +314,7 @@ async function candles(query) {
         ...(to !== undefined ? { to } : {}),
         timeoutMs: CANDLE_TIMEOUT_MS,
         ...(credentials ? { credentials } : {}),
-      }),
+      }), `candles ${symbol}`),
     );
   const bypassCache = ["1", "true", "yes"].includes(
     String(query.get("bypass_cache") || "").toLowerCase(),
@@ -344,11 +344,11 @@ async function candles(query) {
 async function quotes(symbols) {
   try {
     const data = await withSlot(() =>
-      getQuotes({
+      withUpstreamRetry(() => getQuotes({
         symbols,
         timeoutMs: QUOTE_TIMEOUT_MS,
         ...(credentials ? { credentials } : {}),
-      }),
+      }), `quotes batch (${symbols.length})`),
     );
     return {
       quotes: data,
@@ -364,11 +364,11 @@ async function quotes(symbols) {
     const settled = await Promise.allSettled(
       symbols.map((symbol) =>
         withSlot(() =>
-          getQuote({
+          withUpstreamRetry(() => getQuote({
             symbol,
             timeoutMs: QUOTE_TIMEOUT_MS,
             ...(credentials ? { credentials } : {}),
-          }),
+          }), `quote ${symbol}`),
         ),
       ),
     );
@@ -401,11 +401,11 @@ async function symbolInfo(symbol) {
   const key = cacheKey("symbol", symbol);
   return cached(key, 6 * 60 * 60 * 1000, () =>
     withSlot(() =>
-      getSymbolInfo({
+      withUpstreamRetry(() => getSymbolInfo({
         symbol,
         timeoutMs: SYMBOL_TIMEOUT_MS,
         ...(credentials ? { credentials } : {}),
-      }),
+      }), `symbol ${symbol}`),
     ),
   );
 }
@@ -428,7 +428,7 @@ async function search(query) {
     JSON.stringify(options),
   );
   const result = await cached(key, 5 * 60 * 1000, () =>
-    withSlot(() => searchMarkets(value, options)),
+    withSlot(() => withUpstreamRetry(() => searchMarkets(value, options), `search ${value}`)),
   );
   return {
     query: value,
@@ -446,6 +446,24 @@ function errorMessage(error) {
     return JSON.stringify(error);
   } catch {
     return String(error);
+  }
+}
+
+// Retry only transient TradingView transport/rate-limit failures. Invalid symbols
+// and other permanent errors should fail fast rather than being repeated.
+async function withUpstreamRetry(operation, label) {
+  const maxAttempts = 3;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const message = errorMessage(error);
+      const transient = /timeout|timed out|econnreset|econnrefused|enetunreach|eai_again|socket|temporar|\b429\b|\b502\b|\b503\b|\b504\b/i.test(message);
+      if (!transient || attempt >= maxAttempts) throw error;
+      const delayMs = 300 * 2 ** (attempt - 1);
+      console.warn(`[tradely-bridge] ${label} transient failure (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms: ${message.slice(0, 240)}`);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
   }
 }
 
@@ -525,7 +543,7 @@ const server = http.createServer((request, response) => {
         error: { code, message, details: error?.details ?? null },
         source: "TradingView (unofficial)",
       });
-      console.error(`Bridge request failed ${status} ${code} ${Date.now() - started}ms`);
+      console.error(`Bridge request failed ${status} ${code} ${Date.now() - started}ms: ${message.slice(0, 400)}`);
     });
 });
 
