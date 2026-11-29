@@ -9,9 +9,10 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any, Iterator
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -22,7 +23,11 @@ from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
 from app.services.tv_technical_rating import (
     DEPENDENCY as RATING_DEPENDENCY,
+)
+from app.services.tv_technical_rating import (
     SOURCE_VERSION as RATING_VERSION,
+)
+from app.services.tv_technical_rating import (
     build_technical_summary,
     ohlcv_fingerprint,
 )

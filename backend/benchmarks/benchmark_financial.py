@@ -7,7 +7,6 @@ from time import perf_counter
 
 import numpy as np
 import pandas as pd
-
 from app.core.database import Database
 from app.services.backtest import run_trend_breakout_backtest
 from app.services.portfolio import build_ledger

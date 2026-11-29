@@ -1,8 +1,43 @@
 import numpy as np
 import pandas as pd
 import pytest
-from app.services.backtest import run_trend_breakout_backtest
+from app.services.backtest import _risk_returns, run_trend_breakout_backtest
 from app.services.strategy_config import StrategyConfig
+
+
+def test_intraday_us_equity_ratios_use_session_closes_including_an_early_close():
+    index = pd.to_datetime([
+        "2025-07-02T19:30Z", "2025-07-03T16:30Z", "2025-07-03T17:00Z",
+        "2025-07-07T18:30Z", "2025-07-08T19:30Z", "2025-07-09T19:30Z",
+    ])
+    curve = pd.Series([100, 105, 900, 200, 110, 121], index=index)
+    returns, annualization, frequency = _risk_returns(curve, "global", "NASDAQ", "1h")
+    assert returns.tolist() == pytest.approx([0.05, 0.10])
+    assert annualization == 252
+    assert frequency == "daily"
+
+
+def test_intraday_crypto_ratios_sample_utc_day_closes():
+    index = pd.to_datetime(["2025-01-01T20:00Z", "2025-01-02T12:00Z", "2025-01-02T20:00Z"])
+    curve = pd.Series([100, 90, 105], index=index)
+    returns, annualization, frequency = _risk_returns(curve, "crypto", "BINANCE", "4h")
+    assert returns.tolist() == pytest.approx([0.05])
+    assert annualization == 365.2425
+    assert frequency == "daily"
+
+
+def test_requested_window_uses_prior_candles_only_for_warmup():
+    index = pd.date_range("2024-01-01", periods=285, freq="D", tz="UTC")
+    frame = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0,
+                          "close": 100.0, "volume": 1000.0}, index=index)
+    complete = run_trend_breakout_backtest(frame, evaluation_start=index[250])
+    assert complete["available_warmup_bars"] == 250
+    assert complete["effective_start"] == index[250].isoformat()
+    assert complete["effective_bars"] == 35
+    incomplete = run_trend_breakout_backtest(frame, evaluation_start=index[150])
+    assert incomplete["available_warmup_bars"] == 150
+    assert incomplete["effective_start"] == index[220].isoformat()
+    assert any("Only 150 completed candles" in warning for warning in incomplete["limitations"])
 
 
 def test_backtest_requires_enough_history():

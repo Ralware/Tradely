@@ -19,10 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 MIB = 1024 * 1024
 MAX_TOTAL_BACKUP_BYTES = 100 * MIB
@@ -73,8 +72,7 @@ def _git(root: Path, *args: str) -> str:
         ["git", *args],
         cwd=root,
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     return completed.stdout.decode("utf-8", "surrogateescape")
 
@@ -93,11 +91,17 @@ def forbidden_reason(path: str) -> str | None:
         return "environment file may contain secrets"
     if normalized.startswith("backups/") or normalized.endswith(".json.gz"):
         return "financial backup must never be committed"
-    if normalized.startswith(("node_modules/", ".work/", ".manus/", ".pytest-")):
+    if normalized.startswith(("node_modules/", ".work/", ".manus/")) or any(
+        part.startswith(".pytest-") for part in normalized.split("/")[:-1]
+    ):
         return "generated dependency/work directory"
     if "/node_modules/" in normalized:
         return "generated dependency directory"
-    if normalized.endswith((".sqlite3", ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal")):
+    if normalized.lower().endswith(tuple(
+        extension + journal
+        for extension in (".db", ".sqlite", ".sqlite3")
+        for journal in ("", "-wal", "-shm", "-journal")
+    )):
         return "SQLite database or journal file"
     if normalized.endswith((".zip", ".bundle")):
         return "archive or bundle"

@@ -1,8 +1,7 @@
 """FIFO portfolio accounting.
 
-The rules here are the single source of truth for invested value, realised
-P&L, unrealised P&L and transaction fee allocation. React never recalculates
-these values; it only renders this module's output.
+The ledger owns FIFO lot allocation, realized P&L, and fee allocation.
+Browser marks use the resulting exact basis and quantity and the selected quote.
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, getcontext
 from typing import Any
 
-from app.core.models import HOLDING_QUANTITY_TOLERANCE
+from app.core.models import HOLDING_QUANTITY_TOLERANCE, POSITION_OPERATIONS, position_key
 from app.services.quotes import verified_no_delay
 
 getcontext().prec = 28
@@ -73,6 +72,8 @@ class Account:
     asset_type: str
     provider: str
     provider_symbol: str
+    direction: str
+    lifecycle_id: int | None = None
     quantity: Decimal = _ZERO
     cost_basis: Decimal = _ZERO
     realised_pnl: Decimal = _ZERO
@@ -86,6 +87,28 @@ class Account:
     long_lots: list[Lot] = field(default_factory=list)
     short_lots: list[Lot] = field(default_factory=list)
     transactions: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def position_id(self) -> str:
+        return position_key(self.instrument_id, self.direction, self.currency)
+
+    @property
+    def entry_notional(self) -> Decimal:
+        return sum((lot.quantity * lot.price for lot in self.lots), _ZERO)
+
+    def estimate_close(self, quantity: Decimal, price: Decimal, fees: Decimal) -> Decimal:
+        remaining = quantity
+        basis = _ZERO
+        for lot in self.lots:
+            consumed = min(remaining, lot.quantity)
+            basis += consumed * lot.unit_cost
+            remaining -= consumed
+            if remaining <= _EPSILON:
+                break
+        if abs(abs(self.quantity) - quantity) <= _EPSILON:
+            basis = self.cost_basis
+        gross = quantity * price
+        return (basis - gross if self.direction == "SHORT" else gross - basis) - fees
 
     @property
     def lots(self) -> list[Lot]:
@@ -149,6 +172,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
     """
     accounts: dict[str, Account] = {}
     rows: list[dict[str, Any]] = []
+    currencies: dict[str, str] = {}
 
     trades = completed = invalid = 0
     wins = losses = _ZERO
@@ -158,18 +182,23 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
     )
     for row in ordered:
         fields = _instrument_fields(row)
-        key = fields["instrument_id"]
+        side = str(row.get("intent") or row.get("side") or "").upper()
+        legacy_operation = POSITION_OPERATIONS.get(side)
+        direction = row.get("direction") or (legacy_operation[0] if legacy_operation else None)
+        action = row.get("action") or (legacy_operation[1] if legacy_operation else None)
+        if direction not in {"LONG", "SHORT"} or action not in {"OPEN", "CLOSE"}:
+            raise ValueError("Unsupported position operation")
+        if currencies.setdefault(fields["instrument_id"], fields["currency"]) != fields["currency"]:
+            raise ValueError("Ledger contains conflicting currencies for one instrument")
+        key = position_key(fields["instrument_id"], direction, fields["currency"])
         account = accounts.get(key)
         if account is None:
-            account = Account(**fields)
+            account = Account(**fields, direction=direction)
             accounts[key] = account
 
-        if fields["currency"] != account.currency:
-            raise ValueError("Ledger contains conflicting currencies for one instrument")
         quantity = _row_decimal(row, "quantity")
         price = _row_decimal(row, "price")
         fees = _row_decimal(row, "fees")
-        side = str(row.get("intent") or row.get("side") or "").upper()
         stored_amount = _row_decimal(row, "amount")
         stored_actual_amount = _row_decimal(row, "actual_amount")
         amount = stored_amount if stored_amount > _ZERO else quantity * price
@@ -179,6 +208,9 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             **fields,
             "side": "BUY" if side in {"BUY", "BUY_TO_COVER"} else "SELL",
             "intent": side,
+            "position_id": key,
+            "direction": direction,
+            "action": action,
             "quantity": _round(quantity),
             "price": _round(price),
             "amount": _round(amount),
@@ -200,11 +232,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             continue
 
         was_open = account.is_open
-        if side == "BUY":
-            if account.position_side == "SHORT":
-                raise ValueError(
-                    f"BUY would reverse an open SHORT exposure for {fields['symbol']}"
-                )
+        if action == "OPEN" and direction == "LONG":
             fee_per_unit = fees / quantity
             unit_cost = price + fee_per_unit
             account.long_lots.append(
@@ -224,7 +252,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             account.buy_fees += fees
             output["cost_basis_added"] = _round(quantity * unit_cost)
             output["unit_cost"] = _round(unit_cost)
-        elif side == "SELL":
+        elif action == "CLOSE" and direction == "LONG":
             if account.position_side != "LONG" or account.quantity + _EPSILON < quantity:
                 raise ValueError(
                     f"Ledger contains a sell larger than recorded holdings for {fields['symbol']}"
@@ -258,11 +286,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             output["realised_pnl"] = _round(realised)
             output["cost_basis_consumed"] = _round(consumed_cost)
             output["proceeds"] = _round(quantity * price - fees)
-        elif side == "SELL_SHORT":
-            if account.position_side == "LONG":
-                raise ValueError(
-                    f"SELL_SHORT would reverse an open LONG exposure for {fields['symbol']}"
-                )
+        elif action == "OPEN" and direction == "SHORT":
             net_proceeds_per_unit = price - (fees / quantity)
             account.short_lots.append(
                 Lot(
@@ -282,7 +306,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             output["cost_basis_added"] = _round(quantity * net_proceeds_per_unit)
             output["unit_proceeds"] = _round(net_proceeds_per_unit)
             output["proceeds"] = _round(quantity * net_proceeds_per_unit)
-        elif side == "BUY_TO_COVER":
+        else:
             if account.position_side != "SHORT" or abs(account.quantity) + _EPSILON < quantity:
                 raise ValueError(
                     f"Ledger contains a cover larger than recorded short holdings for "
@@ -318,12 +342,11 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             output["realised_pnl"] = _round(realised)
             output["cost_basis_consumed"] = _round(consumed_proceeds)
             output["cover_cost"] = _round(quantity * price + fees)
-        else:
-            raise ValueError(f"Unsupported transaction intent: {side}")
-
-        if side in {"BUY", "SELL_SHORT"}:
+        if action == "OPEN":
+            output["activity"] = "INCREASE" if was_open else "OPEN"
             if not was_open:
                 trades += 1
+                account.lifecycle_id = output["id"]
                 account.lifecycle_notional = _ZERO
                 account.realised_at_open = account.realised_pnl
             gross = quantity * price
@@ -338,6 +361,8 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             else:
                 invalid += 1
 
+        output.setdefault("activity", "CLOSE")
+        output["lifecycle_id"] = account.lifecycle_id
         account.transactions.append(output)
         rows.append(output)
 
@@ -391,7 +416,7 @@ def _quote_price(account: Account, quote: dict[str, Any] | None) -> tuple[Decima
     if age_seconds < -5 or age_seconds > 60:
         return None, "Provider observation is in the future or older than 60 seconds"
     try:
-        price = _decimal(quote["price"])
+        price = _decimal(quote.get("price_decimal") or quote["price"])
     except Exception:
         return None, "Market price is invalid"
     if not price.is_finite() or price <= 0:
@@ -425,13 +450,23 @@ def position_view(
         "asset_type": account.asset_type,
         "provider": account.provider,
         "provider_symbol": account.provider_symbol,
-        "position_side": account.position_side,
-        "direction": account.position_side,
+        "position_id": account.position_id,
+        "lifecycle_id": account.lifecycle_id,
+        "position_side": account.direction,
+        "direction": account.direction,
+        "entry_notional": _round(account.entry_notional),
+        "average_entry_price": _round(account.entry_notional / abs(quantity)) if account.is_open else None,
+        "total_opened": _round(account.total_sold if account.direction == "SHORT" else account.total_bought),
+        "total_closed": _round(account.total_bought if account.direction == "SHORT" else account.total_sold),
+        "entry_fees": _round(account.sell_fees if account.direction == "SHORT" else account.buy_fees),
+        "exit_fees": _round(account.buy_fees if account.direction == "SHORT" else account.sell_fees),
         "cost_basis_type": "net_short_opening_proceeds" if account.position_side == "SHORT" else "long_acquisition_cost",
         "quantity": _round(quantity),
         "absolute_quantity": _round(abs(quantity)),
         "average_cost": _round(account.average_cost),
         "cost_basis": _round(account.cost_basis),
+        "cost_basis_decimal": format(account.cost_basis, "f"),
+        "quantity_decimal": format(abs(quantity), "f"),
         "realised_pnl": _round(account.realised_pnl),
         "current_price": _round(price) if price is not None else None,
         "market_value": _round(market_value) if market_value is not None else None,

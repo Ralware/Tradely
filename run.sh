@@ -59,10 +59,10 @@ fi
 TV_LIB="TradingView-API/TradingView-API-main"
 if [ ! -f "$TV_LIB/dist/index.js" ]; then
   echo "[Tradely] Building the bundled TradingView library (first run)..."
-  (cd "$TV_LIB" && npm install --no-fund --no-audit && npm run build)
+  (cd "$TV_LIB" && npm ci --no-fund --no-audit && npm run build)
 elif [ ! -d "$TV_LIB/node_modules/ws" ]; then
   echo "[Tradely] Installing the TradingView library runtime dependency..."
-  (cd "$TV_LIB" && npm install --omit=dev --no-fund --no-audit)
+  (cd "$TV_LIB" && npm ci --omit=dev --no-fund --no-audit)
 fi
 
 cleanup() {

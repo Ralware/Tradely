@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Loopback HTTP bridge exposing the unofficial TradingView API to Tradely's Python backend.",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20.0.0"

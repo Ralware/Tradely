@@ -44,3 +44,8 @@ def daily_close_times(index: pd.DatetimeIndex, market: str, exchange: str | None
     if not name:
         return pd.DatetimeIndex([pd.NaT] * len(labels), tz="UTC")
     return pd.DatetimeIndex(_calendar(name).schedule["close"].reindex(labels))
+
+
+def regular_session_schedule(market: str, exchange: str | None) -> pd.DataFrame | None:
+    name = calendar_name(market, exchange)
+    return _calendar(name).schedule if name else None

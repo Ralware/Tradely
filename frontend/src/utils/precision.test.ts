@@ -36,4 +36,8 @@ describe('provider price precision', () => {
     expect(minMoveFromMetadata({ price_precision: 4 })).toBe(0.0001);
     expect(minMoveFromMetadata(null)).toBeNull();
   });
+
+  it.each([0, 1, 4, 5, 7, 12])('matches the decimal tick at precision %i', (digits) => {
+    expect(minMoveFromMetadata({ price_precision: digits })).toBe(Number(`1e-${digits}`));
+  });
 });

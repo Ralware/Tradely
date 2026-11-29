@@ -9,11 +9,12 @@ import shutil
 import threading
 import time
 import uuid
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 from app.backup.classification import REGENERABLE_TABLES
 from app.backup.portable import (

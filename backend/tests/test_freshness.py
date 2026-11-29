@@ -1,8 +1,5 @@
-from datetime import UTC, datetime
 
 import pandas as pd
-import pytest
-
 from app.services.freshness import (
     freshness_window,
     interval_seconds,

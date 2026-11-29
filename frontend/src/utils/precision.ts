@@ -26,7 +26,9 @@ export function minMoveFromMetadata(source: PrecisionSource): number | null {
     return direct;
   }
   const precision = precisionFromMetadata(source);
-  return precision === null ? null : 10 ** -precision;
+  // Parse the decimal step directly. Math.pow and exponentiation can round
+  // differently across JavaScript runtimes for negative exponents.
+  return precision === null ? null : Number(`1e-${precision}`);
 }
 
 /**

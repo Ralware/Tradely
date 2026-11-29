@@ -31,7 +31,7 @@ def test_amount_buy_rounds_down_and_reconciles_fees():
 
 
 def test_amount_sell_checks_available_market_value():
-    with pytest.raises(ValueError, match="exceeds the available holdings market value"):
+    with pytest.raises(ValueError, match="exceeds the open position value"):
         calculate_amount_transaction(
             side="SELL", requested_amount=250, price=100000,
             rules=CRYPTO_RULES, available_quantity=0.002, fees=1,

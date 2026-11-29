@@ -1,8 +1,7 @@
-from app.main import app
-from app.core.models import WatchlistItem
-from fastapi.testclient import TestClient
 import numpy as np
 import pandas as pd
+from app.main import app
+from fastapi.testclient import TestClient
 
 client = TestClient(app, base_url="http://127.0.0.1")
 

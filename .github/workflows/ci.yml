@@ -23,13 +23,18 @@ jobs:
         with:
           python-version: "3.12"
       - name: Reject tracked credentials and financial backups
-        run: |
-          python scripts/check_secrets.py
-          python scripts/check_backup_limits.py
+        run: python scripts/check_secrets.py
+      - name: Reject tracked backup and database files
+        if: ${{ !cancelled() }}
+        run: python scripts/check_backup_limits.py
 
   backend:
     name: Backend tests and lint
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,14 +42,17 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install
+        id: install
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Lint
         run: ruff check backend scripts
       - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pytest -q
       - name: Dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           pip install pip-audit
           pip-audit
@@ -63,12 +71,63 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install
+        id: install
         run: npm ci
       - name: Typecheck
         run: npm run typecheck
       - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test
       - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build
       - name: Dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --audit-level=high
+
+  bridge:
+    name: TradingView bridge checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: TradingView-API/TradingView-API-main/package-lock.json
+      - name: Install vendored library dependencies
+        id: install
+        working-directory: TradingView-API/TradingView-API-main
+        run: npm ci
+      - name: Build vendored library
+        id: build
+        working-directory: TradingView-API/TradingView-API-main
+        run: npm run build
+      - name: Test bridge
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: tradingview-bridge
+        run: npm test
+      - name: Audit vendored library dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: TradingView-API/TradingView-API-main
+        run: npm audit --audit-level=high
+
+  browser:
+    name: Browser journeys
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install -e ".[dev,browser]"
+      - run: python -m playwright install --with-deps chromium
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: python -m pytest frontend/tests/browser -q

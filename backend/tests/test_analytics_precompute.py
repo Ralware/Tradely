@@ -1,10 +1,8 @@
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
-import pytest
 import numpy as np
 import pandas as pd
-
+import pytest
 from app.core.config import Settings
 from app.core.database import Database
 from app.core.models import WatchlistItem

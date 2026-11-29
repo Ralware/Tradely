@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import sqlite3
 from contextlib import closing
-from threading import Lock
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from app.core.instruments import (
@@ -16,15 +16,16 @@ from app.core.instruments import (
     instrument_id_for,
     parse_instrument_id,
 )
-from app.services.portfolio import Ledger, build_ledger
 from app.core.models import (
     HOLDING_QUANTITY_TOLERANCE,
+    POSITION_OPERATIONS,
     HoldingTransaction,
     Instrument,
     WatchlistItem,
 )
+from app.services.portfolio import Ledger, build_ledger
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 12
 # Persisted accounting values are duplicated as canonical decimal strings. The
 # original REAL columns remain in place for backwards compatibility, but every
 # new read/write of quantity, price, fees and notional uses the exact text form.
@@ -160,6 +161,10 @@ class LedgerRevisionChanged(ValueError):
     """A confirmed preview was made against a different ledger."""
 
 
+class TransactionCancelled(ValueError):
+    """The transaction identity was cancelled before it could commit."""
+
+
 class Database:
     """SQLite persistence for the private single-owner installation.
 
@@ -292,6 +297,8 @@ class Database:
             connection.execute("CREATE TABLE IF NOT EXISTS portfolio_revision "
                                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL)")
             connection.execute("INSERT OR IGNORE INTO portfolio_revision VALUES(1,0)")
+            connection.execute("CREATE TABLE IF NOT EXISTS cancelled_transaction_requests "
+                               "(idempotency_key TEXT PRIMARY KEY NOT NULL)")
             for operation in ("INSERT", "DELETE", "UPDATE"):
                 connection.execute(f"""CREATE TRIGGER IF NOT EXISTS ledger_revision_{operation}
                     AFTER {operation} ON holding_transactions BEGIN
@@ -697,6 +704,8 @@ class Database:
             "request_fingerprint": "TEXT NOT NULL DEFAULT ''",
             "resolution_status": "TEXT NOT NULL DEFAULT 'resolved'",
             "intent": "TEXT NOT NULL DEFAULT ''",
+            "direction": "TEXT NOT NULL DEFAULT '' CHECK(direction IN ('', 'LONG', 'SHORT'))",
+            "action": "TEXT NOT NULL DEFAULT '' CHECK(action IN ('', 'OPEN', 'CLOSE'))",
             # Nullable by design: legacy native P&L/fees are not backfilled
             # with today's FX rate and remain explicitly unresolved in USD.
             "fees_usd": "REAL",
@@ -734,6 +743,12 @@ class Database:
         connection.execute(
                "UPDATE holding_transactions SET intent=side WHERE intent=''"
         )
+        for intent, (direction, action) in POSITION_OPERATIONS.items():
+            connection.execute(
+                "UPDATE holding_transactions SET direction=?, action=? "
+                "WHERE intent=? AND (direction='' OR action='')",
+                (direction, action, intent),
+            )
         self._backfill_transaction_decimals(connection)
         connection.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_instrument "
@@ -1273,19 +1288,16 @@ class Database:
         long = short = Decimal(0)
         with closing(self.connect()) as connection:
             for row in connection.execute(
-                """SELECT COALESCE(NULLIF(intent,''),side) AS intent, quantity
+                """SELECT direction, action, quantity_decimal, quantity
                    FROM holding_transactions WHERE instrument_id=? AND currency=? AND trade_time<=?""",
                 (instrument_id, currency, value),
             ):
-                quantity = Decimal(str(row["quantity"]))
-                if row["intent"] == "BUY":
-                    long += quantity
-                elif row["intent"] == "SELL":
-                    long -= quantity
-                elif row["intent"] == "SELL_SHORT":
-                    short += quantity
-                elif row["intent"] == "BUY_TO_COVER":
-                    short -= quantity
+                quantity = Decimal(row["quantity_decimal"] or str(row["quantity"]))
+                change = quantity if row["action"] == "OPEN" else -quantity
+                if row["direction"] == "LONG":
+                    long += change
+                elif row["direction"] == "SHORT":
+                    short += change
         return long, short
 
     def available_quantity(self, instrument_id: str, currency: str, trade_time: datetime | str) -> float:
@@ -1294,20 +1306,12 @@ class Database:
     def available_short_quantity(self, instrument_id: str, currency: str, trade_time: datetime | str) -> float:
         return float(self.available_balances(instrument_id, currency, trade_time)[1])
 
-    def position_side_at(self, instrument_id: str, currency: str, trade_time: datetime | str) -> str | None:
-        long, short = self.available_balances(instrument_id, currency, trade_time)
-        if long > HOLDING_QUANTITY_TOLERANCE:
-            return "LONG"
-        if short > HOLDING_QUANTITY_TOLERANCE:
-            return "SHORT"
-        return None
-
     def _validate_instrument_ledger(
         self, connection: sqlite3.Connection, instrument_id: str, *,
         currency: str | None = None, excluding_id: int | None = None,
     ) -> None:
         sql = (
-            "SELECT side, intent, quantity, currency FROM holding_transactions "
+            "SELECT direction, action, quantity_decimal, quantity, currency FROM holding_transactions "
             "WHERE instrument_id=?"
         )
         parameters: list[Any] = [instrument_id]
@@ -1318,40 +1322,21 @@ class Database:
             sql += " AND id<>?"
             parameters.append(excluding_id)
         sql += " ORDER BY trade_time, id"
-        balances: dict[str, dict[str, Decimal]] = {}
+        balances: dict[tuple[str, str], Decimal] = {}
         for row in connection.execute(sql, parameters).fetchall():
-            side = str(row["intent"] or row["side"]).upper()
-            quantity = Decimal(str(row["quantity"]))
-            balance = balances.setdefault(row["currency"], {"long": Decimal(0), "short": Decimal(0)})
-            if side == "BUY":
-                if balance["short"] > HOLDING_QUANTITY_TOLERANCE:
-                    raise ValueError(
-                        "BUY cannot reverse an open SHORT exposure; use BUY_TO_COVER first"
-                    )
-                balance["long"] += quantity
-            elif side == "SELL":
-                if balance["long"] <= HOLDING_QUANTITY_TOLERANCE or balance["long"] + HOLDING_QUANTITY_TOLERANCE < quantity:
-                    raise ValueError(
-                        f"Sell quantity {quantity} exceeds recorded holdings {balance['long']}"
-                    )
-                remaining = balance["long"] - quantity
-                balance["long"] = remaining if remaining > HOLDING_QUANTITY_TOLERANCE else Decimal(0)
-            elif side == "SELL_SHORT":
-                if balance["long"] > HOLDING_QUANTITY_TOLERANCE:
-                    raise ValueError(
-                        "SELL_SHORT cannot reverse an open LONG exposure; use SELL first"
-                    )
-                balance["short"] += quantity
-            elif side == "BUY_TO_COVER":
-                if balance["short"] <= HOLDING_QUANTITY_TOLERANCE or balance["short"] + HOLDING_QUANTITY_TOLERANCE < quantity:
-                    raise ValueError(
-                        f"Cover quantity {quantity} exceeds recorded short holdings "
-                        f"{balance['short']}"
-                    )
-                remaining = balance["short"] - quantity
-                balance["short"] = remaining if remaining > HOLDING_QUANTITY_TOLERANCE else Decimal(0)
-            else:
-                raise ValueError(f"Unsupported transaction intent: {side}")
+            direction, action = row["direction"], row["action"]
+            quantity = Decimal(row["quantity_decimal"] or str(row["quantity"]))
+            if direction not in {"LONG", "SHORT"} or action not in {"OPEN", "CLOSE"}:
+                raise ValueError("Unsupported position operation")
+            key = row["currency"], direction
+            balance = balances.get(key, Decimal(0))
+            if action == "OPEN":
+                balances[key] = balance + quantity
+                continue
+            if balance <= HOLDING_QUANTITY_TOLERANCE or quantity > balance + HOLDING_QUANTITY_TOLERANCE:
+                raise ValueError(f"Close quantity {quantity} exceeds the open {direction.title()} position size {balance}")
+            remaining = balance - quantity
+            balances[key] = remaining if remaining > HOLDING_QUANTITY_TOLERANCE else Decimal(0)
 
     def get_transaction_by_idempotency_key(self, key: str) -> dict[str, Any] | None:
         if not key:
@@ -1365,6 +1350,24 @@ class Database:
     def add_transaction(self, transaction: HoldingTransaction) -> dict[str, Any]:
         row, _ = self.add_transaction_once(transaction)
         return row
+
+    def transaction_outcome(self, key: str, *, cancel: bool = False) -> tuple[str, int | None]:
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE" if cancel else "BEGIN")
+            row = connection.execute(
+                "SELECT id FROM holding_transactions WHERE idempotency_key=?", (key,),
+            ).fetchone()
+            if row is not None:
+                return "confirmed", int(row["id"])
+            if cancel:
+                connection.execute(
+                    "INSERT OR IGNORE INTO cancelled_transaction_requests VALUES (?)", (key,),
+                )
+                return "cancelled", None
+            cancelled = connection.execute(
+                "SELECT 1 FROM cancelled_transaction_requests WHERE idempotency_key=?", (key,),
+            ).fetchone()
+            return ("cancelled" if cancelled else "uncertain"), None
 
     def ledger_snapshot(self) -> tuple[int, Ledger, list[dict[str, Any]]]:
         """Read revision and rows from one WAL snapshot, sharing one FIFO replay."""
@@ -1411,6 +1414,11 @@ class Database:
                 ).fetchone()
                 if existing:
                     return dict(existing), True
+                if connection.execute(
+                    "SELECT 1 FROM cancelled_transaction_requests WHERE idempotency_key=?",
+                    (transaction.idempotency_key,),
+                ).fetchone():
+                    raise TransactionCancelled("This transaction submission was cancelled.")
             if expected_revision is not None and expected_revision != connection.execute(
                 "SELECT revision FROM portfolio_revision"
             ).fetchone()[0]:
@@ -1437,6 +1445,7 @@ class Database:
             amount = float(Decimal(amount_exact))
             actual_amount = float(Decimal(actual_amount_exact))
             side = transaction.side
+            direction, action = POSITION_OPERATIONS[side]
             legacy_side = "BUY" if side in {"BUY", "BUY_TO_COVER"} else "SELL"
             exact_values = {
                 "quantity": quantity_exact,
@@ -1446,7 +1455,7 @@ class Database:
                 "actual_amount": actual_amount_exact,
             }
             columns = (
-                "symbol, market, side, intent, quantity, price, trade_time, currency, fees, notes, "
+                "symbol, market, side, intent, direction, action, quantity, price, trade_time, currency, fees, notes, "
                 "instrument_id, instrument_name, exchange, asset_type, provider, provider_symbol, "
                 "amount, actual_amount, quantity_decimal, price_decimal, fees_decimal, "
                 "amount_decimal, actual_amount_decimal, quote_provider, quote_time, quote_type, "
@@ -1456,9 +1465,9 @@ class Database:
                 "realised_fx_quote_time, realised_fx_status"
             )
             values = (
-                instrument.symbol, instrument.market, legacy_side, side,
-                transaction.quantity, transaction.price, transaction.trade_time.isoformat(),
-                instrument.currency, transaction.fees, transaction.notes,
+                instrument.symbol, instrument.market, legacy_side, side, direction, action,
+                float(transaction.quantity), float(transaction.price), transaction.trade_time.isoformat(),
+                instrument.currency, float(transaction.fees), transaction.notes,
                 instrument.instrument_id, instrument.name, instrument.exchange,
                 instrument.asset_type, instrument.provider, instrument.provider_symbol,
                 amount, actual_amount,

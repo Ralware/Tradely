@@ -174,7 +174,6 @@ def prune_analytics_snapshots(
     """Delete old regenerable analytics snapshots while keeping the newest ones."""
     keep = max(1, int(keep_per_series))
     report = MaintenanceReport(dry_run=dry_run, kept_per_series=keep)
-    path = Path(getattr(db, "file_path", ""))
     report.database_bytes_before = database_size(db)
 
     connection = db.connect()

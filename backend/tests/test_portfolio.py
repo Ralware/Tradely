@@ -64,7 +64,7 @@ def quote(instrument_id: str, price: float, currency: str = "USDT", **extra) -> 
 
 def test_buy_fees_are_included_in_cost_basis_and_average_cost():
     ledger = build_ledger([row(1, "BUY", 10, 100, fees=20)])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     assert float(account.quantity) == 10
     assert float(account.cost_basis) == 1020
     assert float(account.average_cost) == 102
@@ -76,7 +76,7 @@ def test_sell_realised_pnl_deducts_sell_fees_and_keeps_position_when_partial():
         row(1, "BUY", 10, 100, fees=10, offset_days=0),
         row(2, "SELL", 4, 150, fees=4, offset_days=1),
     ])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     assert float(account.realised_pnl) == 192
     assert float(account.quantity) == 6
     assert float(account.cost_basis) == 606
@@ -88,7 +88,7 @@ def test_fifo_consumes_oldest_lots_first():
         row(1, "BUY", 5, 100), row(2, "BUY", 5, 120, offset_days=1),
         row(3, "SELL", 6, 130, offset_days=2),
     ])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     assert float(account.realised_pnl) == 160
     assert float(account.quantity) == 4
     assert float(account.cost_basis) == 480
@@ -96,7 +96,7 @@ def test_fifo_consumes_oldest_lots_first():
 
 def test_full_sell_closes_position_but_keeps_realised_pnl():
     ledger = build_ledger([row(1, "BUY", 2, 100, fees=4), row(2, "SELL", 2, 110, fees=4, offset_days=1)])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     assert not account.is_open
     assert float(account.quantity) == 0
     assert float(account.cost_basis) == 0
@@ -114,7 +114,7 @@ def test_short_fifo_lots_and_partial_cover_include_fees_in_realised_pnl():
         row(2, "SELL_SHORT", 3, 120, fees=3, offset_days=1),
         row(3, "BUY_TO_COVER", 3, 90, fees=3, offset_days=2),
     ])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@SHORT@USDT"]
     assert account.position_side == "SHORT"
     assert float(account.quantity) == -2
     assert float(account.cost_basis) == 238
@@ -126,7 +126,7 @@ def test_short_fifo_lots_and_partial_cover_include_fees_in_realised_pnl():
 
 def test_short_position_view_marks_exposure_and_pnl_in_usdt():
     ledger = build_ledger([row(1, "SELL_SHORT", 10, 100, fees=10)])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@SHORT@USDT"]
     mark = quote("crypto:BINANCE:BTCUSDT", 90)
     position = position_view(account, mark)
     assert position["position_side"] == "SHORT"
@@ -139,13 +139,11 @@ def test_short_position_view_marks_exposure_and_pnl_in_usdt():
     assert position["order_execution"] is False
 
 
-def test_cover_cannot_overclose_or_reverse_short_position():
+def test_close_cannot_overclose_either_direction():
     with pytest.raises(ValueError, match="cover larger than recorded short holdings"):
         build_ledger([row(1, "SELL_SHORT", 1, 100), row(2, "BUY_TO_COVER", 2, 90, offset_days=1)])
-    with pytest.raises(ValueError, match="reverse an open SHORT"):
-        build_ledger([row(1, "SELL_SHORT", 1, 100), row(2, "BUY", 1, 90, offset_days=1)])
-    with pytest.raises(ValueError, match="reverse an open LONG"):
-        build_ledger([row(1, "BUY", 1, 100), row(2, "SELL_SHORT", 1, 90, offset_days=1)])
+    with pytest.raises(ValueError, match="sell larger than recorded holdings"):
+        build_ledger([row(1, "SELL_SHORT", 1, 100), row(2, "SELL", 1, 90, offset_days=1)])
 
 
 def test_performance_summary_keeps_native_markets_separate():
@@ -172,7 +170,7 @@ def test_performance_summary_keeps_native_markets_separate():
 
 
 def test_position_view_refuses_non_usdt_quote_for_usdt_holding():
-    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT"]
+    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     view = position_view(account, quote("crypto:BINANCE:BTCUSDT", 100, "USD"))
     assert view["current_price"] is None
     assert view["market_value"] is None
@@ -180,7 +178,7 @@ def test_position_view_refuses_non_usdt_quote_for_usdt_holding():
 
 
 def test_position_view_values_fresh_streaming_quote_without_numeric_delay():
-    account = build_ledger([row(1, "BUY", 2, 100)]).accounts["crypto:BINANCE:BTCUSDT"]
+    account = build_ledger([row(1, "BUY", 2, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     observed = datetime.now(UTC) - timedelta(seconds=45)
     live = quote(
         "crypto:BINANCE:BTCUSDT", 110, "USDT",
@@ -193,7 +191,7 @@ def test_position_view_values_fresh_streaming_quote_without_numeric_delay():
 
 
 def test_position_view_rejects_streaming_observation_older_than_live_window():
-    account = build_ledger([row(1, "BUY", 2, 100)]).accounts["crypto:BINANCE:BTCUSDT"]
+    account = build_ledger([row(1, "BUY", 2, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     observed = datetime.now(UTC) - timedelta(seconds=61)
     live = quote(
         "crypto:BINANCE:BTCUSDT", 110, "USDT",
@@ -206,7 +204,7 @@ def test_position_view_rejects_streaming_observation_older_than_live_window():
 
 
 def test_usdt_position_view_refuses_delayed_or_stale_marks():
-    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT"]
+    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     delayed = quote("crypto:BINANCE:BTCUSDT", 110, freshness="delayed", quote_type="delayed")
     stale = quote("crypto:BINANCE:BTCUSDT", 110, quote_time=(datetime.now(UTC) - timedelta(seconds=60)).isoformat())
     assert position_view(account, delayed)["current_price"] is None
@@ -214,7 +212,7 @@ def test_usdt_position_view_refuses_delayed_or_stale_marks():
 
 
 def test_position_view_reports_unavailable_quote_without_inventing_a_price():
-    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT"]
+    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     view = position_view(account, None)
     assert view["current_price"] is None
     assert view["market_value"] is None
@@ -224,7 +222,7 @@ def test_position_view_reports_unavailable_quote_without_inventing_a_price():
 
 def test_detail_view_exposes_history_and_remaining_lots():
     ledger = build_ledger([row(1, "BUY", 10, 100, fees=10), row(2, "SELL", 4, 150, fees=4, offset_days=1)])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     detail = detail_view(account, quote("crypto:BINANCE:BTCUSDT", 140))
     assert len(detail["purchase_history"]) == 1
     assert len(detail["sale_history"]) == 1
@@ -238,7 +236,7 @@ def test_detail_view_exposes_history_and_remaining_lots():
 
 def test_partial_short_close_preserves_negative_net_opening_proceeds():
     ledger = build_ledger([row(1, "SELL_SHORT", 2, 2, fees=6), row(2, "BUY_TO_COVER", 1, 1)])
-    account = ledger.accounts["crypto:BINANCE:BTCUSDT"]
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@SHORT@USDT"]
     assert account.cost_basis == -1
     assert account.realised_pnl == -2
 

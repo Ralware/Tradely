@@ -15,17 +15,22 @@ import json
 import statistics
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
-
 from app.core.config import Settings
 from app.core.database import Database
 from app.core.models import WatchlistItem
-from app.services.analytics_precompute import (AnalyticsPrecompute, SCHEMA_VERSION, INDICATOR_VERSION,
-                                                RATING_DEPENDENCY, RATING_VERSION)
+from app.services.analytics_precompute import (
+    INDICATOR_VERSION,
+    RATING_DEPENDENCY,
+    RATING_VERSION,
+    SCHEMA_VERSION,
+    AnalyticsPrecompute,
+)
 from app.services.indicators import compute_indicators
 from app.services.market import MarketService
 from app.services.portfolio import build_ledger
@@ -113,7 +118,7 @@ def legacy_manifest(db: Database, identities: list[tuple[str, str]]) -> dict[str
                      AND status='READY' ORDER BY generated_at DESC LIMIT 1""",
                 (instrument_id, interval),
             ).fetchone()
-            job = connection.execute(
+            connection.execute(
                 "SELECT status,last_error FROM analytics_jobs WHERE instrument_id=? "
                 "AND interval=? ORDER BY created_at DESC LIMIT 1",
                 (instrument_id, interval),
@@ -195,7 +200,8 @@ def benchmark_compute_and_reads(db: Database, periods: int) -> dict[str, Any]:
     engine = AnalyticsPrecompute(db, market)
     instrument = db.resolve_instrument(f"BENCH{periods}", "global", exchange="NASDAQ")
     publish_ms = timed(lambda: engine._compute_and_publish(instrument.instrument_id, "1d"), repeats=3)
-    read = lambda: engine.get_snapshot(instrument.instrument_id, "1d")
+    def read():
+        return engine.get_snapshot(instrument.instrument_id, "1d")
     payload = read()
     assert payload is not None and len(payload["analysis"]["candles"]) == periods
     encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()

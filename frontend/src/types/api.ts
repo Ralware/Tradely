@@ -136,6 +136,12 @@ export interface RecognizedAsset {
 }
 
 export interface Quote {
+  price_decimal?: string;
+  valuation_eligible?: boolean;
+  valuation_expires_at?: string | null;
+  transaction_eligible?: boolean;
+  transaction_expires_at?: string | null;
+  price_type?: 'last';
   instrument_id: string;
   symbol: string;
   name?: string;
@@ -353,6 +359,8 @@ export interface BacktestResult {
   effective_start?: string;
   effective_bars?: number;
   required_warmup_bars?: number;
+  available_warmup_bars?: number;
+  requested_start?: string | null;
   gross_pnl: number;
   total_maker_fees: number;
   total_taker_fees: number;
@@ -375,6 +383,8 @@ export interface BacktestResult {
   expectancy_per_trade: number | null;
   max_drawdown_pct: number | null;
   sharpe_daily_annualized: number | null;
+  risk_return_frequency?: string;
+  risk_return_observations?: number;
   sortino_daily_annualized: number | null;
   cost_bps_per_side: number;
   trades: BacktestTrade[];
@@ -393,6 +403,9 @@ export interface BacktestResult {
 }
 
 export interface Transaction {
+  direction?: PositionDirection;
+  action?: 'OPEN' | 'CLOSE';
+  activity?: 'OPEN' | 'INCREASE' | 'CLOSE';
   id: number;
   symbol: string;
   market: Market;
@@ -435,14 +448,17 @@ export interface TransactionsResponse {
 
 export interface TransactionRequest {
   instrument_id: string;
-  intent: TransactionIntent;
+  intent?: TransactionIntent;
+  direction?: PositionDirection;
+  action?: 'OPEN' | 'CLOSE';
+  lifecycle_id?: number | null;
   side?: Side;
-  amount: number;
+  amount?: number | string;
   preview_id?: string;
   currency?: string;
-  fees: number;
+  fees: number | string;
   close_all?: boolean;
-  close_quantity?: number | null;
+  close_quantity?: number | string | null;
   notes?: string | null;
   idempotency_key: string;
 }
@@ -460,6 +476,7 @@ export interface TradingRules {
 }
 
 export interface TransactionPreviewResponse {
+  estimated_realized_pnl?: number | null;
   preview_id?: string;
   expires_at?: string;
   created_at?: string;
@@ -492,6 +509,16 @@ export interface TransactionPreviewResponse {
 }
 
 export interface Position {
+  quantity_decimal?: string;
+  cost_basis_decimal?: string;
+  position_id?: string;
+  lifecycle_id?: number | null;
+  entry_notional?: number;
+  average_entry_price?: number | null;
+  total_opened?: number;
+  total_closed?: number;
+  entry_fees?: number;
+  exit_fees?: number;
   instrument_id: string;
   symbol: string;
   name: string;

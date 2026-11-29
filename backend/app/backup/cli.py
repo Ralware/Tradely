@@ -18,8 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 # Allow ``python backend/app/backup/cli.py`` as well as ``python -m app.backup.cli``.
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]

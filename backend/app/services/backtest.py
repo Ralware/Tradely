@@ -7,9 +7,24 @@ import numpy as np
 import pandas as pd
 
 from app.core.fills import FeeSchedule
+from app.core.sessions import regular_session_schedule
 from app.providers.tradingview import INTERVAL_SECONDS
 from app.services.indicators import compute_indicators
 from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
+
+
+def required_warmup_bars(config: StrategyConfig) -> int:
+    return max(config.sma_slow_period + 20, config.rsi_period + 1, config.adx_period * 2,
+               config.atr_period + 1, config.donchian_entry_period + 1,
+               config.donchian_exit_period + 1, config.rvol_period + 1, 220)
+
+
+def warmup_calendar_days(config: StrategyConfig, market: str, interval: str) -> int:
+    seconds = INTERVAL_SECONDS[interval]
+    if market == "crypto":
+        return math.ceil(required_warmup_bars(config) * seconds / 86400) + 2
+    bars_per_session = max(1, (6 * 3600) // seconds)
+    return math.ceil(required_warmup_bars(config) / bars_per_session * max(1, seconds / 86400) * 1.65) + 7
 
 
 def run_trend_breakout_backtest(
@@ -21,9 +36,11 @@ def run_trend_breakout_backtest(
     slippage_bps_per_side: float = 0.0,
     max_position_fraction: float = 0.95,
     market: str = "global",
+    exchange: str | None = None,
     interval: str = "1d",
     direction_mode: Literal["long_only", "short_only", "long_short"] = "long_only",
     strategy_config: StrategyConfig = DEFAULT_STRATEGY_CONFIG,
+    evaluation_start: pd.Timestamp | None = None,
 ) -> dict:
     """Single-instrument directional backtest.
 
@@ -39,13 +56,10 @@ def run_trend_breakout_backtest(
         final_mask = frame["is_final"].eq(True).fillna(False)
         excluded_incomplete = not bool(final_mask.all())
         frame = frame.loc[final_mask].copy()
-    indicator_warmup = max(strategy_config.sma_slow_period + 20, strategy_config.rsi_period + 1,
-                 strategy_config.adx_period * 2, strategy_config.atr_period + 1,
-                 strategy_config.donchian_entry_period + 1,
-                 strategy_config.donchian_exit_period + 1, strategy_config.rvol_period + 1, 220)
+    indicator_warmup = required_warmup_bars(strategy_config)
     if interval not in INTERVAL_SECONDS:
         raise ValueError(f"Unsupported backtest interval: {interval}")
-    required_candles = max(indicator_warmup, 240)
+    required_candles = max(indicator_warmup, 240) if evaluation_start is None else indicator_warmup + 1
     if len(frame) < required_candles:
         raise ValueError(
             f"At least {required_candles} candles are required for this strategy backtest; "
@@ -119,6 +133,11 @@ def run_trend_breakout_backtest(
         return net
 
     first_bar = max(220, indicator_warmup - 1)
+    requested_bar = first_bar if evaluation_start is None else int(data.index.searchsorted(evaluation_start))
+    if evaluation_start is not None:
+        first_bar = max(requested_bar, indicator_warmup)
+        if first_bar >= len(data):
+            raise ValueError("No completed evaluation candles remain after indicator warm-up.")
     equity_curve.append({"timestamp": data.index[first_bar - 1].isoformat(), "equity": equity})
     for i in range(first_bar, len(data)):
         exited_this_bar = False
@@ -238,18 +257,19 @@ def run_trend_breakout_backtest(
     curve = pd.Series([point["equity"] for point in equity_curve], dtype=float)
     running_max = curve.cummax() if not curve.empty else pd.Series(dtype=float)
     drawdown = curve / running_max - 1 if not curve.empty else pd.Series(dtype=float)
-    returns = curve.pct_change().dropna() if not curve.empty else pd.Series(dtype=float)
+    risk_equity = pd.Series(curve.to_numpy(), index=data.index[first_bar - 1:])
+    returns, annualization, return_frequency = _risk_returns(risk_equity, market, exchange, interval)
+    returns = returns.to_numpy(dtype=float)
+    enough_returns = len(returns) >= 30 and (curve > 0).all()
     sharpe = None
-    periods_per_calendar_year = (365.2425 * 86400) / INTERVAL_SECONDS[interval]
-    annualization = periods_per_calendar_year if market == "crypto" else (252 * 86400) / INTERVAL_SECONDS[interval]
-    if len(returns) > 1 and (curve > 0).all() and returns.std(ddof=1) > 0:
+    if annualization is not None and enough_returns and returns.std(ddof=1) > 0:
         sharpe = float(np.sqrt(annualization) * returns.mean() / returns.std(ddof=1))
     # Downside deviation is measured against a zero daily target across the
     # full return series; using only negative observations understates risk.
-    downside = np.minimum(returns.to_numpy(dtype=float), 0.0)
+    downside = np.minimum(returns, 0.0)
     sortino = None
     downside_deviation = float(np.sqrt(np.mean(np.square(downside)))) if len(downside) else 0.0
-    if len(returns) > 1 and (curve > 0).all() and downside_deviation > 0:
+    if annualization is not None and enough_returns and downside_deviation > 0:
         sortino = float(np.sqrt(annualization) * returns.mean() / downside_deviation)
     # Annualized growth is unstable for short samples, and undefined for
     # nonpositive ending equity. Report it only for a full calendar year.
@@ -289,6 +309,11 @@ def run_trend_breakout_backtest(
         )
     if excluded_incomplete:
         limitations.append("Unfinished candles were excluded from the simulation.")
+    if first_bar > requested_bar:
+        limitations.append(
+            f"Only {requested_bar} completed candles preceded the requested start. "
+            f"The evaluation began after {indicator_warmup} warm-up candles became available."
+        )
     latest = data.iloc[-1]
     strategy_indicators = {
         "sma_fast": latest.get(fast_sma), "sma_slow": latest.get(slow_sma),
@@ -307,6 +332,8 @@ def run_trend_breakout_backtest(
         "effective_start": data.index[first_bar].isoformat(),
         "effective_bars": len(data) - first_bar,
         "required_warmup_bars": indicator_warmup,
+        "available_warmup_bars": requested_bar,
+        "requested_start": evaluation_start.isoformat() if evaluation_start is not None else None,
         "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),
         "total_maker_fees": 0.0, "total_taker_fees": sum(t["taker_fees"] for t in trades),
         "total_fees": sum(t["taker_fees"] for t in trades),
@@ -334,6 +361,8 @@ def run_trend_breakout_backtest(
         "sortino_daily_annualized": sortino,
         "cost_bps_per_side": cost_bps_per_side,
         "annualization_factor": annualization,
+        "risk_return_frequency": return_frequency,
+        "risk_return_observations": len(returns),
         "interval": interval,
         "risk_free_rate_annual": 0.0,
         "sortino_target_daily": 0.0,
@@ -341,6 +370,45 @@ def run_trend_breakout_backtest(
         "equity_curve": equity_curve,
         "limitations": limitations,
     }
+
+
+def _risk_returns(
+    equity: pd.Series, market: str, exchange: str | None, interval: str,
+) -> tuple[pd.Series, float | None, str]:
+    bars_per_year = 365.2425 if market == "crypto" else 252.0
+    if interval in {"3d", "1wk", "1mo"}:
+        frequency, factor = {
+            "3d": ("three-day", bars_per_year / 3),
+            "1wk": ("weekly", 365.2425 / 7),
+            "1mo": ("monthly", 12.0),
+        }[interval]
+        return equity.pct_change(fill_method=None).dropna(), factor, frequency
+    if interval == "1d":
+        return equity.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
+
+    opens = pd.to_datetime(equity.index, utc=True)
+    duration = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+    if market == "crypto":
+        dates = opens.normalize()
+        closes = dates + pd.Timedelta(days=1)
+        at_close = opens + duration >= closes
+        daily = pd.Series(equity.to_numpy()[at_close], index=dates[at_close])
+        daily = daily.groupby(level=0).last().asfreq("D")
+    else:
+        schedule = regular_session_schedule(market, exchange)
+        if schedule is None:
+            return pd.Series(dtype=float), None, "daily"
+        schedule = schedule.loc[opens.min().date():opens.max().date()]
+        session_closes = pd.DatetimeIndex(schedule["close"])
+        row = session_closes.searchsorted(opens, side="right")
+        in_range = row < len(schedule)
+        bar_opens = opens[in_range]
+        row = row[in_range]
+        at_close = ((bar_opens >= pd.DatetimeIndex(schedule["open"].iloc[row]))
+                    & (bar_opens + duration >= session_closes[row]))
+        daily = pd.Series(equity.to_numpy()[in_range][at_close], index=schedule.index[row[at_close]])
+        daily = daily.groupby(level=0).last().reindex(schedule.index)
+    return daily.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
 
 
 def _gross_pnl(position: dict, exit_price: float) -> float:

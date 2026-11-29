@@ -7,6 +7,7 @@ export interface QuoteRef {
   market: Market;
   exchange: string;
   currency?: string;
+  activePortfolio?: boolean;
 }
 
 type Listener = () => void;
@@ -72,7 +73,7 @@ export function resolveQuoteUpdate(current: Quote | undefined, candidate: Quote)
  * the same visual state.
  */
 class QuoteHub {
-  private entries = new Map<string, { ref: QuoteRef; count: number }>();
+  private entries = new Map<string, { ref: QuoteRef; count: number; liveCount: number }>();
   private quotes = new Map<string, Quote>();
   private listeners = new Set<Listener>();
   private eventSource: EventSource | null = null;
@@ -84,9 +85,10 @@ class QuoteHub {
   private refreshTimer: number | null = null;
   private pollTimer: number | null = null;
   private visibilityBound = false;
+  private animationFrame: number | null = null;
 
   retain(instruments: QuoteRef[]): () => void {
-    const keys: string[] = [];
+    const retained: QuoteRef[] = [];
     for (const instrument of instruments) {
       if (!instrument.instrument_id) {
         continue;
@@ -94,13 +96,14 @@ class QuoteHub {
       const existing = this.entries.get(instrument.instrument_id);
       if (existing) {
         existing.count += 1;
+        if (instrument.activePortfolio) existing.liveCount += 1;
         existing.ref = { ...existing.ref, ...instrument };
       } else {
-        this.entries.set(instrument.instrument_id, { ref: instrument, count: 1 });
+        this.entries.set(instrument.instrument_id, { ref: instrument, count: 1, liveCount: instrument.activePortfolio ? 1 : 0 });
       }
-      keys.push(instrument.instrument_id);
+      retained.push(instrument);
     }
-    if (keys.length > 0) {
+    if (retained.length > 0) {
       this.bindVisibility();
       const needsRefresh = instruments.some((instrument) => {
         const cached = this.quotes.get(instrument.instrument_id);
@@ -113,12 +116,14 @@ class QuoteHub {
       this.ensureStream();
     }
     return () => {
-      for (const key of keys) {
+      for (const instrument of retained) {
+        const key = instrument.instrument_id;
         const entry = this.entries.get(key);
         if (!entry) {
           continue;
         }
         entry.count -= 1;
+        if (instrument.activePortfolio) entry.liveCount -= 1;
         if (entry.count <= 0) {
           this.entries.delete(key);
         }
@@ -254,12 +259,17 @@ class QuoteHub {
     if (!next) {
       return false;
     }
+    this.quotes.delete(quote.instrument_id);
     this.quotes.set(quote.instrument_id, next);
+    if (this.quotes.size > 512) {
+      const oldest = [...this.quotes.keys()].find(key => !this.entries.has(key));
+      if (oldest) this.quotes.delete(oldest);
+    }
     return true;
   }
 
-  private streamUrl(ids: string[]): string {
-    return buildApiUrl(STREAM_PATH, { instrument_id: ids });
+  private streamUrl(ids: string[], live: string[]): string {
+    return buildApiUrl(STREAM_PATH, { instrument_id: ids, live });
   }
 
   private ensureStream(): void {
@@ -274,24 +284,29 @@ class QuoteHub {
       this.closeStream();
       return;
     }
-    const signature = ids.join(',');
+    const live = ids.filter(id => (this.entries.get(id)?.liveCount ?? 0) > 0);
+    const signature = `${ids.join(',')}|${live.join(',')}`;
     if (this.eventSource && this.streamSignature === signature) {
       return;
     }
     this.closeStream();
     this.streamSignature = signature;
-    const source = new EventSource(this.streamUrl(ids));
+    const source = new EventSource(this.streamUrl(ids, live));
     this.eventSource = source;
     source.addEventListener('quote', (event) => {
       try {
         const quote = JSON.parse((event as MessageEvent<string>).data) as Quote;
-        if (this.merge(quote)) {
-          this.notify();
+        if (this.eventSource === source && this.merge(quote) && this.animationFrame === null) {
+          this.animationFrame = window.requestAnimationFrame(() => {
+            this.animationFrame = null;
+            this.notify();
+          });
         }
       } catch {
         // Ignore malformed frames; the REST fallback remains authoritative.
       }
     });
+    source.onopen = () => this.stopPolling();
     source.onerror = () => {
       // Native EventSource retries automatically. Keep a slow REST poll alive so
       // the UI still recovers if the stream endpoint is unavailable.
@@ -308,7 +323,7 @@ class QuoteHub {
   }
 
   private startPolling(): void {
-    if (typeof window === 'undefined' || this.pollTimer !== null) {
+    if (typeof window === 'undefined' || this.pollTimer !== null || this.eventSource?.readyState === 1) {
       return;
     }
     if (document.hidden) {

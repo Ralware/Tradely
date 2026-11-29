@@ -6,15 +6,22 @@ import {
   CrosshairMode,
   LineStyle,
   createChart,
+  createSeriesMarkers,
+  type IPriceLine,
+  type SeriesMarker,
+  type Time,
   type IChartApi,
   type ISeriesApi,
 } from 'lightweight-charts';
-import type { Candle } from '../../types/api';
+import { directionLabel, positionActivity } from '../../utils/positionTerminology';
+import type { Candle, Transaction } from '../../types/api';
 import { parseTimestampToEpochSeconds } from '../charts/liveCandleUtils';
 import { EmptyState } from '../common/States';
 
-export function PositionChart({ candles, height = 300 }: { candles: Candle[]; height?: number }) {
+export function PositionChart({ candles, transactions, marketPrice, height = 300 }: { candles: Candle[]; transactions: Transaction[]; marketPrice: number | null; height?: number }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const priceLine = useRef<IPriceLine | null>(null);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -53,10 +60,43 @@ export function PositionChart({ candles, height = 300 }: { candles: Candle[]; he
         color, borderColor: color, wickColor: color,
       }];
     });
+    seriesRef.current = series;
     series.setData(data);
+    const days = new Map(data.map(candle => [new Date(Number(candle.time) * 1000).toISOString().slice(0, 10), candle.time as Time]));
+    const markers = transactions.flatMap((transaction): SeriesMarker<Time>[] => {
+      const timestamp = parseTimestampToEpochSeconds(transaction.trade_time);
+      if (timestamp === null) return [];
+      const time = days.get(new Date(timestamp * 1000).toISOString().slice(0, 10));
+      if (time === undefined) return [];
+      const { direction, action, close } = positionActivity(transaction);
+      return [{
+        time, position: close ? 'aboveBar' : 'belowBar',
+        shape: close ? 'circle' : direction === 'LONG' ? 'arrowUp' : 'arrowDown',
+        text: `${action} ${directionLabel(direction)}`,
+        color: direction === 'LONG' ? '#22c55e' : '#ef4444',
+      }];
+    });
+    createSeriesMarkers(series, markers.sort((left, right) => Number(left.time) - Number(right.time)));
     chart.timeScale().fitContent();
-    return () => chart.remove();
-  }, [candles]);
+    return () => {
+      priceLine.current = null;
+      seriesRef.current = null;
+      chart.remove();
+    };
+  }, [candles, transactions]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    if (marketPrice === null) {
+      if (priceLine.current) series.removePriceLine(priceLine.current);
+      priceLine.current = null;
+    } else if (priceLine.current) {
+      priceLine.current.applyOptions({ price: marketPrice });
+    } else {
+      priceLine.current = series.createPriceLine({ price: marketPrice, title: 'Market Price', lineStyle: LineStyle.Dashed });
+    }
+  }, [marketPrice, candles, transactions]);
 
   if (candles.length === 0) {
     return <EmptyState title="No Price History" description="Candles are unavailable for this instrument." icon="chart" />;

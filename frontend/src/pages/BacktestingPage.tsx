@@ -524,8 +524,8 @@ export function BacktestingPage() {
             <Stat label="Execution costs" value={formatPercent(result.trading_cost_pct_initial_capital)} hint="Fees and slippage / initial capital" />
             <Stat label="Candles loaded" value={formatNumber(result.history_bars, 0)} hint={result.interval} />
             <Stat label="Tradable history" value={result.effective_bars == null ? '—' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
-            <Stat label="Sharpe (Annualised)" value={formatNumber(result.sharpe_daily_annualized, 2)} hint="Daily Returns" />
-            <Stat label="Sortino (Annualised)" value={formatNumber(result.sortino_daily_annualized, 2)} hint="Daily Returns" />
+            <Stat label="Sharpe (Annualised)" value={formatNumber(result.sharpe_daily_annualized, 2)} hint={`${result.risk_return_observations ?? '—'} ${result.risk_return_frequency ?? 'daily'} returns`} />
+            <Stat label="Sortino (Annualised)" value={formatNumber(result.sortino_daily_annualized, 2)} hint={`${result.risk_return_observations ?? '—'} ${result.risk_return_frequency ?? 'daily'} returns`} />
             <Stat
               label="Costs per Side"
               value={`${formatNumber(result.cost_bps_per_side, 2)} bps`}

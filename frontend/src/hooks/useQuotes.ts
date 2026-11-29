@@ -15,7 +15,7 @@ export interface UseQuotesResult {
  */
 export function useQuotes(instruments: QuoteRef[]): UseQuotesResult {
   const signature = instruments
-    .map((item) => item.instrument_id)
+    .map((item) => `${item.instrument_id}:${Boolean(item.activePortfolio)}`)
     .sort()
     .join("|");
   const instrumentsRef = useRef(instruments);

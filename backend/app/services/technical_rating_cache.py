@@ -11,8 +11,9 @@ import copy
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Any, Callable
+from typing import Any
 
 
 class SnapshotCalculationCache:

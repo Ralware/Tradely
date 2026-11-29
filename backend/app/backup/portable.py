@@ -10,18 +10,19 @@ from __future__ import annotations
 
 import base64
 import gzip
-import io
 import hashlib
 import hmac
+import io
 import json
 import math
 import os
 import tempfile
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from importlib import metadata as importlib_metadata
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from app.backup.classification import (
     ESSENTIAL_TABLES,

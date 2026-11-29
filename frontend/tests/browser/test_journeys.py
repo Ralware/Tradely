@@ -1,6 +1,11 @@
 """End-to-end checks against the production bundle and isolated FastAPI process."""
+import json
 import re
-from urllib.parse import unquote
+import threading
+import time
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from playwright.sync_api import expect
@@ -72,7 +77,7 @@ def test_route_layouts(page, site, width):
 
 def test_analytics_switch_chart_and_refresh(page, site):
     page.goto(site + "/analysis?instrument=global%3ANASDAQ%3AAAPL&interval=1d")
-    ratings = page.get_by_role("heading", name="Technical Ratings")
+    ratings = page.get_by_role("heading", name="Technical Analysis")
     expect(ratings).to_be_visible(timeout=20000)
     toggle = page.get_by_role("button", name="SMA", exact=True)
     before = toggle.get_attribute("aria-pressed")
@@ -101,7 +106,7 @@ def test_portfolio_previews_records_and_closes(page, site):
     amount.fill("500")
     expect(page.get_by_text("USDT", exact=True).first).to_be_visible()
     expect(page.get_by_label("Execution price (optional)")).to_have_count(0)
-    buy = page.get_by_role("button", name="Record Long", exact=True)
+    buy = page.get_by_role("button", name="Open Long", exact=True)
     expect(buy).to_be_enabled(timeout=15000)
     with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as response:
         buy.click()
@@ -112,8 +117,8 @@ def test_portfolio_previews_records_and_closes(page, site):
     assert row["currency"] == "USDT"
     assert "trade_time" not in response.value.request.post_data_json
     assert "execution_price" not in response.value.request.post_data_json
-    page.get_by_role("button", name="Close Position").click()
-    sell = page.get_by_role("button", name="Record close", exact=True)
+    page.get_by_role("button", name="Close Long", exact=True).first.click()
+    sell = page.get_by_role("dialog").get_by_role("button", name="Close Long", exact=True)
     expect(sell).to_be_enabled(timeout=15000)
     with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as sale:
         sell.click()
@@ -121,7 +126,7 @@ def test_portfolio_previews_records_and_closes(page, site):
     assert sale.value.ok
     assert sale.value.json()["transaction"]["quantity"] == 5
     assert sale.value.json()["transaction"]["intent"] == "SELL"
-    expect(page.get_by_role("button", name="Close Position")).to_have_count(0)
+    expect(page.get_by_role("button", name="Close Long", exact=True)).to_have_count(0)
 
 
 def test_portfolio_short_records_and_covers(page, site):
@@ -132,21 +137,54 @@ def test_portfolio_short_records_and_covers(page, site):
     search.press("Enter")
     page.get_by_role("button", name="Short", exact=True).click()
     page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
-    short = page.get_by_role("button", name="Record Short", exact=True)
+    short = page.get_by_role("button", name="Open Short", exact=True)
     expect(short).to_be_enabled(timeout=15000)
     with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as opened:
         short.click()
     assert opened.value.ok
     assert opened.value.json()["transaction"]["intent"] == "SELL_SHORT"
     assert opened.value.json()["transaction"]["quantity"] == 5
-    page.get_by_role("button", name="Close Position").click()
-    cover = page.get_by_role("button", name="Record close", exact=True)
+    page.get_by_role("button", name="Close Short", exact=True).first.click()
+    cover = page.get_by_role("dialog").get_by_role("button", name="Close Short", exact=True)
     expect(cover).to_be_enabled(timeout=15000)
     with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as closed:
         cover.click()
     assert closed.value.ok
     assert closed.value.json()["transaction"]["intent"] == "BUY_TO_COVER"
     assert closed.value.json()["transaction"]["quantity"] == 5
+
+
+def test_portfolio_recovers_after_losing_commit_response_and_reloading(page, site):
+    page.goto(site + "/portfolio")
+    search = page.locator("form").get_by_role("combobox", name="Instrument Search")
+    search.fill("ETHUSDT")
+    expect(page.get_by_role("option").first).to_contain_text("ETHUSDT")
+    search.press("Enter")
+    page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
+    buy = page.get_by_role("button", name="Open Long", exact=True)
+    expect(buy).to_be_enabled(timeout=15000)
+    recorded = []
+
+    def lose_response(route):
+        if route.request.method == "POST":
+            saved = route.fetch()
+            assert saved.ok, saved.text()
+            recorded.append(saved.json()["transaction"]["id"])
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route("**/api/portfolio/transactions", lose_response)
+    page.route("**/api/portfolio/transactions/status", lambda route: route.abort())
+    buy.click()
+    expect(page.get_by_role("button", name="Check status")).to_be_enabled()
+    assert len(recorded) == 1
+    page.unroute("**/api/portfolio/transactions/status")
+    page.reload()
+    expect(page.get_by_text(f"Transaction #{recorded[0]} was confirmed in the ledger.")).to_be_visible()
+    saved = page.request.get(site + "/api/portfolio/transactions").json()["transactions"]
+    assert sum(transaction["id"] == recorded[0] for transaction in saved) == 1
+    assert page.request.delete(site + f"/api/portfolio/transactions/{recorded[0]}").ok
 
 
 def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
@@ -160,10 +198,14 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
     expect(page.get_by_role("option").first).to_contain_text("AAPL")
     search.press("Enter")
     run = page.get_by_role("button", name="Run Backtest")
-    timeframe = page.get_by_label("Backtest Timeframe", exact=True)
-    assert timeframe.locator("option").all_text_contents() == ["1H", "2H", "4H", "1D", "1W"]
-    for capital, interval in [("1000", "1d"), ("2000", "2h")]:
-        timeframe.select_option(interval)
+    timeframe = page.get_by_role("combobox", name="Backtest Timeframe", exact=True)
+    timeframe.click()
+    options = page.get_by_role("listbox", name="Backtest Timeframe")
+    assert options.get_by_role("option").all_text_contents() == ["1H", "2H", "4H", "1D", "1W"]
+    timeframe.press("Escape")
+    for capital, interval, label in [("1000", "1d", "1D"), ("2000", "2h", "2H")]:
+        timeframe.click()
+        options.get_by_role("option", name=label, exact=True).click()
         page.get_by_label("Initial Capital", exact=True).fill(capital)
         with page.expect_response(lambda r: r.url.endswith("/trend-breakout")) as result:
             run.click()
@@ -177,18 +219,20 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
 
 
 def test_news_filters_secure_links_and_provider_failure(page, site):
-    from datetime import UTC, datetime
     article = {"id": "fixture", "title": "Browser fixture headline", "article_url": "https://example.org/story",
                "publisher": "Fixture", "published_at": datetime.now(UTC).isoformat(), "related_symbols": []}
     page.route("**/api/news?**", lambda route: route.fulfill(json={"items": [article], "count": 1, "page": 1,
                                                                   "page_size": 20, "stale": False}))
-    page.goto(site + "/news")
+    page.goto(site + "/news?news_date_from=2025-01-02&news_date_to=2025-01-03")
     headline = page.get_by_role("link", name=article["title"] + " (opens in a new tab)", exact=True)
     expect(headline).to_have_attribute("rel", "noopener noreferrer")
     with page.expect_response(lambda r: "/api/news?" in r.url):
         page.get_by_role("button", name="Refresh News").click()
-    with page.expect_response(lambda r: "/api/news?" in r.url and "date_from=" in r.url):
-        page.get_by_label("Filter from date").fill("2025-01-01")
+    page.get_by_role("button", name="From: 2025-01-02").click()
+    expected_start = page.evaluate("new Date(2025, 0, 1).toISOString()")
+    with page.expect_response(lambda r: "/api/news?" in r.url and
+                              parse_qs(urlsplit(r.url).query).get("date_from") == [expected_start]):
+        page.get_by_role("dialog", name="From").get_by_role("button", name="Wednesday, January 1, 2025").click()
     expect(headline).to_have_attribute("href", article["article_url"])
     page.context.route(article["article_url"], lambda route: route.fulfill(body="Publisher fixture"))
     with page.expect_popup() as popup:
@@ -250,3 +294,81 @@ def test_combined_factor_presentation(page, site, status, value, display, color)
     factor = overview.locator(":scope > div").filter(has_text="Combined Profit Factor").locator(".num")
     expect(factor).to_have_text(display)
     expect(factor).to_have_class(re.compile(f"text-terminal-{color}"))
+
+def test_hedged_algousdt_browser_updates_both_marks_through_sse(page, site, monkeypatch):
+    from app.main import app
+
+    observation: dict = {}
+    publish = threading.Event()
+    finish = threading.Event()
+    connected = threading.Event()
+    requests = []
+
+    class BridgeFixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(parse_qs(urlsplit(self.path).query).get("symbols"))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            self.wfile.flush()
+            connected.set()
+            if publish.wait(timeout=15) and observation:
+                try:
+                    self.wfile.write(json.dumps(observation).encode() + b"\n")
+                    self.wfile.flush()
+                    finish.wait(15)
+                except OSError:
+                    pass
+
+        def log_message(self, *_args):
+            return
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), BridgeFixture) as bridge:
+        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        thread.start()
+        monkeypatch.setattr(app.state.settings, "tradingview_bridge_url", f"http://127.0.0.1:{bridge.server_port}")
+        recorded = []
+        try:
+            page.goto(site + "/portfolio")
+            search = page.locator("form").get_by_role("combobox", name="Instrument Search")
+            search.fill("ALGOUSDT")
+            expect(page.get_by_role("option").first).to_contain_text("ALGOUSDT")
+            search.press("Enter")
+            for direction in ("Short", "Long"):
+                page.get_by_role("button", name=direction, exact=True).click()
+                page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
+                submit = page.get_by_role("button", name=f"Open {direction}", exact=True)
+                expect(submit).to_be_enabled(timeout=15000)
+                with page.expect_response(lambda response: response.url.endswith("/transactions") and response.request.method == "POST") as response:
+                    submit.click()
+                assert response.value.ok, response.value.text()
+                recorded.append(response.value.json()["transaction"]["id"])
+            assert connected.wait(5)
+            rows = page.get_by_role("button", name=re.compile(r"ALGOUSDT (Long|Short)"))
+            expect(rows).to_have_count(2)
+            open_positions = page.locator("section").filter(has=page.get_by_role("heading", name="Open Positions", exact=True))
+            detail = page.locator("section").filter(has=page.get_by_role("heading", name="Position details", exact=True))
+            expect(detail.get_by_role("heading", name="ALGOUSDT", exact=True)).to_be_visible()
+            visible_marks = open_positions.get_by_text("USDT 105", exact=True).or_(detail.get_by_text("USDT 105", exact=True))
+            started = time.monotonic()
+            observation.update({
+                "symbol": "BINANCE:ALGOUSDT",
+                "quote": {"lp": "105", "lp_time": datetime.now(UTC).timestamp(),
+                          "currency_code": "USDT", "delay": 0, "update_mode": "streaming"},
+            })
+            publish.set()
+            expect(visible_marks).to_have_count(3, timeout=1000)
+            latency_ms = round((time.monotonic() - started) * 1000)
+            print(f"Portfolio fixture quote to three visible marks: {latency_ms} ms")
+            expect(open_positions.get_by_text(re.compile(r"USDT 25"))).to_be_visible()
+            expect(open_positions.get_by_text(re.compile(r"USDT -25"))).to_be_visible()
+            assert all(symbols == ["BINANCE:ALGOUSDT"] for symbols in requests)
+            expect(page.get_by_text("Average Opening Proceeds", exact=True)).to_have_count(0)
+        finally:
+            publish.set()
+            finish.set()
+            page.goto(site)
+            for transaction_id in recorded:
+                assert page.request.delete(site + f"/api/portfolio/transactions/{transaction_id}").ok
+            bridge.shutdown()
+            thread.join(timeout=2)

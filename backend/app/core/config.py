@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     quote_backoff_base_seconds: int = 5
     quote_backoff_max_seconds: int = 300
     quote_stream_interval_seconds: float = 5.0
+    portfolio_live_updates_enabled: bool = True
 
     news_cache_seconds: int = 300
     news_watchlist_refresh_seconds: int = 300

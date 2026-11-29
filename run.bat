@@ -84,7 +84,7 @@ set "TV_LIB=TradingView-API\TradingView-API-main"
 if not exist "%TV_LIB%\dist\index.js" (
     echo [Tradely] Building the bundled TradingView library ^(first run^)...
     pushd "%TV_LIB%"
-    call npm install --no-fund --no-audit
+    call npm ci --no-fund --no-audit
     if errorlevel 1 (
         popd
         echo [Tradely] ERROR: TradingView library dependency installation failed.
@@ -100,7 +100,7 @@ if not exist "%TV_LIB%\dist\index.js" (
 ) else if not exist "%TV_LIB%\node_modules\ws" (
     echo [Tradely] Installing the TradingView library runtime dependency...
     pushd "%TV_LIB%"
-    call npm install --omit=dev --no-fund --no-audit
+    call npm ci --omit=dev --no-fund --no-audit
     if errorlevel 1 (
         popd
         echo [Tradely] ERROR: TradingView library dependency installation failed.
@@ -137,10 +137,10 @@ if not exist "frontend\package.json" (
 if not exist "frontend\node_modules" (
     echo [Tradely] Installing frontend dependencies ^(first run, this can take a minute^)...
     pushd frontend
-    call npm install --no-fund --no-audit
+    call npm ci --no-fund --no-audit
     if errorlevel 1 (
         popd
-        echo [Tradely] ERROR: npm install failed. See the npm output above.
+        echo [Tradely] ERROR: npm ci failed. See the npm output above.
         goto :fail
     )
     popd

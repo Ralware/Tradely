@@ -9,21 +9,24 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import httpx
 import pandas as pd
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from app.core.database import LedgerRevisionChanged
-from app.core.instruments import canonical_instrument, parse_instrument_id
 from app.core.config import get_settings
+from app.core.database import LedgerRevisionChanged, TransactionCancelled
+from app.core.instruments import canonical_instrument, parse_instrument_id
 from app.core.models import (
     HOLDING_QUANTITY_TOLERANCE,
     AmountTransactionFields,
-    AmountTransactionRequest,
     AmountTransactionPreviewRequest,
+    AmountTransactionRequest,
     BacktestRequest,
     HoldingTransaction,
+    PositionDirection,
     WatchlistItem,
+    position_key,
 )
 from app.core.trading_rules import calculate_amount_transaction
 from app.instruments.resolver import (
@@ -33,25 +36,35 @@ from app.instruments.resolver import (
     InstrumentUnavailableError,
 )
 from app.providers.base import ProviderError, get_adjustment_status
-from app.services.backtest import run_trend_breakout_backtest
+from app.services.backtest import run_trend_breakout_backtest, warmup_calendar_days
 from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
-from app.services.transaction_confirmation import (
-    PREVIEW_LIFETIME_SECONDS, matches_saved_request, preview_identity, preview_problem, request_fingerprint,
-)
-from app.services.portfolio import detail_view, position_view, performance_summary
+from app.services.portfolio import detail_view, performance_summary, position_view
 from app.services.quotes import verified_no_delay
+from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 from app.services.technicals import build_technical_summary as build_conventional_summary
+from app.services.transaction_confirmation import (
+    PREVIEW_LIFETIME_SECONDS,
+    matches_saved_request,
+    preview_identity,
+    preview_problem,
+    request_fingerprint,
+)
 from app.services.tv_technical_rating import (
     DEPENDENCY as TV_RATING_DEPENDENCY,
+)
+from app.services.tv_technical_rating import (
     SOURCE_VERSION as TV_RATING_SOURCE_VERSION,
+)
+from app.services.tv_technical_rating import (
     build_technical_summary as build_tv_technical_summary,
+)
+from app.services.tv_technical_rating import (
     ohlcv_fingerprint,
 )
-from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 
 router = APIRouter(prefix="/api")
-BACKTEST_STRATEGY_VERSION = "Trend Donchian V1.3.0"
+BACKTEST_STRATEGY_VERSION = "Trend Donchian V1.4.0"
 backtest_cache = SnapshotCalculationCache(max_entries=12)
 
 
@@ -847,10 +860,15 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     market = instrument["market"]
     exchange = instrument["exchange"]
     try:
+        history_days = payload.days
+        evaluation_start = None
+        if payload.days is not None:
+            evaluation_start = pd.Timestamp(datetime.now(UTC).date(), tz="UTC") - pd.Timedelta(days=payload.days)
+            history_days = min(3650, payload.days + warmup_calendar_days(payload.strategy_config, market, payload.interval))
         frame, source = request.app.state.market_service.candles(
             symbol, market=market, exchange=exchange, interval=payload.interval,
             provider=payload.provider, full_history=payload.days is None, bypass_cache=True,
-            **({"days": payload.days} if payload.days is not None else {}),
+            **({"days": history_days} if history_days is not None else {}),
         )
         if _is_stale(frame, market, payload.interval):
             raise HTTPException(
@@ -879,7 +897,7 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         # about whether their last candle is tradable.
         finality = frame["is_final"].eq(True).fillna(False).to_numpy(dtype=bool).tobytes() if "is_final" in frame else b""
         key = (instrument["instrument_id"], payload.model_dump_json(), BACKTEST_STRATEGY_VERSION,
-               source, fingerprint, get_adjustment_status(frame), str(frame.index.dtype), finality)
+               source, fingerprint, get_adjustment_status(frame), str(frame.index.dtype), finality, evaluation_start)
         result, cache_hit = backtest_cache.get_or_compute(
             key=key, scope=instrument["instrument_id"], ttl_seconds=600,
             compute=lambda: run_trend_breakout_backtest(
@@ -888,9 +906,11 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                 slippage_bps_per_side=payload.slippage_bps_per_side,
                 max_position_fraction=payload.max_position_fraction,
                 market=market,
+                exchange=exchange,
                 interval=payload.interval,
                 direction_mode=payload.direction_mode,
                 strategy_config=payload.strategy_config,
+                evaluation_start=evaluation_start,
             ),
         )
     except HTTPException:
@@ -1076,8 +1096,28 @@ def _instrument_for_quote(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def _quote_payload(instrument: dict[str, Any], quote: dict[str, Any]) -> dict[str, Any]:
+def _quote_payload(
+    instrument: dict[str, Any], quote: dict[str, Any], max_age: int = 30,
+) -> dict[str, Any]:
+    observed = _quote_datetime(quote)
+    try:
+        _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
+        reason = None
+    except HTTPException as exc:
+        reason = str(exc.detail)
+    try:
+        _usable_transaction_quote(quote, instrument, max_age_seconds=60)
+        valuation_reason = None
+    except HTTPException as exc:
+        valuation_reason = str(exc.detail)
     return {
+        "price_type": "last",
+        "valuation_eligible": valuation_reason is None,
+        "transaction_eligible": reason is None,
+        "valuation_expires_at": (observed + timedelta(seconds=60)).isoformat() if observed else None,
+        "transaction_expires_at": (observed + timedelta(seconds=max(1, max_age))).isoformat() if observed else None,
+        "valuation_unavailable_reason": valuation_reason,
+        "transaction_unavailable_reason": reason,
         **quote,
         "instrument_id": quote.get("instrument_id") or instrument.get("instrument_id"),
         "symbol": quote.get("symbol") or instrument.get("symbol"),
@@ -1122,7 +1162,8 @@ def market_quotes(
 
     quotes = request.app.state.quote_service.quotes_for(instruments, force=force)
     return {
-        "quotes": [_quote_payload(instrument, quote) for instrument, quote in zip(instruments, quotes)],
+        "quotes": [_quote_payload(instrument, quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds)
+                   for instrument, quote in zip(instruments, quotes)],
         "as_of": datetime.now(UTC).isoformat(),
     }
 
@@ -1147,38 +1188,79 @@ async def quote_stream(
     request: Request,
     instrument_id: list[str] = Query(default=[]),
     watchlist: bool = False,
+    live: list[str] = Query(default=[]),
 ) -> StreamingResponse:
-    """Server-Sent Events feed backed by the shared TradingView quote cache.
-
-    Every tick replays the latest cached or refreshed quote with its provider
-    timestamp, so delayed exchanges are never labelled real-time. A single
-    bridge batch is reused for all subscribers instead of opening a socket.
-    """
-    instruments = _stream_instruments(request, instrument_id, watchlist)
+    """Stream persistent provider observations for active portfolio instruments."""
+    instruments = _stream_instruments(request, instrument_id[:256], watchlist)[:256]
     quote_service = request.app.state.quote_service
-    interval = max(1.0, float(request.app.state.settings.quote_stream_interval_seconds))
+    settings = request.app.state.settings
+    interval = max(1.0, float(settings.quote_stream_interval_seconds))
+    active_ids = set(live)
+    active = [item for item in instruments if item["instrument_id"] in active_ids][:100]
+    symbols = {item["provider_symbol"]: item for item in active}
 
     async def events() -> AsyncIterator[str]:
+        updates: asyncio.Queue[tuple[dict[str, Any], dict[str, Any]] | None] = asyncio.Queue(maxsize=300)
+
+        async def snapshots() -> None:
+            while True:
+                try:
+                    quotes = await asyncio.to_thread(quote_service.quotes_for, instruments, active=True)
+                    for instrument, quote in zip(instruments, quotes):
+                        await updates.put((instrument, quote))
+                except Exception:
+                    pass
+                await updates.put(None)
+                await asyncio.sleep(interval)
+
+        async def live_quotes() -> None:
+            delay = 1.0
+            async with httpx.AsyncClient(timeout=httpx.Timeout(23.0, connect=3.0), trust_env=False) as client:
+                while True:
+                    try:
+                        url = settings.tradingview_bridge_url.rstrip("/") + "/quotes/stream"
+                        async with client.stream("GET", url, params={"symbols": ",".join(symbols)}) as stream:
+                            stream.raise_for_status()
+                            async for line in stream.aiter_lines():
+                                if not line:
+                                    continue
+                                event = json.loads(line)
+                                if event.get("heartbeat") is True:
+                                    delay = 1.0
+                                    continue
+                                instrument = symbols.get(event.get("symbol"))
+                                if instrument is not None and isinstance(event.get("quote"), dict):
+                                    quote = quote_service.ingest_live_quote(instrument, event["quote"])
+                                    if quote is not None:
+                                        await updates.put((instrument, quote))
+                                        delay = 1.0
+                    except (httpx.HTTPError, ValueError):
+                        pass
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 30.0)
+
+        tasks = [asyncio.create_task(snapshots())]
+        if symbols and settings.portfolio_live_updates_enabled:
+            tasks.append(asyncio.create_task(live_quotes()))
+        last_payload: dict[str, dict[str, Any]] = {}
         try:
             yield "retry: 5000\n\n"
-            while True:
-                if await request.is_disconnected():
-                    break
-                try:
-                    quotes = await asyncio.to_thread(
-                        quote_service.quotes_for, instruments, active=True
-                    )
-                except Exception as exc:  # keep the stream alive on provider errors
-                    payload = {"type": "error", "message": str(exc)}
-                    yield f"event: error\ndata: {json.dumps(payload)}\n\n"
-                    quotes = []
-                for instrument, quote in zip(instruments, quotes):
-                    payload = _quote_payload(instrument, quote)
+            while not await request.is_disconnected():
+                item = await updates.get()
+                if item is None:
+                    yield ": keep-alive\n\n"
+                    continue
+                instrument, quote = item
+                payload = _quote_payload(instrument, quote, settings.portfolio_execution_max_quote_age_seconds)
+                fingerprint = {key: value for key, value in payload.items() if key != "age_seconds"}
+                key = payload["instrument_id"]
+                if last_payload.get(key) != fingerprint:
+                    last_payload[key] = fingerprint
                     yield f"event: quote\ndata: {json.dumps(payload, default=str)}\n\n"
-                yield ": keep-alive\n\n"
-                await asyncio.sleep(interval)
-        except asyncio.CancelledError:
-            raise
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     headers = {
         "Cache-Control": "no-cache, no-transform",
@@ -1195,10 +1277,14 @@ def _portfolio_views(request: Request, *, force_quotes: bool = False) -> tuple[A
     db = request.app.state.db
     revision, ledger, transactions = db.ledger_snapshot()
     open_accounts = [account for account in ledger.accounts.values() if account.is_open]
+    instruments = {account.instrument_id: account.__dict__ for account in open_accounts}
     quotes = request.app.state.quote_service.quotes_for(
-        [account.__dict__ for account in open_accounts], force=force_quotes, active=True
+        list(instruments.values()), force=force_quotes, active=True
     )
-    quote_map = {quote.get("instrument_id"): quote for quote in quotes if quote.get("instrument_id")}
+    quote_map = {
+        key: _quote_payload(instruments[key], quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds)
+        for quote in quotes if (key := quote.get("instrument_id")) in instruments
+    }
     positions = [position_view(account, quote_map.get(account.instrument_id)) for account in open_accounts]
     summary = performance_summary(ledger, positions)
     summary["ledger_revision"] = revision
@@ -1207,10 +1293,13 @@ def _portfolio_views(request: Request, *, force_quotes: bool = False) -> tuple[A
 
 @router.get("/portfolio/transactions")
 def portfolio_transactions(request: Request) -> dict[str, Any]:
+    _, ledger, rows = request.app.state.db.ledger_snapshot()
+    accounting = {row["id"]: {key: row[key] for key in ("direction", "action", "activity", "position_id", "lifecycle_id", "realised_pnl")}
+                  for row in ledger.transactions}
     return {
         "transactions": [
-            {**row, "intent": row.get("intent") or row.get("side")}
-            for row in request.app.state.db.list_transactions()
+            {**row, **accounting.get(row["id"], {})}
+            for row in rows
         ],
         "mode": "manual-research-exposure-ledger",
         "purpose": "research/manual exposure tracking only",
@@ -1234,6 +1323,24 @@ def _preview_conflict(code: str) -> HTTPException:
     })
 
 
+@router.post("/portfolio/transactions/status")
+def portfolio_transaction_status(
+    request: Request,
+    idempotency_key: str = Body(embed=True, min_length=1, max_length=120),
+) -> dict[str, Any]:
+    status, transaction_id = request.app.state.db.transaction_outcome(idempotency_key)
+    return {"status": status, "transaction_id": transaction_id}
+
+
+@router.post("/portfolio/transactions/cancel")
+def cancel_portfolio_transaction_submission(
+    request: Request,
+    idempotency_key: str = Body(embed=True, min_length=1, max_length=120),
+) -> dict[str, Any]:
+    status, transaction_id = request.app.state.db.transaction_outcome(idempotency_key, cancel=True)
+    return {"status": status, "transaction_id": transaction_id}
+
+
 @router.post("/portfolio/transactions")
 def add_portfolio_transaction(request: Request, transaction: AmountTransactionRequest) -> dict[str, Any]:
     db = request.app.state.db
@@ -1241,6 +1348,10 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
     if existing is not None:
         _check_saved_request(transaction, existing)
         return _transaction_saved_response(request, existing, duplicate=True)
+    if db.transaction_outcome(transaction.idempotency_key)[0] == "cancelled":
+        raise HTTPException(status_code=409, detail={
+            "code": "transaction_cancelled", "message": "This transaction submission was cancelled.",
+        })
 
     if transaction.preview_id is None:
         raise HTTPException(status_code=422, detail={
@@ -1309,7 +1420,7 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
             amount=calculation["requested_amount"],
             actual_amount=calculation["actual_amount"],
             quantity=calculation["quantity"],
-            price=quote["price"],
+            price=Decimal(str(quote.get("price_decimal") or quote["price"])),
             trade_time=executed_at,
             currency=instrument["currency"],
             fees=transaction.fees,
@@ -1327,6 +1438,8 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
             return _transaction_saved_response(request, saved, duplicate=True)
     except LedgerRevisionChanged as exc:
         raise _preview_conflict("preview_changed") from exc
+    except TransactionCancelled as exc:
+        raise HTTPException(status_code=409, detail={"code": "transaction_cancelled", "message": str(exc)}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not duplicate and intent in {"BUY", "SELL_SHORT"}:
@@ -1447,16 +1560,18 @@ def _prepare_amount_transaction(
     long_available, short_available = db.available_balances(
         instrument["instrument_id"], native_currency, evaluated_at
     )
-    if intent == "BUY" and short_available > HOLDING_QUANTITY_TOLERANCE:
-        raise HTTPException(status_code=422, detail="BUY cannot reverse an open SHORT exposure; use BUY_TO_COVER first")
-    if intent == "SELL_SHORT" and long_available > HOLDING_QUANTITY_TOLERANCE:
-        raise HTTPException(status_code=422, detail="SELL_SHORT cannot reverse an open LONG exposure; use SELL first")
-
-    available = long_available if intent == "SELL" else short_available if intent == "BUY_TO_COVER" else None
+    direction, action = payload.direction, payload.action
+    available = (long_available if direction == "LONG" else short_available) if action == "CLOSE" else None
+    reference_price = Decimal(str(quote.get("price_decimal") or quote["price"]))
+    if payload.lifecycle_id is not None:
+        _, ledger, _ = db.ledger_snapshot()
+        account = ledger.accounts.get(position_key(instrument["instrument_id"], direction, native_currency))
+        if action != "CLOSE" or account is None or not account.is_open or account.lifecycle_id != payload.lifecycle_id:
+            raise HTTPException(status_code=409, detail="This position has changed. Select the open position again.")
     if payload.close_all and payload.close_quantity is not None:
         raise HTTPException(status_code=422, detail="Choose either full close or a specific close quantity, not both.")
     if payload.close_all or payload.close_quantity is not None:
-        if intent not in {"SELL", "BUY_TO_COVER"} or available is None or available <= HOLDING_QUANTITY_TOLERANCE:
+        if action != "CLOSE" or available is None or available <= HOLDING_QUANTITY_TOLERANCE:
             raise HTTPException(status_code=422, detail="An open position is required for a close.")
         available_decimal = Decimal(str(available))
         exact_quantity = available_decimal if payload.close_all else Decimal(str(payload.close_quantity))
@@ -1465,11 +1580,11 @@ def _prepare_amount_transaction(
             raise HTTPException(status_code=422, detail="Close quantity exceeds the available position.")
         if abs(exact_quantity - available_decimal) <= tolerance:
             exact_quantity = available_decimal
-        exact_notional = exact_quantity * Decimal(str(quote["price"]))
+        exact_notional = exact_quantity * reference_price
         remaining_quantity = max(Decimal(0), available_decimal - exact_quantity)
         calculation = {
-            "quantity": float(exact_quantity), "actual_amount": float(exact_notional),
-            "remaining_amount": 0.0, "requested_amount": float(exact_notional),
+            "quantity": exact_quantity, "actual_amount": exact_notional,
+            "remaining_amount": Decimal(0), "requested_amount": exact_notional,
             "fees": payload.fees, "total_cash_cost": None, "net_proceeds": None,
             "available_quantity": float(available_decimal),
             "max_sell_amount": float(available_decimal * Decimal(str(quote["price"]))),
@@ -1481,16 +1596,28 @@ def _prepare_amount_transaction(
     else:
         try:
             calculation = calculate_amount_transaction(
-                side="SELL" if intent in {"SELL", "BUY_TO_COVER"} else "BUY",
+                side="SELL" if action == "CLOSE" else "BUY",
                 requested_amount=payload.amount,
-                price=float(quote["price"]),
+                price=reference_price,
                 rules=rules,
+                exact=True,
                 available_quantity=available,
                 fees=payload.fees,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if action == "CLOSE":
+        _, ledger, _ = db.ledger_snapshot()
+        account = ledger.accounts.get(position_key(instrument["instrument_id"], direction, native_currency))
+        if account:
+            calculation["estimated_realized_pnl"] = account.estimate_close(
+                Decimal(calculation["quantity"]), reference_price, payload.fees
+            )
+    for field in ("quantity", "actual_amount", "requested_amount", "fees"):
+        calculation[f"{field}_decimal"] = format(calculation[field], "f")
     calculation["intent"] = intent
+    calculation["direction"] = direction
+    calculation["action"] = action
     calculation["reference_notional"] = calculation["actual_amount"]
     if intent in {"SELL_SHORT", "BUY_TO_COVER"}:
         calculation["total_cash_cost"] = None
@@ -1499,6 +1626,12 @@ def _prepare_amount_transaction(
     if intent == "BUY_TO_COVER":
         calculation["max_close_amount"] = calculation.get("max_sell_amount")
     return instrument, quote, rules, calculation
+
+def _display_calculation(calculation: dict[str, Any]) -> dict[str, Any]:
+    # Exact quantities/notionals travel alongside compatibility numeric values.
+    return {key: float(value) if isinstance(value, Decimal) else value
+            for key, value in calculation.items()}
+
 
 def _transaction_saved_response(
     request: Request,
@@ -1513,12 +1646,13 @@ def _transaction_saved_response(
     db = request.app.state.db
     instrument = instrument or db.get_instrument(saved.get("instrument_id") or "") or {}
     ledger, positions, summary, transactions = _portfolio_views(request)
-    account = ledger.accounts.get(saved.get("instrument_id") or "")
     accounting_row = next(
         (row for row in ledger.transactions if int(row.get("id") or 0) == int(saved.get("id") or 0)),
         {},
     )
-    position = next((row for row in positions if row["instrument_id"] == saved["instrument_id"]), None)
+    key = accounting_row.get("position_id")
+    account = ledger.accounts.get(key)
+    position = next((row for row in positions if row["position_id"] == key), None)
     if position is None and account:
         position = position_view(account, quote)
     return {
@@ -1528,12 +1662,13 @@ def _transaction_saved_response(
             "amount": saved.get("amount") or None,
             "actual_amount": saved.get("actual_amount") or None,
             "realised_pnl": accounting_row.get("realised_pnl", 0.0),
+            **{field: accounting_row.get(field) for field in ("position_id", "lifecycle_id", "activity")},
         },
         "instrument": instrument or None,
-        "quote": _quote_payload(instrument, quote) if quote else None,
+        "quote": _quote_payload(instrument, quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds) if quote else None,
         "quote_error": None if quote and quote.get("price") is not None else "Quote unavailable",
         "quote_available": bool(quote and quote.get("price") is not None),
-        "calculation": calculation,
+        "calculation": _display_calculation(calculation) if calculation is not None else None,
         "trading_rules": rules.model_dump(mode="json") if hasattr(rules, "model_dump") else rules,
         "duplicate": duplicate,
         "position": position,
@@ -1579,7 +1714,7 @@ def preview_amount_transaction(
                 "BUY" if transaction.intent in {"BUY", "BUY_TO_COVER"} else "SELL"
             ),
             "intent": transaction.intent,
-            "requested_amount": transaction.amount,
+            "requested_amount": float(transaction.amount) if transaction.amount is not None else None,
             "purpose": "research/manual exposure tracking only",
             "order_execution": False,
             "spot_borrow_claims": False,
@@ -1604,9 +1739,9 @@ def preview_amount_transaction(
         ),
         "intent": transaction.intent,
         "instrument": instrument,
-        "quote": _quote_payload(instrument, quote),
+        "quote": _quote_payload(instrument, quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds),
         "trading_rules": rules.model_dump(mode="json"),
-        **calculation,
+        **_display_calculation(calculation),
         "warnings": warnings,
         "purpose": "research/manual exposure tracking only",
         "order_execution": False,
@@ -1676,21 +1811,24 @@ def portfolio_position_detail(
     instrument_id: str,
     force: bool = False,
     days: int = Query(365, ge=30, le=3650),
+    direction: PositionDirection | None = None,
 ) -> dict[str, Any]:
     db = request.app.state.db
     revision, ledger, _ = db.ledger_snapshot()
-    account = ledger.accounts.get(instrument_id)
-    if account is None:
-        parsed = parse_instrument_id(instrument_id)
-        if parsed:
-            market, exchange, symbol = parsed
-            key = canonical_instrument(symbol, market, exchange=exchange).instrument_id
-            account = ledger.accounts.get(key)
+    parsed = parse_instrument_id(instrument_id)
+    key = canonical_instrument(parsed[2], parsed[0], exchange=parsed[1]).instrument_id if parsed else instrument_id
+    matches = [account for account in ledger.accounts.values()
+               if account.instrument_id == key and (direction is None or account.direction == direction)]
+    open_matches = [account for account in matches if account.is_open]
+    candidates = matches if direction is not None else open_matches or matches
+    if len(candidates) > 1:
+        raise HTTPException(status_code=409, detail="Select a position direction.")
+    account = candidates[0] if candidates else None
     if account is None:
         raise HTTPException(status_code=404, detail=f"No ledger history for {instrument_id}")
 
     quote = request.app.state.quote_service.quote_for(account.__dict__, force=force, active=True)
-    detail = detail_view(account, quote)
+    detail = detail_view(account, _quote_payload(account.__dict__, quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds))
     candles: list[dict[str, Any]] = []
     candle_source: str | None = None
     candle_error: str | None = None

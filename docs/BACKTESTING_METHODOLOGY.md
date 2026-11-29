@@ -1,0 +1,9 @@
+# Backtesting methodology
+
+The simulator computes deterministic indicators from completed candles. Signals execute at the next bar open. Stops are checked against the known bar range and can fill at the open after an adverse gap. Fee and slippage assumptions are charged per side. End-of-test liquidation uses the last completed close. Portfolio accounting and backtest calculations are separate.
+
+A request with a day count evaluates from the corresponding UTC date. The fetch includes earlier history estimated from the configured indicator periods and expected session frequency, within the provider and application limits. No position opens before the effective evaluation boundary. If too few completed candles precede the requested start, the result reports the shorter effective range and the available warm-up count. Requests for the latest data still enforce the current freshness rule.
+
+For intraday equities, Sharpe and Sortino use regular-session-close equity, including scheduled early closes. The simulator skips missing close observations and skips returns across those gaps. Unknown equity calendars leave risk ratios unavailable for intraday input. Intraday crypto uses UTC day closes. Daily and longer candle intervals use those observations directly. There must be at least 30 observations and positive equity throughout, with a nonzero denominator for the relevant ratio. The zero risk-free rate and zero downside target are explicit assumptions. CAGR requires at least 365 elapsed days and positive final equity.
+
+Cash-hours calendars for US and Indian equities use the existing XNYS and XBOM mappings. NSE exceptional sessions and nonstandard timestamps can reduce the usable sample. Funding, stock borrow, intrabar sequencing, and venue order filters are outside the current execution model.

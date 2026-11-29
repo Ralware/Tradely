@@ -170,7 +170,7 @@ def ohlcv_fingerprint(frame: pd.DataFrame) -> str:
     if missing:
         raise ValueError(f"Missing OHLCV columns for fingerprint: {', '.join(sorted(missing))}")
     digest = hashlib.sha256()
-    digest.update(f"rows={len(frame)};columns={','.join(columns)};".encode("utf-8"))
+    digest.update(f"rows={len(frame)};columns={','.join(columns)};".encode())
     timestamps = np.asarray(frame.index.asi8, dtype="<i8")
     values = np.asarray(frame.loc[:, columns], dtype="<f8")
     digest.update(timestamps.tobytes(order="C"))

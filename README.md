@@ -261,7 +261,7 @@ Adding an instrument to the watchlist schedules supported timeframe preparation.
 
 Tradely requests data through the existing local Node.js TradingView bridge. The Python market service normalises OHLCV data and reuses cached history, while the shared quote service batches requests, deduplicates in-flight operations and applies market-specific TTLs and provider backoff. An eligible Binance spot quote can be used as a fallback for supported crypto instruments.
 
-The frontend shares a quote hub using SSE, with REST fallback. SSE delivers observations from the shared quote cache; it is not a guaranteed exchange tick-by-tick feed.
+The shared quote hub uses Server-Sent Events. Active Portfolio instruments subscribe through a persistent TradingView WebSocket owned by the loopback bridge. Verified provider observations flow to the UI as they arrive. The existing snapshot path provides fallback observations during outages or quiet periods.
 
 - Live, delayed, historical, stale and unavailable observations must not be confused.
 - A fresh HTTP response does not guarantee a fresh market observation. Provider timestamps, market sessions and delay metadata matter.
@@ -274,12 +274,7 @@ The frontend shares a quote hub using SSE, with REST fallback. SSE delivers obse
 
 The portfolio is an internal, native-currency transaction ledger. It does not convert INR or USDT into USD for combined monetary totals.
 
-| Intent | Meaning |
-| --- | --- |
-| `BUY` | Open or increase a long exposure |
-| `SELL` | Reduce or close a long exposure |
-| `SELL_SHORT` | Open or increase a short exposure |
-| `BUY_TO_COVER` | Reduce or close a short exposure |
+Long and Short positions can coexist for the same instrument. Each direction has a separate FIFO balance, history, and lifecycle. They share the instrument's Market Price. Submit an explicit direction and OPEN or CLOSE action. Earlier intent values are accepted for compatibility with existing clients and backups.
 
 ### Recording workflow
 
@@ -289,7 +284,7 @@ The portfolio is an internal, native-currency transaction ledger. It does not co
 4. Persist the record atomically using an idempotency key to prevent duplicate entries.
 5. Replay FIFO lots and update positions and performance. The revision-based cache avoids replaying unchanged history.
 
-FIFO accounting allocates opening and closing fees to the appropriate lots. It rejects conflicting long/short exposure and closing quantities above the available position. For live display, the browser updates provisional valuation from quote subscriptions; stored accounting remains server-owned.
+FIFO accounting allocates Entry Fees to original lots and Exit Fees at closing. The server rejects a close larger than the selected direction's Position Size. Unrealized P&L includes the remaining Entry Fees. Realized P&L includes the allocated Entry Fees and recorded Exit Fees. TradingView last-price observations update valuations without changing recorded prices.
 
 ### Performance metrics
 
@@ -305,7 +300,7 @@ Net profit percentage multiplies the P&L/notional ratio by 100. It is a lifetime
 
 ### Financial precision
 
-Database schema version 10 adds canonical decimal-string companion columns for transaction quantity, price, fees, amount and actual amount. The FIFO engine prefers these values and uses Python `Decimal` for accounting. Legacy `REAL` columns remain for compatibility. Existing floating-point values are migrated without claiming to recover previously lost precision; current request/response and display paths can still use floating-point numbers.
+Schema 12 adds direction and action to the existing ledger and backfills historical operations. Existing exact decimal columns, prices, and fees are preserved. New financial inputs accept decimal strings for Python `Decimal` arithmetic. The browser values current positions from exact quantity and basis strings before converting at the display boundary. See the [implementation report](docs/PORTFOLIO_HEDGE_MODE.md).
 
 ## Technical analysis and backtesting
 
@@ -433,6 +428,8 @@ The main API is under `/api`. The following groups summarise implemented routes;
 | POST | `/api/backtests/trend-breakout` | Run strategy simulation |
 | GET / POST | `/api/portfolio/transactions` | Read/record ledger entries |
 | POST | `/api/portfolio/transactions/preview` | Validate and preview entry/close |
+| POST | `/api/portfolio/transactions/status` | Read a submission outcome by idempotency key |
+| POST | `/api/portfolio/transactions/cancel` | Cancel an unresolved submission or return its committed transaction ID |
 | DELETE | `/api/portfolio/transactions/{transaction_id}` | Delete a ledger row if valid |
 | GET | `/api/portfolio/summary` | Native-currency performance |
 | GET | `/api/portfolio/snapshot` | Portfolio snapshot |
@@ -487,7 +484,9 @@ python scripts/check_secrets.py
 python scripts/check_backup_limits.py
 ```
 
-[GitHub Actions CI](.github/workflows/ci.yml) is configured for pushes to `main`, pull requests and manual dispatch. It checks secret/backup tracking, backend lint and tests, frontend tests/typechecking/build, and Python/npm dependency audits. The workflow badge reports GitHub's current CI status; the existence of these checks does not imply that every run passes.
+[GitHub Actions CI](.github/workflows/ci.yml) runs on pushes to `main`, pull requests, and manual dispatch. It checks secret and backup tracking, Linux and Windows backend tests, frontend types and builds, browser journeys, TradingView bridge tests, and dependency audits. The badge reports the latest hosted result.
+
+See the [user guide](docs/USER_GUIDE.md) for interrupted transaction recovery and the [implementation checklist](docs/IMPLEMENTATION_CHECKLIST.md) for the status of the broader engineering work.
 
 Performance benchmark scripts are available in [`backend/benchmarks/`](backend/benchmarks/). Use comparable workloads and distinguish provider latency from local processing time when evaluating performance.
 

@@ -109,6 +109,8 @@ def transaction_payload(**overrides):
         "intent": "BUY", "amount": 1200, "fees": 10,
         "notes": None, "idempotency_key": str(uuid.uuid4()),
     }
+    if "direction" in overrides and "intent" not in overrides:
+        payload.pop("intent")
     payload.update(overrides)
     return payload
 
@@ -119,6 +121,57 @@ def trade(client, **overrides):
     if preview.get("valid"):
         payload["preview_id"] = preview["preview_id"]
     return client.post("/api/portfolio/transactions", json=payload)
+
+
+def test_recover_recorded_transaction_without_preview_or_quote(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    identity = {"idempotency_key": payload["idempotency_key"]}
+    response = trade(api.client, **payload)
+    assert response.status_code == 200, response.text
+    api.quotes.fail = True
+    api.quotes.calls.clear()
+    app.state.db = Database(api.db.file_path)
+    for action in ("status", "cancel"):
+        result = api.client.post(f"/api/portfolio/transactions/{action}", json=identity)
+        assert result.json() == {"status": "confirmed", "transaction_id": response.json()["transaction"]["id"]}
+    assert not api.quotes.calls
+
+
+def test_cancel_prevents_a_commit_with_an_already_signed_preview(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    identity = {"idempotency_key": payload["idempotency_key"]}
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    assert preview["valid"]
+    status = api.client.post("/api/portfolio/transactions/status", json=identity)
+    assert status.json() == {"status": "uncertain", "transaction_id": None}
+    cancelled = api.client.post("/api/portfolio/transactions/cancel", json=identity)
+    assert cancelled.json() == {"status": "cancelled", "transaction_id": None}
+    app.state.db = Database(api.db.file_path)
+    response = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "transaction_cancelled"
+    assert not api.db.list_transactions()
+
+
+def test_cancel_and_commit_cannot_both_win(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    identity = {"idempotency_key": payload["idempotency_key"]}
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        commit = pool.submit(api.client.post, "/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
+        cancel = pool.submit(api.client.post, "/api/portfolio/transactions/cancel", json=identity)
+        response, outcome = commit.result(), cancel.result().json()
+    if outcome["status"] == "confirmed":
+        assert response.status_code == 200
+        assert [row["id"] for row in api.db.list_transactions()] == [outcome["transaction_id"]]
+    else:
+        assert outcome["status"] == "cancelled"
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "transaction_cancelled"
+        assert not api.db.list_transactions()
 
 
 def test_live_quote_records_server_timestamp_and_usdt_accounting(api):
@@ -132,7 +185,6 @@ def test_live_quote_records_server_timestamp_and_usdt_accounting(api):
     assert timestamped.status_code == manual_price.status_code == 422
     assert api.db.list_transactions() == []
 
-    payload = transaction_payload()
     start = datetime.now(UTC)
     response = trade(api.client)
     assert response.status_code == 200, response.text
@@ -346,3 +398,64 @@ def test_preview_revision_conflict_prevents_stale_confirm(api):
     response = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "preview_changed"
+
+def test_algousdt_hedge_mode_accounts_and_quote_subscription_are_independent(api, monkeypatch):
+    symbol = "crypto:BINANCE:ALGOUSDT"
+    api.db.resolve_instrument("ALGOUSDT", "crypto", exchange="BINANCE")
+    api.quotes.prices[symbol] = 0.0777
+    short = trade(api.client, instrument_id=symbol, intent="SELL_SHORT", amount=999.999, fees=0).json()
+    assert short["position"]["absolute_quantity"] == 12870
+    api.quotes.prices[symbol] = 0.075
+    long = trade(api.client, instrument_id=symbol, direction="LONG", action="OPEN", amount="750", fees=0).json()
+    assert long["position"]["absolute_quantity"] == 10000
+
+    def no_candles(*args, **kwargs):
+        raise ValueError("No fixture candles")
+    monkeypatch.setattr(app.state.market_service, "candles", no_candles)
+    key = "/api/portfolio/positions/" + symbol
+    assert api.client.get(key).status_code == 409
+    for direction in ("SHORT", "LONG"):
+        detail = api.client.get(key, params={"direction": direction}).json()
+        assert detail["position"]["direction"] == direction
+        assert [(row["direction"], row["action"]) for row in detail["transactions"]] == [(direction, "OPEN")]
+    api.quotes.calls.clear()
+    view = api.client.get("/api/portfolio/snapshot").json()
+    assert api.quotes.calls == [symbol]
+    positions = {position["direction"]: position for position in view["positions"]}
+    assert positions["SHORT"]["position_id"] != positions["LONG"]["position_id"]
+    assert positions["SHORT"]["unrealized_pnl"] == 34.749
+    assert positions["LONG"]["unrealized_pnl"] == 0
+
+    for direction in ("LONG", "SHORT"):
+        added = trade(api.client, instrument_id=symbol, direction=direction, action="OPEN", amount="75", fees=0)
+        assert added.status_code == 200, added.text
+        assert added.json()["transaction"]["activity"] == "INCREASE"
+    closed = trade(api.client, instrument_id=symbol, direction="LONG", action="CLOSE",
+                   lifecycle_id=positions["LONG"]["lifecycle_id"], close_all=True, amount=None, fees=0)
+    assert closed.status_code == 200, closed.text
+    assert [(p["direction"], p["absolute_quantity"]) for p in closed.json()["positions"]] == [("SHORT", 13870)]
+
+
+def test_decimal_input_and_legacy_retry_fingerprint_are_preserved(api):
+    from app.core.models import AmountTransactionRequest
+    from app.services.transaction_confirmation import request_fingerprint
+
+    resolve_btc(api.client)
+    payload = transaction_payload(amount="1200.00000000000001", fees="0.000000000123456789")
+    saved = trade(api.client, **payload)
+    assert saved.status_code == 200, saved.text
+    transaction = saved.json()["transaction"]
+    assert transaction["amount_decimal"] == payload["amount"]
+    assert transaction["fees_decimal"] == payload["fees"]
+
+    legacy = transaction_payload(amount=120, fees=0)
+    saved = trade(api.client, **legacy).json()["transaction"]
+    model = AmountTransactionRequest.model_validate(legacy)
+    with api.db.connect() as connection:
+        connection.execute("UPDATE holding_transactions SET request_fingerprint=? WHERE id=?",
+                           (request_fingerprint(model, "USDT", legacy=True), saved["id"]))
+    retry = api.client.post("/api/portfolio/transactions", json=legacy)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["duplicate"] is True
+    conflict = api.client.post("/api/portfolio/transactions", json={**legacy, "amount": "120.00000000000001"})
+    assert conflict.status_code == 409

@@ -16,7 +16,7 @@ The source/version audit is recorded in ``docs/TECHNICAL_RATING_SOURCE_AUDIT.md`
 from __future__ import annotations
 
 import math
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd

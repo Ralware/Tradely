@@ -93,11 +93,12 @@ def _as_float(value: Decimal) -> float:
 def calculate_amount_transaction(
     *,
     side: str,
-    requested_amount: float,
-    price: float,
+    requested_amount: Decimal | float,
+    price: Decimal | float,
     rules: TradingRules,
     available_quantity: Decimal | float | None = None,
-    fees: float = 0.0,
+    fees: Decimal | float = 0.0,
+    exact: bool = False,
 ) -> dict[str, Any]:
     """Derive quantity and reconciled notional from a monetary amount.
 
@@ -130,15 +131,15 @@ def calculate_amount_transaction(
 
     if side == "SELL":
         if available is None:
-            raise ValueError("Available holdings are required for a SELL transaction")
+            raise ValueError("An open position is required for a close")
         if available <= _ZERO:
-            raise ValueError("No available holdings to sell for this instrument")
+            raise ValueError("There is no open quantity to close")
         max_sell_quantity = _floor_to_step(available, step)
         max_sell_amount = max_sell_quantity * reference_price
         tolerance = max(Decimal("0.000001"), max_sell_amount * Decimal("0.000000001"))
         if amount > max_sell_amount + tolerance:
             raise ValueError(
-                f"Sell amount {float(amount):.8g} exceeds the available holdings market value "
+                f"Close notional {float(amount):.8g} exceeds the open position value "
                 f"{float(max_sell_amount):.8g}"
             )
         quantity = min(quantity, max_sell_quantity)
@@ -174,19 +175,20 @@ def calculate_amount_transaction(
     if remainder < _ZERO:
         remainder = _ZERO
 
+    display_value = (lambda value: value) if exact else _as_float
     return {
-        "quantity": _as_float(quantity),
-        "actual_amount": _as_float(actual_amount),
-        "remaining_amount": _as_float(remainder),
-        "requested_amount": _as_float(amount),
-        "fees": _as_float(fee_value),
-        "total_cash_cost": _as_float(actual_amount + fee_value) if side == "BUY" else None,
-        "net_proceeds": _as_float(actual_amount - fee_value) if side == "SELL" else None,
-        "available_quantity": _as_float(available) if available is not None else None,
-        "max_sell_amount": _as_float(max_sell_amount) if max_sell_amount is not None else None,
-        "max_sell_quantity": _as_float(max_sell_quantity) if max_sell_quantity is not None else None,
+        "quantity": display_value(quantity),
+        "actual_amount": display_value(actual_amount),
+        "remaining_amount": display_value(remainder),
+        "requested_amount": display_value(amount),
+        "fees": display_value(fee_value),
+        "total_cash_cost": display_value(actual_amount + fee_value) if side == "BUY" else None,
+        "net_proceeds": display_value(actual_amount - fee_value) if side == "SELL" else None,
+        "available_quantity": display_value(available) if available is not None else None,
+        "max_sell_amount": display_value(max_sell_amount) if max_sell_amount is not None else None,
+        "max_sell_quantity": display_value(max_sell_quantity) if max_sell_quantity is not None else None,
         "remaining_holding_quantity": (
-            _as_float(remaining_holding_quantity) if remaining_holding_quantity is not None else None
+            display_value(remaining_holding_quantity) if remaining_holding_quantity is not None else None
         ),
         "rules": rules.model_dump(mode="json"),
     }

@@ -1,10 +1,11 @@
-import { apiRequest } from './api';
+import { API_BASE_URL, ApiError, apiRequest } from './api';
 import { cacheEvent } from './cacheDiagnostics';
 import type {
   AddTransactionResponse,
   AddWatchlistRequest,
   Market,
   PortfolioSummary,
+  PositionDirection,
   PositionDetailResponse,
   PositionsResponse,
   TransactionPreviewResponse,
@@ -21,6 +22,73 @@ const POSITIONS_TTL = 15_000;
 const SUMMARY_TTL = 15_000;
 const TRANSACTIONS_TTL = 30_000;
 const POSITION_DETAIL_TTL = 60_000;
+const PENDING_TRANSACTION = `tradely:pending-transaction:${API_BASE_URL}`;
+const TRANSACTION_EVENT = 'tradely:pending-transaction';
+let submitting = false;
+
+export interface TransactionOutcome {
+  status: 'confirmed' | 'cancelled' | 'uncertain';
+  transaction_id: number | null;
+}
+
+export function pendingTransactionKey(): string | null {
+  try {
+    return window.localStorage.getItem(PENDING_TRANSACTION);
+  } catch {
+    return null;
+  }
+}
+
+export function transactionSubmitting(): boolean {
+  return submitting;
+}
+
+export function subscribePendingTransaction(listener: () => void): () => void {
+  window.addEventListener(TRANSACTION_EVENT, listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    window.removeEventListener(TRANSACTION_EVENT, listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+
+function clearPendingTransaction(key: string): void {
+  if (pendingTransactionKey() !== key) return;
+  window.localStorage.removeItem(PENDING_TRANSACTION);
+  window.dispatchEvent(new Event(TRANSACTION_EVENT));
+}
+
+async function submitTransaction(payload: TransactionRequest): Promise<AddTransactionResponse> {
+  if (submitting || pendingTransactionKey()) {
+    throw new ApiError('Resolve the pending transaction in Portfolio before recording another.');
+  }
+  const key = payload.idempotency_key;
+  try {
+    window.localStorage.setItem(PENDING_TRANSACTION, key);
+  } catch {
+    throw new ApiError('Browser storage is unavailable. Enable it to record a recoverable transaction.');
+  }
+  submitting = true;
+  window.dispatchEvent(new Event(TRANSACTION_EVENT));
+  try {
+    const response = await apiRequest<AddTransactionResponse>('/api/portfolio/transactions', {
+      method: 'POST', body: payload, timeoutMs: QUOTE_TIMEOUT,
+    });
+    if (!response?.transaction?.id) throw new ApiError('Transaction confirmation is unavailable. Check its status in Portfolio.');
+    clearPendingTransaction(key);
+    invalidatePortfolioCaches();
+    return response;
+  } catch (error) {
+    if (error instanceof ApiError && [400, 403, 409, 422].includes(error.status)) {
+      clearPendingTransaction(key);
+      throw error;
+    }
+    throw new ApiError('The transaction outcome is uncertain. Check its status in Portfolio.');
+  } finally {
+    submitting = false;
+    window.dispatchEvent(new Event(TRANSACTION_EVENT));
+  }
+}
 
 interface TimedCache<T> {
   data: T;
@@ -167,15 +235,23 @@ export const portfolioService = {
     return transactionsCache.get('transactions')?.data ?? null;
   },
 
-  addTransaction(payload: TransactionRequest): Promise<AddTransactionResponse> {
-    return apiRequest<AddTransactionResponse>('/api/portfolio/transactions', {
-      method: 'POST',
-      body: payload,
-      timeoutMs: QUOTE_TIMEOUT,
-    }).then((response) => {
-      invalidatePortfolioCaches();
-      return response;
+  async addTransaction(payload: TransactionRequest): Promise<AddTransactionResponse> {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) return submitTransaction(payload);
+    return await locks.request(PENDING_TRANSACTION, { ifAvailable: true }, (lock) => {
+      if (!lock) throw new ApiError('A transaction is already being submitted in another tab.');
+      return submitTransaction(payload);
     });
+  },
+
+  async recoverTransaction(key: string, cancel = false): Promise<TransactionOutcome> {
+    const action = cancel ? 'cancel' : 'status';
+    const outcome = await apiRequest<TransactionOutcome>(`/api/portfolio/transactions/${action}`, {
+      method: 'POST', body: { idempotency_key: key }, timeoutMs: SHORT_TIMEOUT,
+    });
+    if (outcome.status === 'confirmed') invalidatePortfolioCaches();
+    if (outcome.status === 'confirmed' || outcome.status === 'cancelled') clearPendingTransaction(key);
+    return outcome;
   },
 
   previewTransaction(
@@ -241,10 +317,10 @@ export const portfolioService = {
   getPositionDetail(
     instrumentId: string,
     signal?: AbortSignal,
-    options: { force?: boolean; days?: number } = {},
+    options: { force?: boolean; days?: number; direction?: PositionDirection } = {},
   ): Promise<PositionDetailResponse> {
     void signal;
-    const key = `${instrumentId}\u0000${options.days ?? ''}`;
+    const key = `${instrumentId}\u0000${options.days ?? ''}\u0000${options.direction ?? ''}`;
     return cachedQuery(
       detailCache,
       detailInFlight,
@@ -254,15 +330,15 @@ export const portfolioService = {
       () => apiRequest<PositionDetailResponse>(
         `/api/portfolio/positions/${encodeURIComponent(instrumentId)}`,
         {
-          query: { force: options.force, days: options.days },
+          query: { force: options.force, days: options.days, direction: options.direction },
           timeoutMs: QUOTE_TIMEOUT,
         },
       ),
     );
   },
 
-  getCachedPositionDetail(instrumentId: string, days?: number): PositionDetailResponse | null {
-    return detailCache.get(`${instrumentId}\u0000${days ?? ''}`)?.data ?? null;
+  getCachedPositionDetail(instrumentId: string, days?: number, direction?: PositionDirection): PositionDetailResponse | null {
+    return detailCache.get(`${instrumentId}\u0000${days ?? ''}\u0000${direction ?? ''}`)?.data ?? null;
   },
 
   getWatchlist(

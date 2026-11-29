@@ -14,7 +14,12 @@ import pandas as pd
 
 from app.core.config import Settings
 from app.core.instruments import instrument_id_for, normalize_symbol, resolve_exchange
-from app.providers.base import MarketDataProvider, ProviderError, get_adjustment_status, normalize_candles
+from app.providers.base import (
+    MarketDataProvider,
+    ProviderError,
+    get_adjustment_status,
+    normalize_candles,
+)
 from app.providers.tradingview import INTERVAL_SECONDS, TradingViewProvider
 
 logger = logging.getLogger(__name__)

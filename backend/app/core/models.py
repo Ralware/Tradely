@@ -18,6 +18,17 @@ DirectionMode = Literal["long_only", "short_only", "long_short"]
 BacktestInterval = Literal["1h", "2h", "4h", "1d", "1wk"]
 BacktestDataQualityPolicy = Literal["strict_verified", "exploratory_unverified"]
 PositionDirection = Literal["LONG", "SHORT"]
+PositionAction = Literal["OPEN", "CLOSE"]
+POSITION_OPERATIONS: dict[TransactionIntent, tuple[PositionDirection, PositionAction]] = {
+    "BUY": ("LONG", "OPEN"),
+    "SELL": ("LONG", "CLOSE"),
+    "SELL_SHORT": ("SHORT", "OPEN"),
+    "BUY_TO_COVER": ("SHORT", "CLOSE"),
+}
+
+
+def position_key(instrument_id: str, direction: str, currency: str) -> str:
+    return f"{instrument_id}@{direction}@{currency.upper()}"
 AssetType = Literal["equity", "crypto"]
 QuoteFreshness = Literal[
     "live", "delayed", "eod", "historical", "cached", "stale", "unavailable",
@@ -86,11 +97,11 @@ class HoldingTransaction(BaseModel):
     symbol: str
     market: Market
     side: Side
-    quantity: float = Field(gt=0)
-    price: float = Field(gt=0)
+    quantity: Decimal = Field(gt=0)
+    price: Decimal = Field(gt=0)
     trade_time: datetime
     currency: str = "INR"
-    fees: float = Field(default=0, ge=0, allow_inf_nan=False)
+    fees: Decimal = Field(default=0, ge=0, allow_inf_nan=False)
     notes: str | None = None
     # Canonical identity supplied by instrument resolution. Optional for
     # backwards compatibility with previously recorded ledger rows.
@@ -100,8 +111,8 @@ class HoldingTransaction(BaseModel):
     asset_type: AssetType | None = None
     provider: str | None = None
     provider_symbol: str | None = None
-    amount: float | None = Field(default=None, ge=0)
-    actual_amount: float | None = Field(default=None, ge=0)
+    amount: Decimal | None = Field(default=None, ge=0)
+    actual_amount: Decimal | None = Field(default=None, ge=0)
     quote_provider: str | None = None
     quote_time: datetime | None = None
     quote_type: str | None = None
@@ -154,14 +165,45 @@ class AmountTransactionFields(BaseModel):
 
     instrument_id: str = Field(min_length=3, max_length=120)
     intent: TransactionIntent = Field(validation_alias=AliasChoices("intent", "side"))
-    amount: float = Field(gt=0, allow_inf_nan=False)
-    fees: float = Field(default=0, ge=0, allow_inf_nan=False)
+    amount: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False, max_digits=24)
+    fees: Decimal = Field(default=Decimal(0), ge=0, allow_inf_nan=False, max_digits=24)
     # Currency is accepted only for compatibility and must match the canonical
     # provider metadata; it is never used to select accounting currency.
     currency: str | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    lifecycle_id: int | None = Field(default=None, gt=0)
     close_all: bool = False
-    close_quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    close_quantity: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False, max_digits=24)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_position_operation(cls, data):
+        if not isinstance(data, dict) or not {"direction", "action"}.intersection(data):
+            return data
+        fields = dict(data)
+        operation = (fields.pop("direction", None), fields.pop("action", None))
+        for intent, pair in POSITION_OPERATIONS.items():
+            if pair == operation:
+                if any(key in fields and fields[key] != intent for key in ("intent", "side")):
+                    raise ValueError("Conflicting position operation")
+                fields.pop("side", None)
+                fields["intent"] = intent
+                return fields
+        raise ValueError("Specify a valid position direction and action")
+
+    @model_validator(mode="after")
+    def require_amount_for_notional(self):
+        if self.amount is None and not (self.close_all or self.close_quantity is not None):
+            raise ValueError("Enter a positive position notional")
+        return self
+
+    @property
+    def direction(self) -> PositionDirection:
+        return POSITION_OPERATIONS[self.intent][0]
+
+    @property
+    def action(self) -> PositionAction:
+        return POSITION_OPERATIONS[self.intent][1]
 
     @property
     def side(self) -> TransactionIntent:

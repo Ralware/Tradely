@@ -21,7 +21,10 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createLiveQuotes } from "./live-quotes.mjs";
+import { BridgeError, createRequestQueue } from "./request-queue.mjs";
 import {
+  TradingViewClient,
   getCandles,
   getQuote,
   getQuotes,
@@ -68,10 +71,20 @@ if (!["127.0.0.1", "localhost", "::1"].includes(HOST)) {
   throw new Error("TradingView bridge requires a loopback bind address");
 }
 const PORT = Number(process.env.TRADINGVIEW_BRIDGE_PORT || 8010);
-const MAX_CONCURRENCY = Math.max(
-  1,
-  Number(process.env.TRADINGVIEW_BRIDGE_CONCURRENCY || 3),
-);
+function integerSetting(name, fallback, min, max) {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer from ${min} to ${max}`);
+  }
+  return value;
+}
+
+const MAX_CONCURRENCY = integerSetting("TRADINGVIEW_BRIDGE_CONCURRENCY", 3, 1, 32);
+const withSlot = createRequestQueue({
+  concurrency: MAX_CONCURRENCY,
+  maxWaiting: integerSetting("TRADINGVIEW_BRIDGE_MAX_WAITING", 48, 0, 512),
+  waitMs: integerSetting("TRADINGVIEW_BRIDGE_QUEUE_TIMEOUT_MS", 10_000, 100, 120_000),
+});
 const CANDLE_TIMEOUT_MS = Math.max(
   5000,
   Number(process.env.TRADINGVIEW_CANDLE_TIMEOUT_MS || 45000),
@@ -122,16 +135,35 @@ const credentials = process.env.TRADINGVIEW_SESSION
     }
   : undefined;
 
-const symbolPattern = /^[A-Z0-9][A-Z0-9._:!\-]{0,79}$/;
+const liveQuotes = createLiveQuotes(() => new TradingViewClient({
+  credentials,
+  connectTimeoutMs: 10_000,
+  inactivityTimeoutMs: 45_000,
+}));
 
-class BridgeError extends Error {
-  constructor(status, code, message, details) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.details = details;
+function streamQuotes(response, symbols) {
+  let ready = false;
+  const initial = [];
+  function write(payload) {
+    if (!response.destroyed && !response.write(JSON.stringify(payload) + "\n")) response.destroy();
   }
+  const release = liveQuotes.subscribe(symbols, (payload) => {
+    if (ready) write(payload);
+    else initial.push(payload);
+  });
+  if (!release) throw new BridgeError(503, "STREAM_CAPACITY", "TradingView stream is at capacity");
+  response.writeHead(200, {
+    "content-type": "application/x-ndjson",
+    "cache-control": "no-store, no-transform",
+  });
+  response.once("close", () => { clearInterval(heartbeat); release(); });
+  const heartbeat = setInterval(() => write({ heartbeat: true }), 10_000);
+  ready = true;
+  response.flushHeaders();
+  for (const payload of initial) write(payload);
 }
+
+const symbolPattern = /^[A-Z0-9][A-Z0-9._:!\-]{0,79}$/;
 
 function parseSymbol(value) {
   const symbol = String(value || "")
@@ -203,26 +235,6 @@ function parseSymbols(value) {
 }
 
 // --- Concurrency and short-lived caches -----------------------------------
-let active = 0;
-const waiting = [];
-
-function release() {
-  active -= 1;
-  const next = waiting.shift();
-  if (next) next();
-}
-
-function withSlot(operation) {
-  return new Promise((resolve, reject) => {
-    const run = () => {
-      active += 1;
-      operation().then(resolve, reject).finally(release);
-    };
-    if (active < MAX_CONCURRENCY) run();
-    else waiting.push(run);
-  });
-}
-
 const caches = new Map();
 
 function cacheKey(...parts) {
@@ -359,6 +371,7 @@ async function quotes(symbols) {
       fetched_at: new Date().toISOString(),
     };
   } catch (batchError) {
+    if (batchError instanceof BridgeError) throw batchError;
     // getQuotes rejects the whole batch if one symbol fails. Fall back to
     // independent requests so one bad listing cannot blank every quote.
     const settled = await Promise.allSettled(
@@ -460,7 +473,7 @@ async function withUpstreamRetry(operation, label) {
       const message = errorMessage(error);
       const transient = /timeout|timed out|econnreset|econnrefused|enetunreach|eai_again|socket|temporar|\b429\b|\b502\b|\b503\b|\b504\b/i.test(message);
       if (!transient || attempt >= maxAttempts) throw error;
-      const delayMs = 300 * 2 ** (attempt - 1);
+      const delayMs = 300 * 2 ** (attempt - 1) + Math.floor(Math.random() * 150);
       console.warn(`[tradely-bridge] ${label} transient failure (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms: ${message.slice(0, 240)}`);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
@@ -507,6 +520,9 @@ async function route(request, response) {
       };
     case "/candles":
       return candles(url.searchParams);
+    case "/quotes/stream":
+      streamQuotes(response, parseSymbols(url.searchParams.get("symbols")));
+      return undefined;
     case "/quotes":
       return quotes(parseSymbols(url.searchParams.get("symbols")));
     case "/symbol": {
@@ -532,7 +548,7 @@ const server = http.createServer((request, response) => {
   const started = Date.now();
   route(request, response)
     .then((payload) => {
-      sendJson(response, 200, payload);
+      if (!response.headersSent) sendJson(response, 200, payload);
 
     })
     .catch((error) => {
@@ -549,7 +565,7 @@ const server = http.createServer((request, response) => {
 
 server.listen(PORT, HOST, () => {
   console.log(
-    `[tradely-bridge] TradingView bridge listening on http://${HOST}:${PORT}`,
+    `[tradely-bridge] TradingView bridge listening on ${HOST} port ${server.address().port}`,
   );
   console.log(
     `[tradely-bridge] library=${libraryPackage.name}@${libraryPackage.version} ` +

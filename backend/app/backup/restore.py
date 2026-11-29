@@ -12,7 +12,7 @@ from app.backup.portable import (
     load_and_validate,
     validate_envelope,
 )
-from app.backup.classification import TABLE_SPECS
+from app.core.models import POSITION_OPERATIONS
 
 
 def _table_columns(connection: Any, table: str) -> set[str]:
@@ -203,6 +203,14 @@ def _restore_transactions(
 ) -> None:
     matched: set[int] = set()
     for row in rows:
+        intent = row.get("intent") or row.get("side")
+        operation = POSITION_OPERATIONS.get(intent)
+        if operation is None:
+            raise ValueError("Unsupported position operation in backup")
+        direction, action = operation
+        if row.get("direction") not in (None, "", direction) or row.get("action") not in (None, "", action):
+            raise ValueError("Conflicting position operation in backup")
+        row = {**row, "intent": intent, "direction": direction, "action": action}
         existing = _find_transaction(connection, row, matched)
         if existing is None:
             remapped = _insert_row(connection, "holding_transactions", row, id_column="id")

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransactionRequest } from '../types/api';
-import { portfolioService } from './portfolioService';
+import { pendingTransactionKey, portfolioService } from './portfolioService';
 
 const request: TransactionRequest = {
   instrument_id: 'crypto:BINANCE:BTCUSDT',
@@ -13,8 +13,15 @@ const request: TransactionRequest = {
 };
 
 function stubBrowser() {
-  // apiRequest uses window timers; vitest runs in a Node environment here.
-  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  const storage = new Map<string, string>();
+  vi.stubGlobal('window', Object.assign(new EventTarget(), {
+    setTimeout, clearTimeout,
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  }));
 }
 
 function stubFetch(payload: unknown) {
@@ -91,6 +98,25 @@ describe('amount-based transaction client', () => {
       amount: 100,
     });
     expect(JSON.parse(String(init.body))).not.toHaveProperty('side');
+  });
+
+  it('preserves only the request key after a lost response and reconciles it against the ledger', async () => {
+    stubBrowser();
+    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('connection lost'));
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = portfolioService.addTransaction({ ...request, notes: 'Private trade note' });
+    await expect(portfolioService.addTransaction({ ...request, idempotency_key: 'other' })).rejects.toThrow();
+    await expect(pending).rejects.toThrow('outcome is uncertain');
+    expect(pendingTransactionKey()).toBe(request.idempotency_key);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const outcome = stubFetch({ status: 'uncertain', transaction_id: null });
+    await portfolioService.recoverTransaction(request.idempotency_key);
+    expect(pendingTransactionKey()).toBe(request.idempotency_key);
+    expect(JSON.parse(outcome.mock.calls[0][1].body)).toEqual({ idempotency_key: request.idempotency_key });
+    stubFetch({ status: 'confirmed', transaction_id: 42 });
+    await expect(portfolioService.recoverTransaction(request.idempotency_key)).resolves.toMatchObject({ transaction_id: 42 });
+    expect(pendingTransactionKey()).toBeNull();
   });
 
   it('rejects a partial preview from the server', async () => {

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-from concurrent.futures import Future
 import json
 import logging
 import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.error import URLError
-from urllib.request import Request as UrlRequest, urlopen
-from app.core.sessions import daily_close_times, session_status as market_status_for
+from urllib.request import Request as UrlRequest
+from urllib.request import urlopen
 
 from pydantic import BaseModel
 
@@ -20,11 +20,13 @@ from app.core.instruments import (
     canonical_instrument,
 )
 from app.core.models import Instrument, TradingRules
-from app.providers.base import get_adjustment_status
+from app.core.sessions import daily_close_times
+from app.core.sessions import session_status as market_status_for
 from app.core.trading_rules import (
     default_trading_rules,
     tradingview_rules_from_symbol_info,
 )
+from app.providers.base import get_adjustment_status
 
 CRYPTO_STALE_SECONDS = 300
 CRYPTO_LIVE_SECONDS = 60
@@ -312,6 +314,33 @@ class QuoteService:
                         self._inflight.pop(payload["instrument_id"], None)
         output.update((key, pending.result()) for key, pending in waiting.items())
         return [output[payload["instrument_id"]] for payload in payloads]
+
+    def ingest_live_quote(self, instrument: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any] | None:
+        payload = _instrument_payload(instrument)
+        try:
+            quote = _present_quote(self._quote_from_tradingview(payload, raw))
+        except QuoteInvalidInstrument:
+            return None
+        observed = _parse_time(quote["quote_time"])
+        if not observed or observed > datetime.now(UTC) + timedelta(seconds=5) or quote["price"] <= 0:
+            return None
+        if quote["currency"] != payload["currency"]:
+            return None
+        quote["transport"] = "bridge_websocket"
+        key = payload["instrument_id"]
+        with self._lock:
+            previous = self._cache.get(key)
+            previous_time = _parse_time(previous.quote.get("quote_time")) if previous else None
+            if previous_time and observed < previous_time:
+                return None
+            if previous and observed == previous_time and all(
+                quote.get(field) == previous.quote.get(field)
+                for field in ("price", "delay_status", "delay_seconds", "update_mode", "provider_session", "transport")
+            ):
+                return _present_quote(previous.quote)
+            now = time.monotonic()
+            self._cache[key] = _CacheEntry(quote, now + self._ttl(payload["market"]), now)
+        return quote
 
     def _fetch_batch(self, due: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         output: dict[str, dict[str, Any]] = {}
@@ -702,6 +731,7 @@ class QuoteService:
             **payload,
             "provider": TRADINGVIEW_PROVIDER,
             "price": price,
+            "price_decimal": str(raw.get("lp")),
             "previous_close": previous_close,
             "day_change": day_change,
             "day_change_pct": day_change_pct,

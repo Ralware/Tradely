@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-
 from app.core.database import Database
 from app.providers.yahoo_news import (
     YahooFinanceNewsProvider,

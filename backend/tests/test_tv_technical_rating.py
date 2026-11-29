@@ -1,18 +1,15 @@
 import numpy as np
 import pandas as pd
-import pytest
-from fastapi.testclient import TestClient
-
 from app.main import app
 from app.services.tv_technical_rating import (
     MOVING_AVERAGE_KEYS,
     OSCILLATOR_KEYS,
-    TechnicalRatingEvaluation,
     build_technical_summary,
     evaluate,
     ohlcv_fingerprint,
     rating_status,
 )
+from fastapi.testclient import TestClient
 
 
 def _sample_ohlcv(bars: int = 300) -> pd.DataFrame:
@@ -181,8 +178,6 @@ def test_multi_component_values_and_parameters_are_exposed():
 
 
 def test_analytics_snapshot_is_atomic_and_exposes_provenance(monkeypatch):
-    import numpy as np
-    import pandas as pd
     import app.api.routes as routes
     from app.main import app
     from app.services.technical_rating_cache import technical_rating_cache

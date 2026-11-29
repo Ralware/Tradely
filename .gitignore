@@ -27,6 +27,12 @@ node_modules/
 *.sqlite3-wal
 *.sqlite3-shm
 *.sqlite3-journal
+*.sqlite
+*.sqlite-*
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 
 # Local market database, journal files, and generated backups stay on this
 # machine. Financial backups contain the owner's ledger and must never be

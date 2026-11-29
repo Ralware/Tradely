@@ -1,22 +1,20 @@
-import math
 import numpy as np
 import pandas as pd
 import pytest
-
 from app.services import pine_ta as pine
 
 
 def test_highest_and_lowest():
     s = pd.Series([1.0, 5.0, 3.0, 7.0, 2.0])
     h = pine.highest(s, 3)
-    l = pine.lowest(s, 3)
+    lowest = pine.lowest(s, 3)
     assert np.isnan(h.iloc[1])
     assert h.iloc[2] == 5.0
     assert h.iloc[3] == 7.0
     assert h.iloc[4] == 7.0
-    assert l.iloc[2] == 1.0
-    assert l.iloc[3] == 3.0
-    assert l.iloc[4] == 2.0
+    assert lowest.iloc[2] == 1.0
+    assert lowest.iloc[3] == 3.0
+    assert lowest.iloc[4] == 2.0
 
 
 def test_sma_length_validation_and_values():

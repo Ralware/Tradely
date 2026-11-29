@@ -5,13 +5,10 @@ from __future__ import annotations
 import gzip
 import importlib.util
 import json
-import threading
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-
 from app.backup.classification import ESSENTIAL_TABLE_NAMES, REGENERABLE_TABLES
 from app.backup.manager import (
     BackupBusy,
@@ -26,7 +23,6 @@ from app.backup.portable import (
     decode_envelope,
     encode_envelope,
     export_essential,
-    load_and_validate,
     validate_envelope,
 )
 from app.backup.restore import restore_file
@@ -85,14 +81,14 @@ def _seed(db: Database) -> None:
                    notes, instrument_id, instrument_name, exchange, asset_type, provider,
                    provider_symbol, amount, actual_amount, quote_provider, quote_time,
                    quote_type, quote_status, quote_currency, idempotency_key,
-                   resolution_status, intent
-               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   resolution_status, intent, direction, action
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 "MSFT", "global", "BUY", 0.1, 12345678.9012345, NOW, "USD",
                 0.000000123456789, "first lot", "global:NASDAQ:MSFT", "Microsoft",
                 "NASDAQ", "equity", "tradingview", "NASDAQ:MSFT",
                 1234567.89012345, 1234567.89012345, "tradingview", NOW, "delayed",
-                "ok", "USD", "seed-msft-1", "resolved", "BUY",
+                "ok", "USD", "seed-msft-1", "resolved", "BUY", "LONG", "OPEN",
             ),
         )
         connection.execute(

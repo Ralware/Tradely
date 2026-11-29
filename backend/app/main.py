@@ -4,24 +4,24 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi import FastAPI
-from app.core.local_access import LocalAccessMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import router
-from app.api.news_routes import router as news_router
 from app.api.backup_routes import router as backup_router
+from app.api.news_routes import router as news_router
+from app.api.routes import router
 from app.backup.manager import BackupManager
 from app.core.config import get_settings
 from app.core.database import Database
+from app.core.local_access import LocalAccessMiddleware
 from app.instruments.resolver import InstrumentResolver
+from app.services.analytics_precompute import AnalyticsPrecompute
 from app.services.database_maintenance import checkpoint, optimize_database
 from app.services.market import MarketService
-from app.services.quotes import QuoteService
-from app.services.analytics_precompute import AnalyticsPrecompute
 from app.services.news import NewsService
+from app.services.quotes import QuoteService
 
 settings = get_settings()
 if settings.host not in {"127.0.0.1", "localhost", "::1"}:

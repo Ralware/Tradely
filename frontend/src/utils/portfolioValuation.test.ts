@@ -27,4 +27,9 @@ describe('valuePositionAtPrice', () => {
     expect(result.unrealizedPnl).toBe(pnl);
     expect(result.returnPct).toBe(pnl / 1_000 * 100);
   });
+  it('revalues fractional size from unrounded ledger strings', () => {
+    const ledger = { ...position(100000000, 'LONG', 10), quantity_decimal: '100000000.00000001', cost_basis_decimal: '10.000000000000001' };
+    const value = valuePositionAtPrice(ledger, 0.0000001, '0.0000001000000000000001');
+    expect(value.unrealizedPnl).toBe(1.0000000000000001e-14);
+  });
 });
