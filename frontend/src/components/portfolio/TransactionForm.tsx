@@ -198,9 +198,9 @@ export function TransactionForm({
         <span className="mb-1 block text-xs font-medium text-terminal-muted">Direction</span>
         <div className="grid grid-cols-2 gap-1 rounded-md border border-terminal-border bg-terminal-bg p-1" role="group" aria-label="Position direction">
           <button type="button" aria-pressed={direction === 'BUY'} onClick={() => setDirection('BUY')} disabled={saving}
-            className={cn('rounded px-3 py-2 text-sm font-semibold transition-colors', direction === 'BUY' ? 'bg-emerald-500/15 text-terminal-green' : 'text-terminal-muted hover:text-terminal-text')}>Long</button>
+            className={cn('rounded px-3 py-2 text-sm font-semibold transition-colors', direction === 'BUY' ? 'bg-terminal-selected text-terminal-green' : 'text-terminal-muted hover:text-terminal-text')}>Long</button>
           <button type="button" aria-pressed={direction === 'SELL_SHORT'} onClick={() => setDirection('SELL_SHORT')} disabled={saving}
-            className={cn('rounded px-3 py-2 text-sm font-semibold transition-colors', direction === 'SELL_SHORT' ? 'bg-red-500/15 text-terminal-red' : 'text-terminal-muted hover:text-terminal-text')}>Short</button>
+            className={cn('rounded px-3 py-2 text-sm font-semibold transition-colors', direction === 'SELL_SHORT' ? 'bg-terminal-selected text-terminal-red' : 'text-terminal-muted hover:text-terminal-text')}>Short</button>
         </div>
       </div>
 

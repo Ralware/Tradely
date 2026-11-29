@@ -135,7 +135,7 @@ export function ClosePositionDialog({
     && Boolean(preview?.preview_id && preview.expires_at && Date.parse(preview.expires_at) > Date.now());
 
   function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+    if (event.key === 'Escape') { event.preventDefault(); if (!saving) onClose(); return; }
     if (event.key !== 'Tab' || !dialogRef.current) return;
     const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
@@ -194,19 +194,19 @@ export function ClosePositionDialog({
 
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="close-position-title" onKeyDown={onDialogKeyDown}
-      className="w-full max-w-md rounded-xl border border-terminal-border bg-terminal-panel p-4 shadow-2xl">
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto w-full max-w-md rounded-xl border border-terminal-border bg-terminal-panel p-4">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div><h2 ref={titleRef} id="close-position-title" tabIndex={-1} className="text-lg font-semibold">Close {sideName} · {position.symbol}</h2>
           <p className="mt-1 text-xs text-terminal-muted">Available: {formatNumber(available, 8)} · {position.currency}</p></div>
         <button type="button" aria-label="Close dialog" onClick={onClose} disabled={saving} className="rounded px-2 py-1 text-sm text-terminal-muted hover:text-terminal-text">×</button>
       </div>
-      <form onSubmit={submit} className="space-y-3">
+      <form onInvalid={event => { event.preventDefault(); if (event.target instanceof HTMLInputElement) setError(event.target.validationMessage); }} onSubmit={submit} className="space-y-3">
         <div>
           <span className="mb-1.5 block text-xs font-medium text-terminal-muted">Quantity to close</span>
           <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Close quantity percentage">
             {PRESETS.map((value) => <button key={value} type="button" aria-pressed={preset === value}
               onClick={() => { setPreset(value); setError(null); }} disabled={saving}
-              className={cn('rounded-md border px-2 py-2 text-sm font-semibold', preset === value ? 'border-terminal-accent bg-terminal-accent/15 text-terminal-text' : 'border-terminal-border text-terminal-muted hover:text-terminal-text')}>
+              className={cn('rounded-md border px-2 py-2 text-sm font-semibold', preset === value ? 'border-terminal-accent bg-terminal-selected text-terminal-text' : 'border-terminal-border text-terminal-muted hover:text-terminal-text')}>
               {value}%
             </button>)}
           </div>
@@ -214,7 +214,7 @@ export function ClosePositionDialog({
         <label className="block text-xs font-medium text-terminal-muted">Custom quantity
           <input type="number" min="0" max={available} step="any" inputMode="decimal" value={customQuantity}
             onChange={(event) => { setPreset(null); setCustomQuantity(event.target.value); setError(null); }} disabled={saving}
-            className="num mt-1 h-9 w-full rounded-md border border-terminal-border bg-terminal-panelAlt px-3 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
+            className="num mt-1 h-9 w-full rounded-md border border-terminal-border bg-terminal-input px-3 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
         </label>
         <div className="rounded-md border border-terminal-border bg-terminal-panelAlt px-3 py-2.5">
           <div className="flex items-center justify-between gap-2"><span className="text-xs text-terminal-muted">Reference quote</span>
@@ -225,7 +225,7 @@ export function ClosePositionDialog({
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-terminal-muted">Fees ({position.currency})
             <input type="number" min="0" step="any" value={fees} onChange={(event) => setFees(event.target.value)} disabled={saving}
-              className="num mt-1 h-9 w-full rounded-md border border-terminal-border bg-terminal-panelAlt px-3 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
+              className="num mt-1 h-9 w-full rounded-md border border-terminal-border bg-terminal-input px-3 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
           </label>
           <div className="flex flex-col justify-end pb-2 text-right text-xs text-terminal-muted">Closes the exact remaining quantity at 100%</div>
         </div>

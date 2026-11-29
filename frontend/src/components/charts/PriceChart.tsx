@@ -1,3 +1,4 @@
+import tokens from '../../styles/tokens.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries,
@@ -60,16 +61,16 @@ interface PriceChartProps {
 }
 
 const CHART_COLORS = {
-  background: '#000000',
-  surface: '#000000',
-  border: '#1C1C1C',
-  grid: '#141414',
-  text: '#929292',
-  accent: '#1685FF',
-  candleUp: '#1685FF',
-  candleDown: '#F5F5F5',
-  candleNeutral: '#929292',
-  sell: '#F04452',
+  background: tokens.colors.bg,
+  surface: tokens.colors.panel,
+  border: tokens.colors.border,
+  grid: tokens.chart.grid,
+  text: tokens.colors.muted,
+  accent: tokens.colors.accent,
+  candleUp: tokens.chart.candleUp,
+  candleDown: tokens.chart.candleDown,
+  candleNeutral: tokens.chart.candleNeutral,
+  sell: tokens.colors.red,
 } as const;
 
 const CHART_POINT_COLORS: CandlePointColors = {
@@ -407,12 +408,13 @@ export function PriceChart({
         timeVisible: intraday,
         secondsVisible: false,
         rightOffset: 4,
+        lockVisibleTimeRangeOnResize: true,
         tickMarkFormatter: istTickMark,
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: '#4a4a4a', width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
-        horzLine: { color: '#4a4a4a', width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
+        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
+        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
       },
     });
 
@@ -703,7 +705,7 @@ export function PriceChart({
       for (const level of [70, 30]) {
           rsiSeries.createPriceLine({
           price: level,
-              color: '#4a4a4a',
+              color: tokens.chart.crosshair,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: false,

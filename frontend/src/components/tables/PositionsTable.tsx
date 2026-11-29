@@ -92,7 +92,7 @@ export function PositionsTable({
                   "cursor-pointer border-b border-terminal-borderSoft last:border-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-terminal-accent",
                   selected ? "bg-terminal-accentSoft" : "hover:bg-terminal-hover",
                 )}
-                title={position.valuation_error ?? position.name}
+                data-tooltip={position.valuation_error ?? position.name}
               >
                 <td className="py-1.5 pr-3">
                   <Link

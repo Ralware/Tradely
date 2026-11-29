@@ -102,7 +102,7 @@ export function AnalysisWatchlist({
               watchlist.reload();
               refresh();
             }}
-            title="Refresh Watchlist"
+            aria-label="Refresh Watchlist" data-tooltip="Refresh Watchlist"
             className="flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
           >
             <Icon name="refresh" size={12} />
@@ -110,7 +110,7 @@ export function AnalysisWatchlist({
           <button
             type="button"
             onClick={() => setAddOpen(!addOpen)}
-            title="Add Instrument"
+            aria-label="Add Instrument" data-tooltip="Add Instrument"
             className={cn(
               'flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text',
               addOpen && 'bg-terminal-accentSoft text-terminal-accent',
@@ -122,7 +122,7 @@ export function AnalysisWatchlist({
             <button
               type="button"
               onClick={onClose}
-              title="Close Drawer"
+              aria-label="Close Drawer" data-tooltip="Close Drawer"
               className="flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
             >
               <Icon name="close" size={13} />
@@ -225,7 +225,7 @@ export function AnalysisWatchlist({
                   <button
                     type="button"
                     onClick={(e) => void handleRemove(e, item)}
-                    title="Remove from Watchlist"
+                    aria-label="Remove from Watchlist" data-tooltip="Remove from Watchlist"
                     aria-label={`Remove ${item.symbol} from watchlist`}
                     className="flex h-5 w-5 items-center justify-center rounded text-terminal-muted opacity-0 transition-all hover:bg-terminal-hover hover:text-terminal-red group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
                   >

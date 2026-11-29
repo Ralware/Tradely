@@ -1,3 +1,4 @@
+import tokens from '../../styles/tokens.json';
 import { useEffect, useRef } from 'react';
 import {
   CandlestickSeries,
@@ -22,19 +23,19 @@ export function PositionChart({ candles, height = 300 }: { candles: Candle[]; he
     const chart: IChartApi = createChart(element, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: '#000000' },
-        textColor: '#929292',
+        background: { type: ColorType.Solid, color: tokens.colors.bg },
+        textColor: tokens.colors.muted,
         fontSize: 11,
         fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
         attributionLogo: false,
       },
-      grid: { vertLines: { color: '#111111' }, horzLines: { color: '#111111' } },
-      rightPriceScale: { borderColor: '#1d1d1d', scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: '#1d1d1d', timeVisible: false, secondsVisible: false, rightOffset: 4 },
+      grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
+      rightPriceScale: { borderColor: tokens.colors.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
+      timeScale: { borderColor: tokens.colors.border, timeVisible: false, secondsVisible: false, rightOffset: 4 },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: '#4a4a4a', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#000000' },
-        horzLine: { color: '#4a4a4a', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#000000' },
+        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.colors.panel },
+        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.colors.panel },
       },
     });
 

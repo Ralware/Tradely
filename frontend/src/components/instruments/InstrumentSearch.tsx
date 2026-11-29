@@ -189,7 +189,7 @@ export function InstrumentSearch({
         autoFocus={autoFocus}
         disabled={disabled}
         className={cn(
-          'h-7 w-full rounded-md border border-terminal-border bg-terminal-panelAlt pl-7 pr-2 text-xs text-terminal-text',
+          'h-7 w-full rounded-md border border-terminal-border bg-terminal-input pl-7 pr-2 text-xs text-terminal-text',
           'placeholder:text-terminal-muted/70 focus:border-terminal-accent focus:outline-none',
           inputClassName,
         )}
@@ -277,7 +277,7 @@ function CandidateRow({
       onClick={onChoose}
       className={cn(
         'flex w-full items-center justify-between gap-2 px-2 py-1 text-left hover:bg-terminal-hover disabled:opacity-60',
-        (primary || active) && 'bg-terminal-surface-2',
+        (primary || active) && 'bg-terminal-selected',
       )}
     >
       <span className="min-w-0">

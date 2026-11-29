@@ -36,7 +36,7 @@ export function TopNav() {
   }
 
   return (
-    <header className="app-topbar relative z-40 flex h-[68px] shrink-0 items-center justify-center px-3 sm:px-4">
+    <header className="app-topbar relative z-40 flex h-auto py-2 sm:h-[68px] sm:py-0 shrink-0 items-center justify-center px-3 sm:px-4">
       <NavLink
         to="/"
         end
@@ -45,10 +45,10 @@ export function TopNav() {
         Tradely
       </NavLink>
 
-      <div className="tradely-nav-shell flex min-w-0 max-w-full items-center gap-2">
+      <div className="tradely-nav-shell flex w-full flex-col sm:w-auto sm:flex-row min-w-0 max-w-full items-center gap-2">
       <nav
         aria-label="Main navigation"
-        className="flex min-w-0 items-center justify-center gap-0.5 overflow-x-auto"
+        className="flex w-full sm:w-auto min-w-0 items-center justify-center gap-0.5 overflow-x-auto"
       >
         {navItems.map((item) => (
           <NavLink
@@ -57,10 +57,10 @@ export function TopNav() {
             end={item.end}
             className={({ isActive }) =>
               cn(
-                'relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-terminal-accent',
+                'relative flex h-11 min-w-0 flex-1 flex-col sm:h-9 sm:flex-none sm:flex-row items-center gap-0.5 sm:gap-1.5 rounded-full px-1 sm:px-3 text-2xs sm:text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-terminal-accent',
                 isActive
-                  ? 'bg-black text-terminal-accent'
-                  : 'text-terminal-muted hover:bg-black hover:text-terminal-text',
+                  ? 'bg-terminal-selected text-terminal-accent'
+                  : 'text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text',
               )
             }
           >
@@ -73,11 +73,11 @@ export function TopNav() {
       </nav>
 
       <InstrumentSearch
-        className="tradely-nav-search w-36 shrink-0 sm:w-48 lg:w-56"
+        className="tradely-nav-search w-full shrink-0 sm:w-48 lg:w-56"
         placeholder="Search ticker or name"
         clearOnSelect
         onSelect={openInstrument}
-        inputClassName="h-8 bg-black"
+        inputClassName="h-8 bg-terminal-input"
       />
       </div>
     </header>

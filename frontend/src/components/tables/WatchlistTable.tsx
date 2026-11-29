@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { Quote, WatchlistItem } from '../../types/api';
 import { cn, formatPercent, toneForNumber } from '../../utils/format';
@@ -94,6 +94,8 @@ export function WatchlistTable({
   onRemove,
   onRowClick,
 }: WatchlistTableProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuOpener = useRef<HTMLButtonElement | null>(null);
   const [menu, setMenu] = useState<ActionMenuState | null>(null);
 
   const rows = useMemo(() => {
@@ -105,9 +107,10 @@ export function WatchlistTable({
 
   useEffect(() => {
     if (!menu) return undefined;
+    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const dismiss = () => setMenu(null);
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') dismiss();
+      if (event.key === 'Escape') { dismiss(); menuOpener.current?.focus(); }
     }
     window.addEventListener('keydown', onKey);
     window.addEventListener('resize', dismiss);
@@ -123,6 +126,7 @@ export function WatchlistTable({
       setMenu(null);
       return;
     }
+    menuOpener.current = event.currentTarget;
     const rect = event.currentTarget.getBoundingClientRect();
     const left = Math.max(
       8,
@@ -309,9 +313,20 @@ export function WatchlistTable({
             aria-hidden="true"
           />
           <div
+            ref={menuRef}
             role="menu"
+            aria-label="Instrument actions"
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}
+            onKeyDown={event => {
+              const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+              const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                event.preventDefault();
+                buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
+              }
+            }}
             style={{ position: 'fixed', top: menu.top, left: menu.left, width: MENU_WIDTH }}
-            className="z-50 overflow-hidden rounded-md border border-terminal-border bg-terminal-panelAlt py-1 shadow-xl"
+            className="z-50 overflow-hidden rounded-md border border-terminal-border bg-terminal-panelAlt py-1"
           >
             <button
               type="button"

@@ -11,6 +11,14 @@ import { Icon } from "../components/common/Icon";
 export function AnalysisPage() {
   const navigate = useNavigate();
   const selected = useSelectedInstrument();
+  const [expanded, setExpanded] = useState(() => {
+    try { return localStorage.getItem('tradely.analytics.watchlist.v1') !== 'collapsed'; } catch { return true; }
+  });
+  function toggleWatchlist() {
+    const next = !expanded;
+    setExpanded(next);
+    try { localStorage.setItem('tradely.analytics.watchlist.v1', next ? 'expanded' : 'collapsed'); } catch { /* Session preference still works. */ }
+  }
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const drawer = useRef<HTMLDialogElement>(null);
@@ -70,6 +78,12 @@ export function AnalysisPage() {
           </button>
         </div>
 
+        <div className="mb-2 hidden justify-end xl:flex">
+          <button type="button" aria-label={expanded ? 'Collapse watchlist' : 'Expand watchlist'} aria-expanded={expanded} aria-controls="analytics-watchlist"
+            onClick={toggleWatchlist} className="flex items-center gap-1.5 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text">
+            <Icon name={expanded ? 'chevronRight' : 'chevronLeft'} size={12} />Watchlist
+          </button>
+        </div>
         <AnalysisWorkspace />
         {selected.instrumentId ? (
           <div className="mt-3 w-full">
@@ -79,11 +93,13 @@ export function AnalysisPage() {
       </div>
 
       {/* Desktop Fixed Right-Hand Watchlist Sidebar */}
-      <aside className="tv-watchlist-panel hidden h-[calc(100%-16px)] w-72 shrink-0 overflow-hidden xl:my-2 xl:mr-2 xl:flex xl:flex-col">
+      <aside id="analytics-watchlist" aria-label="Analytics watchlist" className="tv-watchlist-rail" data-expanded={expanded} inert={!expanded}>
+        <div className="tv-watchlist-panel">
         <AnalysisWatchlist
           selectedInstrumentId={selected.instrumentId}
           onSelectInstrument={handleSelectInstrument}
         />
+        </div>
       </aside>
 
       {/* Mobile/Tablet Watchlist Slide-out Drawer */}
@@ -97,7 +113,7 @@ export function AnalysisPage() {
               setDrawerOpen(false);
             }
           }}
-          className="tv-analysis-watchlist-drawer m-0 ml-auto h-dvh max-h-dvh w-80 max-w-[85vw] overflow-hidden border-l border-terminal-border bg-terminal-panel p-0 text-terminal-text backdrop:bg-black/80"
+          className="modal-panel tv-analysis-watchlist-drawer"
         >
           <div className="flex h-full flex-col">
             <AnalysisWatchlist

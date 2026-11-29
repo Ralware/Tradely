@@ -83,7 +83,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        'flex flex-col gap-2 rounded border border-[#3A1C20] bg-terminal-panel px-3 py-2',
+        'flex flex-col gap-2 rounded border border-terminal-negativeBorder bg-terminal-panel px-3 py-2',
         className,
       )}
     >
@@ -118,9 +118,9 @@ export function Notice({
 }) {
   const tones = {
     neutral: 'border-terminal-border bg-terminal-panel text-terminal-muted',
-    warning: 'border-[#3A3018] bg-terminal-panel text-terminal-amber',
-    negative: 'border-[#3A1C20] bg-terminal-panel text-terminal-red',
-    positive: 'border-[#12382C] bg-terminal-panel text-terminal-green',
+    warning: 'border-terminal-warningBorder bg-terminal-panel text-terminal-amber',
+    negative: 'border-terminal-negativeBorder bg-terminal-panel text-terminal-red',
+    positive: 'border-terminal-positiveBorder bg-terminal-panel text-terminal-green',
   } as const;
 
   return (

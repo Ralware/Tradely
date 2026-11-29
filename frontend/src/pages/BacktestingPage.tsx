@@ -341,7 +341,7 @@ export function BacktestingPage() {
           <details
             open={editorOpen}
             onToggle={(event) => setEditorOpen(event.currentTarget.open)}
-            className="group rounded-md border border-terminal-border bg-terminal-surface-2"
+            className="group rounded-md border border-terminal-border bg-terminal-panel"
           >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text [&::-webkit-details-marker]:hidden">
               <span>
@@ -578,7 +578,7 @@ export function BacktestingPage() {
               {STRATEGY_FIELDS.map((field) => (
                 <div
                   key={field.key}
-                  className="flex items-baseline justify-between gap-2 rounded border border-terminal-borderSoft bg-terminal-surface-2 px-2 py-1"
+                  className="flex items-baseline justify-between gap-2 rounded border border-terminal-borderSoft bg-terminal-panel px-2 py-1"
                 >
                   <span className="truncate text-terminal-muted">{field.label}</span>
                   <strong className="shrink-0 font-semibold text-terminal-text">

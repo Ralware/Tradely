@@ -12,7 +12,7 @@ function actionTone(row: TechnicalRow): string {
 
 function indicatorName(row: TechnicalRow): string {
   const values = Object.values(row.parameters);
-  return values.length > 0 ? `${row.name} (${values.join(', ')})` : row.name;
+  return values.length > 0 && !/\([^)]*\)$/.test(row.name) ? `${row.name} (${values.join(', ')})` : row.name;
 }
 
 export function TechnicalTable({
@@ -112,11 +112,11 @@ function FragmentRow({
                 </span>
               </button>
             ) : null}
-            <span title={name}>{name}</span>
+            <span tabIndex={0} data-tooltip={name}>{name}</span>
           </div>
         </td>
         <td className="num tv-technical-value">{formatNumber(row.value, row.precision)}</td>
-        <td className={cn('tv-technical-action', actionClass)} title={`Rating ${rating}`}>
+        <td className={cn('tv-technical-action', actionClass)} tabIndex={0} data-tooltip={`Rating ${rating}`}>
           {row.action === 'Unavailable' ? '—' : row.action}
         </td>
       </tr>

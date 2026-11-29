@@ -16,13 +16,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    'bg-terminal-accent text-white border border-terminal-accent hover:bg-[#3A9BFF] disabled:opacity-60',
+    'bg-terminal-accent text-white border border-terminal-accent hover:bg-terminal-accentHover disabled:opacity-60',
   secondary:
     'bg-terminal-panel text-terminal-text border border-terminal-border hover:bg-terminal-hover hover:border-terminal-borderStrong disabled:opacity-60',
   ghost:
     'bg-terminal-bg text-terminal-muted border border-transparent hover:text-terminal-text hover:bg-terminal-hover disabled:opacity-60',
   danger:
-    'bg-terminal-bg text-terminal-red border border-[#3A1C20] hover:bg-black hover:border-[#5A3136] disabled:opacity-60',
+    'bg-terminal-bg text-terminal-red border border-terminal-negativeBorder hover:bg-terminal-hover hover:border-terminal-red disabled:opacity-60',
 };
 
 const sizes: Record<Size, string> = {
@@ -46,7 +46,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        'inline-flex items-center justify-center whitespace-nowrap rounded font-medium transition-all duration-200 ease-out hover:-translate-y-px active:translate-y-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent focus-visible:ring-offset-2 focus-visible:ring-offset-terminal-bg disabled:cursor-not-allowed disabled:hover:translate-y-0',
+        'inline-flex items-center justify-center whitespace-nowrap rounded font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent focus-visible:ring-offset-2 focus-visible:ring-offset-terminal-bg disabled:cursor-not-allowed disabled:hover:translate-y-0',
         variants[variant],
         sizes[size],
         className,

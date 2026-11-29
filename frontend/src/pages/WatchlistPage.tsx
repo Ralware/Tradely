@@ -137,7 +137,7 @@ export function WatchlistPage() {
               type="button"
               onClick={handleRefreshAll}
               aria-label="Refresh watchlist data"
-              title="Refresh watchlist data"
+              data-tooltip="Refresh watchlist data"
             className="flex h-7 w-7 items-center justify-center rounded-md border border-terminal-border bg-terminal-panel text-terminal-muted transition-all duration-200 hover:-translate-y-px hover:border-terminal-borderStrong hover:bg-terminal-hover hover:text-terminal-text active:translate-y-0"
             >
               <Icon name="refresh" size={14} />

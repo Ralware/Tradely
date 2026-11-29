@@ -1,3 +1,4 @@
+import { DateField } from '../components/common/DateField';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError } from '../services/api';
@@ -77,9 +78,6 @@ function ArticleRow({ article }: { article: NewsArticle }) {
   );
 }
 
-const dateInputClass =
-  'h-9 w-[148px] rounded-md border border-terminal-border bg-terminal-panelAlt px-2.5 text-xs text-terminal-text ' +
-  'transition-colors focus:border-terminal-accent focus:outline-none focus:ring-1 focus:ring-terminal-accent';
 
 export function NewsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -293,7 +291,7 @@ export function NewsPage() {
               <div
                 id="news-search-results"
                 role="listbox"
-                className="absolute z-40 mt-1.5 max-h-80 w-full overflow-y-auto rounded-md border border-terminal-border bg-terminal-panel p-1 shadow-xl"
+                className="absolute z-40 mt-1.5 max-h-80 w-full overflow-y-auto rounded-md border border-terminal-border bg-terminal-panel p-1"
               >
                 {suggestions.map((candidate) => (
                   <button
@@ -323,26 +321,8 @@ export function NewsPage() {
           </div>
 
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-2xs font-medium text-terminal-muted">
-              From
-              <input
-                aria-label="Filter from date"
-                type="date"
-                value={dateFrom}
-                onChange={(event) => updateDateRange('news_date_from', event.target.value)}
-                className={dateInputClass}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-2xs font-medium text-terminal-muted">
-              To
-              <input
-                aria-label="Filter to date"
-                type="date"
-                value={dateTo}
-                onChange={(event) => updateDateRange('news_date_to', event.target.value)}
-                className={dateInputClass}
-              />
-            </label>
+            <DateField label="From" value={dateFrom} onChange={value => updateDateRange('news_date_from', value)} />
+            <DateField label="To" value={dateTo} onChange={value => updateDateRange('news_date_to', value)} />
           </div>
         </div>
       </header>

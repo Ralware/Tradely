@@ -7,6 +7,7 @@ import type {
   Position,
   Transaction,
 } from "../types/api";
+import { Dialog } from "../components/common/Dialog";
 import { Button } from "../components/common/Button";
 import { Card } from "../components/common/Card";
 import { ErrorState, LoadingPanel, Notice } from "../components/common/States";
@@ -59,7 +60,7 @@ function Metric({
 }) {
   return (
     <div
-      title={title}
+      tabIndex={0} data-tooltip={title}
       className="rounded-lg border border-terminal-border bg-terminal-surface px-4 py-3"
     >
       <div className="text-xs text-terminal-muted">{label}</div>
@@ -77,8 +78,8 @@ function SideBadge({ side }: { side: Position["position_side"] }) {
     <span
       className={
         side === "SHORT"
-          ? "rounded bg-red-500/15 px-2 py-1 text-2xs font-semibold text-terminal-red"
-          : "rounded bg-emerald-500/15 px-2 py-1 text-2xs font-semibold text-terminal-green"
+          ? "rounded bg-terminal-selected px-2 py-1 text-2xs font-semibold text-terminal-red"
+          : "rounded bg-terminal-selected px-2 py-1 text-2xs font-semibold text-terminal-green"
       }
     >
       {side ?? "UNPRICED"}
@@ -135,6 +136,7 @@ export function PortfolioPage() {
           : null,
     },
   );
+  const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -175,12 +177,6 @@ export function PortfolioPage() {
     reloadPortfolio();
   }
   async function deleteTransaction(transaction: Transaction) {
-    if (
-      !window.confirm(
-        `Delete the ${intentLabel(transaction)} for ${transaction.symbol}? The ledger will be revalidated.`,
-      )
-    )
-      return;
     setDeleting(transaction.id);
     setError(null);
     try {
@@ -189,6 +185,7 @@ export function PortfolioPage() {
         `${intentLabel(transaction)} ${transaction.symbol} deleted; ledger revalidated`,
       );
       reloadPortfolio();
+      setPendingDelete(null);
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -247,7 +244,7 @@ export function PortfolioPage() {
     <div className="app-page">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Portfolio</h1>
+          <h1 className="text-lg font-semibold tracking-tight">Portfolio</h1>
 
         </div>
         <div className="flex items-center gap-3 text-xs">
@@ -480,11 +477,19 @@ export function PortfolioPage() {
         ) : (
           <TransactionsTable
             transactions={transactions.data?.transactions ?? []}
-            onDelete={(transaction) => void deleteTransaction(transaction)}
+            onDelete={setPendingDelete}
             deleting={deleting}
           />
         )}
       </Card>
+      {pendingDelete ? <Dialog title="Delete transaction?" onClose={() => setPendingDelete(null)} busy={deleting !== null}>
+        <p className="text-xs leading-relaxed text-terminal-muted">Delete the {intentLabel(pendingDelete)} for {pendingDelete.symbol}? The ledger will be revalidated.</p>
+        {error ? <p role="alert" className="mt-2 text-xs text-terminal-red">{error}</p> : null}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button autoFocus onClick={() => setPendingDelete(null)} disabled={deleting !== null}>Cancel</Button>
+          <Button variant="danger" loading={deleting !== null} onClick={() => void deleteTransaction(pendingDelete)}>Delete transaction</Button>
+        </div>
+      </Dialog> : null}
       <ClosePositionDialog
         position={closePosition}
         onClose={() => setClosePosition(null)}

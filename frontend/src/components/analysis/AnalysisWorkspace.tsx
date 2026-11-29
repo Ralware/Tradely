@@ -366,7 +366,7 @@ export function AnalysisWorkspace() {
       ) : missing ? (
         <EmptyState
           title={snapshotLoading ? 'Loading Analytics' : snapshotError || manifest?.status === 'FAILED' ? 'Analytics Unavailable' : 'Loading Analytics'}
-          description={snapshotError ?? error ?? `Checking local ${intervalLabel(interval)} analytics; retrieving and calculating this timeframe only if no complete local snapshot is available.`}
+          description={snapshotError ?? error ?? `Loading ${intervalLabel(interval)} chart and technical analysis卄}
           icon="chart"
           action={snapshotError ? <Button size="sm" icon="refresh" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button> : undefined}
         />
@@ -454,7 +454,7 @@ export function AnalysisWorkspace() {
               <span
                 className="ml-auto shrink-0 whitespace-nowrap text-2xs text-terminal-muted"
                 role="status"
-                title={manifest?.last_error ?? ''}
+                tabIndex={0} data-tooltip={manifest?.last_error ?? ''}
               >
                 {manifest?.status ?? 'MISSING'} 路 {manifest?.candle_count ?? 0} bars
               </span>
@@ -470,37 +470,6 @@ export function AnalysisWorkspace() {
               </span>
             </div>
           </div>
-
-          <section className="tv-rating-overview">
-            <header className="tv-rating-overview-header">
-              <div>
-                <h2 className="tv-rating-overview-title">Technical Ratings</h2>
-                <p className="tv-rating-overview-subtitle">
-                  {intervalLabel(displayedInterval)}
-                  {technicals ? ` 路 ${technicals.source_name} 路 ${technicals.source_version}` : ''}
-                </p>
-              </div>
-              <span
-                className="tv-rating-overview-asof"
-                title={`Latest completed candle: ${formatDate(technicals?.as_of ?? data.as_of)}`}
-              >
-                Updated {formatDate(technicals?.calculation_timestamp ?? usableSnapshot?.generated_at ?? data.as_of)}
-              </span>
-            </header>
-            <div className={cn('tv-rating-gauges transition-opacity duration-300', updating ? 'opacity-70' : 'opacity-100')}>
-              {technicals ? (
-                <>
-                  <TechnicalGauge label="Oscillators" summary={technicals.summary.oscillators} />
-                  <TechnicalGauge label="Overall" summary={technicals.summary.overall} size="hero" />
-                  <TechnicalGauge label="Moving Averages" summary={technicals.summary.moving_averages} />
-                </>
-              ) : error ? (
-                <ErrorState message={error} onRetry={() => void refreshAll()} />
-              ) : (
-                <LoadingPanel label="Loading TradingView Technical Rating 路 Pine Script v6" rows={3} />
-              )}
-            </div>
-          </section>
 
           <section className="panel-surface tv-price-chart">
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-terminal-border px-3 py-1.5">
@@ -564,6 +533,34 @@ export function AnalysisWorkspace() {
                 livePrice={activeLiveQuote?.last ?? activeFormingCandle?.close ?? null}
                 height={480}
               />
+            </div>
+          </section>
+
+          <section className="tv-rating-overview">
+            <header className="tv-rating-overview-header">
+              <div>
+                <h2 className="tv-rating-overview-title">Technical Analysis</h2>
+
+              </div>
+              <span
+                className="tv-rating-overview-asof"
+                tabIndex={0} data-tooltip={`Latest completed candle: ${formatDate(technicals?.as_of ?? data.as_of)}`}
+              >
+                Updated {formatDate(technicals?.calculation_timestamp ?? usableSnapshot?.generated_at ?? data.as_of)}
+              </span>
+            </header>
+            <div className={cn('tv-rating-gauges transition-opacity duration-300', updating ? 'opacity-70' : 'opacity-100')}>
+              {technicals ? (
+                <>
+                  <TechnicalGauge label="Oscillators" summary={technicals.summary.oscillators} />
+                  <TechnicalGauge label="Overview" summary={technicals.summary.overall} size="hero" />
+                  <TechnicalGauge label="Moving Averages" summary={technicals.summary.moving_averages} />
+                </>
+              ) : error ? (
+                <ErrorState message={error} onRetry={() => void refreshAll()} />
+              ) : (
+                <LoadingPanel label="Loading TradingView Technical Rating 路 Pine Script v6" rows={3} />
+              )}
             </div>
           </section>
 

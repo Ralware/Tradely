@@ -1,16 +1,12 @@
 import type {
   InputHTMLAttributes,
   ReactNode,
-  SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from 'react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { cn } from '../../utils/format';
 
-const controlClasses =
-  'min-h-8 w-full rounded border border-terminal-border bg-terminal-panelAlt px-2.5 py-1.5 text-xs text-terminal-text ' +
-  'placeholder:text-terminal-faint hover:border-terminal-borderStrong ' +
-  'focus:outline-none focus:ring-1 focus:ring-terminal-accent focus:border-terminal-accent disabled:cursor-not-allowed disabled:opacity-60';
+const controlClasses = 'control';
 
 interface FieldProps {
   label: string;
@@ -32,9 +28,9 @@ export function Field({ label, htmlFor, hint, error, children, className }: Fiel
       </label>
       {children}
       {error ? (
-        <p className="mt-0.5 text-2xs text-terminal-red">{error}</p>
+        <p id={htmlFor ? `${htmlFor}-message` : undefined} role="alert" className="mt-0.5 text-2xs text-terminal-red">{error}</p>
       ) : hint ? (
-        <p className="mt-0.5 text-2xs text-terminal-muted">{hint}</p>
+        <p id={htmlFor ? `${htmlFor}-message` : undefined} className="mt-0.5 text-2xs text-terminal-muted">{hint}</p>
       ) : null}
     </div>
   );
@@ -50,55 +46,23 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export function Input({ label, hint, error, wrapperClassName, id, className, ...rest }: InputProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
-  const control = <input id={inputId} className={cn(controlClasses, className)} {...rest} />;
+  const [validation, setValidation] = useState<string | null>(null);
+  const message = error || validation;
+  const control = <input id={inputId} className={cn(controlClasses, className)} {...rest}
+    aria-invalid={Boolean(message)} aria-describedby={message || hint ? `${inputId}-message` : undefined}
+    onInvalid={event => { event.preventDefault(); setValidation(event.currentTarget.validationMessage); rest.onInvalid?.(event); }}
+    onChange={event => { if (validation) setValidation(event.currentTarget.validity.valid ? null : event.currentTarget.validationMessage); rest.onChange?.(event); }} />;
   if (!label) {
-    return control;
+    return <>{control}{message ? <p id={`${inputId}-message`} role="alert" className="mt-1 text-2xs text-terminal-red">{message}</p> : null}</>;
   }
   return (
-    <Field label={label} htmlFor={inputId} hint={hint} error={error} className={wrapperClassName}>
+    <Field label={label} htmlFor={inputId} hint={hint} error={message} className={wrapperClassName}>
       {control}
     </Field>
   );
 }
 
-interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  label?: string;
-  hint?: ReactNode;
-  error?: string | null;
-  wrapperClassName?: string;
-  options: Array<{ value: string; label: string }>;
-}
-
-export function Select({
-  label,
-  hint,
-  error,
-  wrapperClassName,
-  options,
-  id,
-  className,
-  ...rest
-}: SelectProps) {
-  const generatedId = useId();
-  const selectId = id ?? generatedId;
-  const control = (
-    <select id={selectId} className={cn(controlClasses, 'select-caret appearance-none pr-7', className)} {...rest}>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
-  );
-  if (!label) {
-    return control;
-  }
-  return (
-    <Field label={label} htmlFor={selectId} hint={hint} error={error} className={wrapperClassName}>
-      {control}
-    </Field>
-  );
-}
+export { Select } from './Select';
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
@@ -119,7 +83,7 @@ export function Textarea({
   const generatedId = useId();
   const textareaId = id ?? generatedId;
   const control = (
-    <textarea id={textareaId} className={cn(controlClasses, 'min-h-[70px]', className)} {...rest} />
+    <textarea aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${textareaId}-message` : undefined} id={textareaId} className={cn(controlClasses, 'min-h-[70px]', className)} {...rest} />
   );
   if (!label) {
     return control;

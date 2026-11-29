@@ -46,7 +46,7 @@ export function TimeframeSelector({
             className={cn(
               'shrink-0 rounded-md px-2.5 py-1 text-xs transition-colors',
               active
-                ? 'bg-terminal-surface-2 font-medium text-white'
+                ? 'bg-terminal-selected font-medium text-white'
                 : 'text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text',
             )}
           >

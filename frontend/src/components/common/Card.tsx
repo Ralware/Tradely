@@ -23,7 +23,7 @@ export function Card({
   return (
     <section className={cn('panel-surface enter-reveal flex min-w-0 flex-col overflow-hidden', className)}>
       {title || actions ? (
-        <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-terminal-border bg-white/[0.012] px-3 py-2.5 sm:px-4">
+        <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-terminal-border bg-terminal-panel px-3 py-2.5 sm:px-4">
           <div className="min-w-0">
             {title ? (
               <h2 className="text-xs font-semibold tracking-[0.045em] text-terminal-text">{title}</h2>
