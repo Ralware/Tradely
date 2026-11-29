@@ -340,7 +340,7 @@ class NewsService:
             "items": items, "count": count, "page": page, "page_size": page_size,
             "sort": "newest", "stale": stale,
             "last_updated": last_success,
-            "coverage": "Yahoo Finance headlines cached for Tradely watchlist and instruments previously searched or analyzed; not a complete market-wide feed.",
+            "coverage": "Yahoo Finance Headlines For Watchlist Tickers",
         }
 
     def refresh_status(self, instrument: dict[str, Any] | None = None) -> dict[str, Any]:

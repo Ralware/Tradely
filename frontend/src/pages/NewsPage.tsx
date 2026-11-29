@@ -363,7 +363,7 @@ export function NewsPage() {
       ) : (
         <div className="mb-3 flex items-start gap-2 text-2xs leading-relaxed text-terminal-muted">
           <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-terminal-accent" />
-          {feed?.coverage || 'The feed aggregates cached Yahoo Finance headlines for the watchlist and instruments previously searched or analyzed; it is not market-wide.'}
+          {feed?.coverage || 'Yahoo Finance Headlines For Watchlist Tickers'}
         </div>
       )}
 

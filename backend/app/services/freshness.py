@@ -115,6 +115,13 @@ def is_candle_stale(
     """True when the newest candle is older than its interval-aware window."""
     if frame is None or frame.empty:
         return True
+    if market == "crypto" and interval == "1d" and frame.attrs.get("last_bar_confirmed") is True:
+        # UTC daily OHLCV bars are timestamped at their open. Yesterday is the
+        # latest possible completed bar throughout the current trading day.
+        reference = now if now is not None else pd.Timestamp.now(tz="UTC")
+        latest = pd.Timestamp(frame.index[-1])
+        latest = latest.tz_localize("UTC") if latest.tzinfo is None else latest.tz_convert("UTC")
+        return latest < reference.floor("D") - pd.Timedelta(days=1)
     age = last_candle_age(frame, now=now)
     if age is None:
         return True

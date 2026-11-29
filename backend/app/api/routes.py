@@ -841,19 +841,24 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     try:
         frame, source = request.app.state.market_service.candles(
             symbol, market=market, exchange=exchange, interval=payload.interval,
-            days=payload.days, provider=payload.provider, full_history=False,
+            provider=payload.provider, full_history=payload.days is None, bypass_cache=True,
+            **({"days": payload.days} if payload.days is not None else {}),
         )
         if _is_stale(frame, market, payload.interval):
             raise HTTPException(
                 status_code=409,
                 detail="Backtest refused: the latest candle is stale for this market. Refresh data before evaluating results.",
             )
-        if len(frame) < 2:
-            raise HTTPException(status_code=422, detail="Backtest requires at least two candles so the latest candle can be excluded.")
-        # Always leave the newest fetched candle out of the simulation. This is
-        # deliberate even when the provider marks it final: it prevents the
-        # newest bar from influencing signals, execution, or reported metrics.
-        frame = frame.iloc[:-1].copy()
+        # The TradingView adapter already strips the forming bar. Other sources
+        # must explicitly confirm the last bar before we include it.
+        confirmed = frame.attrs.get("last_bar_confirmed") is True
+        if "is_final" in frame.columns:
+            confirmed = bool(frame["is_final"].eq(True).fillna(False).iloc[-1])
+        excluded_latest = bool(frame.attrs.get("forming_bar_excluded")) or not confirmed
+        if not confirmed:
+            frame = frame.iloc[:-1].copy()
+        if frame.empty:
+            raise HTTPException(status_code=422, detail="No completed candles are available for this timeframe.")
         adjustment_status = get_adjustment_status(frame)
         if market == "india" and adjustment_status != "adjusted":
             detail = ("Backtest refused: historical corporate-action adjustment status could not be verified."
@@ -885,7 +890,7 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     result.update({"cache_hit": cache_hit, "fingerprint": fingerprint,
                    "requested_days": payload.days, "symbol": symbol, "market": market, "instrument": instrument,
-                   "interval": payload.interval, "excluded_latest_candle": True,
+                   "interval": payload.interval, "excluded_latest_candle": excluded_latest, "history_bars": len(frame),
                    "source": source,
                    "strategy": "Trend + Donchian 20 Breakout", "strategy_version": BACKTEST_STRATEGY_VERSION,
                    "data_adjusted": _is_adjusted(frame), "adjustment_status": get_adjustment_status(frame),

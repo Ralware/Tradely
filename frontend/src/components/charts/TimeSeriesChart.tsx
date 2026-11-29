@@ -115,8 +115,8 @@ export function TimeSeriesChart({
       crosshairRef.current?.setAttribute('x1', String(chartX));
       crosshairRef.current?.setAttribute('x2', String(chartX));
       crosshairRef.current?.setAttribute('opacity', '1');
-      markerRef.current?.setAttribute('cx', String(chartX));
-      markerRef.current?.setAttribute('cy', String(chartY));
+      markerRef.current?.setAttribute('cx', `${chartX}%`);
+      markerRef.current?.setAttribute('cy', `${chartY}%`);
       markerRef.current?.setAttribute('opacity', '1');
       if (tooltipRef.current) {
         tooltipRef.current.textContent = `${shortDate(point.timestamp)} · ${valueFormatter(point.value)}`;
@@ -198,13 +198,14 @@ export function TimeSeriesChart({
             vectorEffect="non-scaling-stroke"
             opacity="0"
           />
+        </svg>
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
           <circle
             ref={markerRef}
             cx="0"
             cy="0"
-            r="1.6"
+            r="3"
             fill={color}
-            vectorEffect="non-scaling-stroke"
             opacity="0"
           />
         </svg>

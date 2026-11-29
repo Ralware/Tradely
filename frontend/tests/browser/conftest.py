@@ -38,8 +38,8 @@ def site(tmp_path_factory):
 
         def candles(symbol, **kwargs):
             n = 320
-            freq = {"1m": "min", "1h": "h", "1wk": "7D", "1mo": "30D"}.get(kwargs.get("interval"), "D")
-            index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("min") - pd.Timedelta(days=1),
+            freq = {"1m": "min", "1h": "h", "2h": "2h", "4h": "4h", "1wk": "7D", "1mo": "30D"}.get(kwargs.get("interval"), "D")
+            index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor(freq) - pd.tseries.frequencies.to_offset(freq),
                                   periods=n, freq=freq)
             price = 100 + np.arange(n) * 0.1 + np.sin(np.arange(n))
             frame = pd.DataFrame({"open": price, "high": price + 2, "low": price - 2,

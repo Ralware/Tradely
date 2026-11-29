@@ -149,7 +149,7 @@ def test_portfolio_short_records_and_covers(page, site):
     assert closed.value.json()["transaction"]["quantity"] == 5
 
 
-def test_backtest_results_persist_and_compare(page, site):
+def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
     page.add_init_script("""if (!sessionStorage.getItem('seeded')) {
       localStorage.setItem('tradely.backtest.results', '[{"corrupt":true}]');
       localStorage.setItem('tradely.backtest.presets', '{"malformed":true}');
@@ -160,18 +160,20 @@ def test_backtest_results_persist_and_compare(page, site):
     expect(page.get_by_role("option").first).to_contain_text("AAPL")
     search.press("Enter")
     run = page.get_by_role("button", name="Run Backtest")
-    for capital in ("1000", "2000"):
+    timeframe = page.get_by_label("Backtest Timeframe", exact=True)
+    assert timeframe.locator("option").all_text_contents() == ["1H", "2H", "4H", "1D", "1W"]
+    for capital, interval in [("1000", "1d"), ("2000", "2h")]:
+        timeframe.select_option(interval)
         page.get_by_label("Initial Capital", exact=True).fill(capital)
         with page.expect_response(lambda r: r.url.endswith("/trend-breakout")) as result:
             run.click()
         assert result.value.ok, result.value.text()
         assert result.value.request.post_data_json["instrument_id"] == "global:NASDAQ:AAPL"
+        assert result.value.request.post_data_json["interval"] == interval
+        assert "days" not in result.value.request.post_data_json
     expect(page.get_by_text("Backtest Comparison", exact=True)).to_be_visible()
     page.reload()
-    expect(page.get_by_text("Backtest Comparison", exact=True)).to_be_visible()
-    page.evaluate("Storage.prototype.setItem = () => { throw new DOMException('Quota exceeded','QuotaExceededError') }")
-    run.click()
-    expect(page.get_by_text("Browser storage is unavailable.", exact=False)).to_be_visible()
+    expect(page.get_by_text("No Backtest Run", exact=True)).to_be_visible()
 
 
 def test_news_filters_secure_links_and_provider_failure(page, site):

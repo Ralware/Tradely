@@ -74,3 +74,11 @@ def test_naive_timestamps_are_treated_as_utc():
     )
     age = last_candle_age(naive, now=pd.Timestamp("2026-11-24T12:00:00Z"))
     assert age == pd.Timedelta(minutes=1)
+
+
+def test_confirmed_crypto_daily_fresh_through_following_day():
+    now = pd.Timestamp("2026-11-29T23:59:00Z")
+    for date, stale in [("2026-11-28", False), ("2026-11-27", True)]:
+        frame = frame_at(date)
+        frame.attrs["last_bar_confirmed"] = True
+        assert is_candle_stale(frame, "crypto", "1d", now=now) == stale

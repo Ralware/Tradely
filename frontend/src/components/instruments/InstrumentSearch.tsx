@@ -63,13 +63,12 @@ export function InstrumentSearch({
   useEffect(() => {
     function outside(event: PointerEvent) {
       if (!containerRef.current?.contains(event.target as Node)) {
-        cancelSelection();
         setOpen(false);
       }
     }
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
-  }, [cancelSelection]);
+  }, []);
 
   async function choose(source: SelectableInstrument) {
     if (disabled || !open || selectionRequest.current) return;
@@ -157,7 +156,7 @@ export function InstrumentSearch({
 
   return (
     <div ref={containerRef} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }} className={cn('relative min-w-0', className)}>
       <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-terminal-muted">
         <Icon name="search" size={13} />

@@ -139,7 +139,7 @@ def test_backtest_validates_risk_budget_before_fetching_data():
 
 def test_backtest_accepts_selected_intraday_interval_and_excludes_newest_candle(monkeypatch):
     instrument = app.state.db.resolve_instrument("MSFT", "global", exchange="NASDAQ")
-    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("15min"), periods=300, freq="15min")
+    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("2h"), periods=300, freq="2h")
     close = pd.Series(100 + np.arange(300) * 0.1, index=index)
     frame = pd.DataFrame({
         "open": close - 0.05, "high": close + 0.2, "low": close - 0.2,
@@ -151,13 +151,15 @@ def test_backtest_accepts_selected_intraday_interval_and_excludes_newest_candle(
                         lambda *args, **kwargs: received.update(kwargs) or (frame.copy(), "mock"))
 
     response = client.post("/api/backtests/trend-breakout", json={
-        "instrument_id": instrument.instrument_id, "interval": "15m", "days": 365,
+        "instrument_id": instrument.instrument_id, "interval": "2h",
     })
 
     assert response.status_code == 200
     body = response.json()
-    assert received["interval"] == "15m"
-    assert body["interval"] == "15m"
+    assert received["full_history"] is True
+    assert received["bypass_cache"] is True
+    assert received["interval"] == "2h"
+    assert body["interval"] == "2h"
     assert body["excluded_latest_candle"] is True
     assert body["date_range"]["end"] == index[-2].isoformat()
 

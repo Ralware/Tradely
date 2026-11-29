@@ -325,6 +325,7 @@ class MarketService:
                         interval=interval,
                         start=start,
                         end=end,
+                        **({"bypass_cache": True} if bypass_cache else {}),
                     )
                 )
                 frame = normalize_candles(frame)

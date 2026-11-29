@@ -48,11 +48,11 @@ const COMPARISON_METRICS: Array<{ label: string; value: (item: BacktestResult) =
   { label: 'Max drawdown', value: (item) => formatPercent(item.max_drawdown_pct) },
 ];
 const BACKTEST_INTERVALS: Array<{ value: BacktestInterval; label: string }> = [
-  { value: '15m', label: '15 minutes' },
-  { value: '1h', label: '1 hour' },
-  { value: '4h', label: '4 hours' },
-  { value: '1d', label: '1 day' },
-  { value: '1wk', label: '1 week' },
+  { value: '1h', label: '1H' },
+  { value: '2h', label: '2H' },
+  { value: '4h', label: '4H' },
+  { value: '1d', label: '1D' },
+  { value: '1wk', label: '1W' },
 ];
 
 function readArray(key: string): unknown[] {
@@ -86,7 +86,6 @@ export function BacktestingPage() {
   });
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
-  const [days, setDays] = useState('3650');
   const [interval, setInterval] = useState<BacktestInterval>('1d');
   const [directionMode, setDirectionMode] = useState<DirectionMode>('long_only');
   const [capital, setCapital] = useState('1000');
@@ -99,9 +98,7 @@ export function BacktestingPage() {
     return readArray('presets').filter(isPreset);
   });
   const [presetName, setPresetName] = useState('');
-  const [comparisons, setComparisons] = useState<BacktestResult[]>(() => {
-    return [];
-  });
+  const [comparisons, setComparisons] = useState<BacktestResult[]>([]);
   const [editorOpen, setEditorOpen] = useState(true);
   const strategyErrors = useMemo(() => {
     const errors: Partial<Record<keyof StrategyConfig, string>> = {};
@@ -118,9 +115,7 @@ export function BacktestingPage() {
   const [loading, setLoading] = useState(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    localStorage.removeItem('tradely.backtest.results');
-  }, []);
+
 
   function persist(key: string, value: unknown) {
     try {
@@ -135,7 +130,6 @@ export function BacktestingPage() {
     setError(null);
 
     if (pending.current) return;
-    const parsedDays = Number(days);
     const parsedCapital = Number(capital);
     const parsedRisk = Number(riskPercent) / 100;
     const parsedCost = Number(costBps);
@@ -148,10 +142,6 @@ export function BacktestingPage() {
     }
     if (Object.keys(strategyErrors).length > 0) {
       setError(Object.values(strategyErrors)[0] ?? 'Correct the strategy settings before running.');
-      return;
-    }
-    if (!Number.isFinite(parsedDays) || parsedDays < 240 || parsedDays > 3650) {
-      setError('History Must Be 240 to 3650 Days');
       return;
     }
     if (!Number.isFinite(parsedCapital) || parsedCapital <= 0) {
@@ -178,7 +168,6 @@ export function BacktestingPage() {
     const payload: BacktestRequest = {
       instrument_id: instrument.instrument_id,
       interval,
-      days: parsedDays,
       initial_capital: parsedCapital,
       risk_fraction: parsedRisk,
       cost_bps_per_side: parsedCost + parsedSlippage,
@@ -198,7 +187,6 @@ export function BacktestingPage() {
       setResult(completed);
       const next = [...comparisons.slice(-1), completed];
       setComparisons(next);
-      persist('results', next);
     } catch (caught) {
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Backtest failed');
     } finally {
@@ -258,11 +246,11 @@ export function BacktestingPage() {
       <Card
         className="mb-3"
         title="Backtest Configuration"
-        subtitle={`Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Latest fetched candle excluded · Execution costs included`}
+        subtitle={`Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Maximum available completed candles · Execution costs included`}
       >
         <form onSubmit={runBacktest} className="space-y-3">
           <div className="border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wide text-terminal-muted">
-            Instrument, Test Range &amp; Execution Assumptions
+            Instrument, Timeframe &amp; Execution Assumptions
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <div className="min-w-0">
@@ -290,16 +278,6 @@ export function BacktestingPage() {
                 { value: 'short_only', label: 'Short Only' },
                 { value: 'long_short', label: 'Long + Short' },
               ]}
-            />
-            <Input
-              label="History (Days)"
-              type="number"
-              min={240}
-              max={3650}
-              step={1}
-              value={days}
-              onChange={(event) => setDays(event.target.value)}
-              hint="240–3650"
             />
             <Input
               label="Initial Capital"
@@ -481,7 +459,7 @@ export function BacktestingPage() {
               Run Backtest
             </Button>
             <span className="text-2xs text-terminal-muted">
-              The newest fetched candle is excluded · Execution assumptions are configured above.
+              Each run fetches fresh history and uses completed candles only.
             </span>
           </div>
         </form>
@@ -530,6 +508,7 @@ export function BacktestingPage() {
             <Stat label="Calmar ratio" value={formatNumber(result.calmar_ratio, 2)} hint="Annual growth / maximum drawdown" />
             <Stat label="Turnover" value={formatNumber(result.two_way_turnover_over_starting_capital, 2)} hint="Traded notional / initial capital" />
             <Stat label="Execution costs" value={formatPercent(result.trading_cost_pct_initial_capital)} hint="Fees and slippage / initial capital" />
+            <Stat label="Candles loaded" value={formatNumber(result.history_bars, 0)} hint={result.interval} />
             <Stat label="Tradable history" value={result.effective_bars == null ? '�' : `${result.effective_bars} bars`} hint={result.effective_start?.slice(0, 10)} />
             <Stat label="Sharpe (Annualised)" value={formatNumber(result.sharpe_daily_annualized, 2)} hint="Daily Returns" />
             <Stat label="Sortino (Annualised)" value={formatNumber(result.sortino_daily_annualized, 2)} hint="Daily Returns" />

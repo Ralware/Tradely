@@ -15,7 +15,7 @@ Market = Literal["india", "global", "crypto"]
 TransactionIntent = Literal["BUY", "SELL", "SELL_SHORT", "BUY_TO_COVER"]
 Side = TransactionIntent
 DirectionMode = Literal["long_only", "short_only", "long_short"]
-BacktestInterval = Literal["15m", "1h", "4h", "1d", "1wk"]
+BacktestInterval = Literal["1h", "2h", "4h", "1d", "1wk"]
 PositionDirection = Literal["LONG", "SHORT"]
 AssetType = Literal["equity", "crypto"]
 QuoteFreshness = Literal[
@@ -195,7 +195,7 @@ class BacktestRequest(BaseModel):
     exchange: str | None = None
     instrument_id: str | None = None
     interval: BacktestInterval = "1d"
-    days: int = Field(default=1825, ge=240, le=3650)
+    days: int | None = Field(default=None, ge=240, le=3650)
     provider: str = "auto"
     initial_capital: float = Field(default=1000, gt=0)
     risk_fraction: float = Field(default=0.005, gt=0, le=0.02)
