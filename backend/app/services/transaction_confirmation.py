@@ -8,7 +8,7 @@ import secrets
 import time
 from typing import Any
 
-from app.core.models import AmountTransactionRequest
+from app.core.models import AmountTransactionFields, AmountTransactionRequest
 
 PREVIEW_LIFETIME_SECONDS = 120
 # A restart invalidates outstanding previews. Committed retry fingerprints are durable.
@@ -19,7 +19,7 @@ def _canonical_bytes(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-def request_fingerprint(request: AmountTransactionRequest, currency: str) -> str:
+def request_fingerprint(request: AmountTransactionFields, currency: str) -> str:
     fields = request.model_dump(
         mode="json", exclude={"idempotency_key", "preview_id"},
     )
@@ -40,7 +40,7 @@ def matches_saved_request(request: AmountTransactionRequest, row: dict[str, Any]
     return actual == request_fingerprint(legacy, row["currency"])
 
 
-def preview_identity(request: AmountTransactionRequest, currency: str, revision: int,
+def preview_identity(request: AmountTransactionFields, currency: str, revision: int,
                      issued: int, quote: dict[str, Any], calculation: dict[str, Any]) -> str:
     # The preview authorizes the user's intent and ledger revision. The actual
     # execution reference is fetched afresh when the mutation is committed.

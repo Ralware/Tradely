@@ -237,6 +237,14 @@ def test_unknown_indian_adjustment_suppresses_analysis_and_refuses_backtest(monk
     assert backtest.status_code == 409
     assert "could not be verified" in backtest.json()["detail"]
 
+    exploratory = client.post("/api/backtests/trend-breakout", json={
+        "instrument_id": instrument.instrument_id, "interval": "1d", "days": 365,
+        "data_quality_policy": "exploratory_unverified",
+    })
+    assert exploratory.status_code == 200, exploratory.text
+    assert exploratory.json()["data_quality_policy"] == "exploratory_unverified"
+    assert "unverified" in exploratory.json()["data_quality_warning"]
+
 
 def test_removed_endpoints_return_not_found():
     assert client.get("/api/scanner/watchlist").status_code == 404

@@ -19,3 +19,20 @@ export function hasVerifiedNoDelay(quote: Quote): boolean {
     quote.observation_timestamp_source === "Binance aggTrade.T"
   );
 }
+
+/** A quote suitable for live portfolio valuation, using the backend's 30s policy. */
+export function isLiveValuationQuote(quote: Quote, now = Date.now()): boolean {
+  const observedAt = quote.quote_time ? Date.parse(quote.quote_time) : Number.NaN;
+  const age = now - observedAt;
+  return Number.isFinite(observedAt)
+    && age >= -5_000
+    && age <= 30_000
+    && quote.price !== null
+    && Number.isFinite(quote.price)
+    && quote.price > 0
+    && quote.freshness === 'live'
+    && quote.quote_type === 'real_time'
+    && quote.is_stale === false
+    && quote.is_tradable !== false
+    && hasVerifiedNoDelay(quote);
+}

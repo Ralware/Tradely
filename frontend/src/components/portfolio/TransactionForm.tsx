@@ -11,6 +11,7 @@ import type {
   TransactionIntent,
   TransactionPreviewResponse,
   TransactionRequest,
+  TransactionPreviewRequest,
 } from '../../types/api';
 import { cn, formatMoney, formatNumber } from '../../utils/format';
 import { newIdempotencyKey } from '../../utils/transaction';
@@ -103,7 +104,7 @@ export function TransactionForm({
     let active = true;
     setPreviewLoading(true);
     const timer = window.setTimeout(() => {
-      const payload: TransactionRequest = {
+      const payload: TransactionPreviewRequest = {
         instrument_id: instrument.instrument_id,
         intent,
         amount: numericAmount,

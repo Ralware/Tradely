@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from app.services.backtest import run_trend_breakout_backtest
+from app.services.strategy_config import StrategyConfig
 
 
 def test_backtest_requires_enough_history():
@@ -15,6 +16,17 @@ def test_backtest_requires_enough_history():
     }, index=index)
     with pytest.raises(ValueError, match="240 candles"):
         run_trend_breakout_backtest(frame)
+
+
+def test_backtest_reports_configured_dynamic_warmup_requirement():
+    index = pd.date_range("2025-01-01", periods=300, freq="B", tz="UTC")
+    frame = pd.DataFrame({
+        "open": 100.0, "high": 101.0, "low": 99.0,
+        "close": 100.0, "volume": 1000.0,
+    }, index=index)
+    config = StrategyConfig(sma_fast_period=100, sma_slow_period=400)
+    with pytest.raises(ValueError, match="420 candles are required.*300 completed candles"):
+        run_trend_breakout_backtest(frame, strategy_config=config)
 
 
 def test_backtest_returns_expected_metrics_and_cost_model():

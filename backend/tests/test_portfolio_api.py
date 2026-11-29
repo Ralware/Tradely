@@ -114,7 +114,11 @@ def transaction_payload(**overrides):
 
 
 def trade(client, **overrides):
-    return client.post("/api/portfolio/transactions", json=transaction_payload(**overrides))
+    payload = transaction_payload(**overrides)
+    preview = client.post("/api/portfolio/transactions/preview", json=payload).json()
+    if preview.get("valid"):
+        payload["preview_id"] = preview["preview_id"]
+    return client.post("/api/portfolio/transactions", json=payload)
 
 
 def test_live_quote_records_server_timestamp_and_usdt_accounting(api):
@@ -130,7 +134,7 @@ def test_live_quote_records_server_timestamp_and_usdt_accounting(api):
 
     payload = transaction_payload()
     start = datetime.now(UTC)
-    response = api.client.post("/api/portfolio/transactions", json=payload)
+    response = trade(api.client)
     assert response.status_code == 200, response.text
     saved = response.json()["transaction"]
     executed_at = datetime.fromisoformat(saved["trade_time"].replace("Z", "+00:00"))
@@ -141,6 +145,19 @@ def test_live_quote_records_server_timestamp_and_usdt_accounting(api):
     assert saved["quote_type"] == "real_time"
     assert response.json()["summary"]["total_trades_taken"] == 1
     assert api.quotes.transaction_times == []
+
+
+def test_new_mutation_requires_idempotency_and_signed_preview(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    missing_key = {**payload}
+    missing_key.pop("idempotency_key")
+    assert api.client.post("/api/portfolio/transactions", json=missing_key).status_code == 422
+    assert api.client.post(
+        "/api/portfolio/transactions", json={**payload, "idempotency_key": "  "}
+    ).status_code == 422
+    assert api.client.post("/api/portfolio/transactions", json=payload).json()["detail"]["code"] == "preview_required"
+    assert api.db.list_transactions() == []
 
 
 @pytest.mark.parametrize("mode", ["delayed", "stale", "missing_time", "historical", "eod", "closed", "wrong_currency", "unavailable"])
@@ -174,7 +191,7 @@ def test_idempotent_replay_rejects_legacy_timestamp_and_manual_price_fields(api)
     resolve_btc(api.client)
     key = "repeat-request-123"
     original = transaction_payload(idempotency_key=key)
-    first = api.client.post("/api/portfolio/transactions", json=original)
+    first = trade(api.client, idempotency_key=key)
     legacy = api.client.post("/api/portfolio/transactions", json={**original, "trade_time": "2025-01-01T00:00:00Z"})
     manual_price = api.client.post("/api/portfolio/transactions", json={**original, "execution_price": 1})
     second = api.client.post("/api/portfolio/transactions", json=original)
@@ -207,9 +224,7 @@ def test_us_listed_equity_uses_native_usd_accounting(api):
     assert resolved.status_code == 200, resolved.text
     instrument = resolved.json()["instrument"]
     assert instrument["currency"] == "USD"
-    response = api.client.post("/api/portfolio/transactions", json=transaction_payload(
-        instrument_id=instrument["instrument_id"], amount=1000, fees=1, currency="USD",
-    ))
+    response = trade(api.client, instrument_id=instrument["instrument_id"], amount=1000, fees=1, currency="USD")
     assert response.status_code == 200, response.text
     assert response.json()["transaction"]["currency"] == "USD"
     assert response.json()["summary"]["markets"]["USD"]["net_profit"] == -1
@@ -283,9 +298,7 @@ def test_indian_equity_records_in_native_inr(api):
     })
     assert reliance.status_code == 200
     instrument = reliance.json()["instrument"]
-    response = api.client.post("/api/portfolio/transactions", json=transaction_payload(
-        instrument_id=instrument["instrument_id"], amount=1000, fees=10, currency="INR",
-    ))
+    response = trade(api.client, instrument_id=instrument["instrument_id"], amount=1000, fees=10, currency="INR")
     assert response.status_code == 200, response.text
     assert response.json()["transaction"]["currency"] == "INR"
     assert response.json()["transaction"]["price"] == 100

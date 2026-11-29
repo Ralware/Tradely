@@ -45,8 +45,12 @@ def run_trend_breakout_backtest(
                  strategy_config.donchian_exit_period + 1, strategy_config.rvol_period + 1, 220)
     if interval not in INTERVAL_SECONDS:
         raise ValueError(f"Unsupported backtest interval: {interval}")
-    if len(frame) < max(indicator_warmup, 240):
-        raise ValueError("At least 240 candles are required for this strategy backtest")
+    required_candles = max(indicator_warmup, 240)
+    if len(frame) < required_candles:
+        raise ValueError(
+            f"At least {required_candles} candles are required for this strategy backtest; "
+            f"{len(frame)} completed candles are available."
+        )
     if not math.isfinite(initial_capital) or initial_capital <= 0 or not 0 < risk_fraction <= 0.02:
         raise ValueError("Invalid initial capital or risk fraction")
     if not (math.isfinite(cost_bps_per_side) and 0 <= slippage_bps_per_side <= cost_bps_per_side) or not 0 < max_position_fraction <= 1:
@@ -302,6 +306,7 @@ def run_trend_breakout_backtest(
         "trading_cost_pct_initial_capital": 100 * sum(t["total_costs"] for t in trades) / initial_capital,
         "effective_start": data.index[first_bar].isoformat(),
         "effective_bars": len(data) - first_bar,
+        "required_warmup_bars": indicator_warmup,
         "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),
         "total_maker_fees": 0.0, "total_taker_fees": sum(t["taker_fees"] for t in trades),
         "total_fees": sum(t["taker_fees"] for t in trades),

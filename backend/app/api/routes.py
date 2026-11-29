@@ -18,7 +18,9 @@ from app.core.instruments import canonical_instrument, parse_instrument_id
 from app.core.config import get_settings
 from app.core.models import (
     HOLDING_QUANTITY_TOLERANCE,
+    AmountTransactionFields,
     AmountTransactionRequest,
+    AmountTransactionPreviewRequest,
     BacktestRequest,
     HoldingTransaction,
     WatchlistItem,
@@ -860,7 +862,8 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         if frame.empty:
             raise HTTPException(status_code=422, detail="No completed candles are available for this timeframe.")
         adjustment_status = get_adjustment_status(frame)
-        if market == "india" and adjustment_status != "adjusted":
+        if (market == "india" and adjustment_status != "adjusted"
+                and payload.data_quality_policy == "strict_verified"):
             detail = ("Backtest refused: historical corporate-action adjustment status could not be verified."
                       if adjustment_status == "unknown" else
                       "Backtest refused: Indian-equity history is known to be unadjusted.")
@@ -894,7 +897,13 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                    "source": source,
                    "strategy": "Trend + Donchian 20 Breakout", "strategy_version": BACKTEST_STRATEGY_VERSION,
                    "data_adjusted": _is_adjusted(frame), "adjustment_status": get_adjustment_status(frame),
-                   "data_quality_policy": "strict_verified",
+                   "data_quality_policy": payload.data_quality_policy,
+                   "data_quality_warning": (
+                       "Exploratory result: corporate-action adjustment status is unverified. "
+                       "Long-range Indian-equity metrics may be distorted by splits or dividends."
+                       if market == "india" and adjustment_status != "adjusted"
+                       else None
+                   ),
                    "date_range": {"start": frame.index[0].isoformat(), "end": frame.index[-1].isoformat()},
                    "executed_at": datetime.now(UTC).isoformat(),
                    "execution_assumptions": {"initial_capital": payload.initial_capital,
@@ -1227,6 +1236,12 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
         _check_saved_request(transaction, existing)
         return _transaction_saved_response(request, existing, duplicate=True)
 
+    if transaction.preview_id is None:
+        raise HTTPException(status_code=422, detail={
+            "code": "preview_required",
+            "message": "Request a current signed transaction preview before committing.",
+        })
+
     revision = db.portfolio_revision()
     try:
         instrument, quote, rules, calculation = _prepare_amount_transaction(request, transaction)
@@ -1245,6 +1260,31 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
             _check_saved_request(transaction, existing)
             return _transaction_saved_response(request, existing, duplicate=True)
         raise _preview_conflict(problem)
+
+    # Recalculate against a final verified observation immediately before the
+    # atomic write. A changed price updates quantity/notional for this commit.
+    try:
+        instrument, quote, rules, calculation = _prepare_amount_transaction(
+            request, transaction, fresh_quote=True
+        )
+    except HTTPException:
+        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key)
+        if existing:
+            _check_saved_request(transaction, existing)
+            return _transaction_saved_response(request, existing, duplicate=True)
+        raise
+    current_revision = db.portfolio_revision()
+    problem = preview_problem(
+        transaction, instrument["currency"], current_revision, quote, calculation
+    )
+    if problem:
+        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key)
+        if existing:
+            _check_saved_request(transaction, existing)
+            return _transaction_saved_response(request, existing, duplicate=True)
+        raise _preview_conflict(problem)
+    if current_revision != revision:
+        raise _preview_conflict("preview_changed")
 
     quote_time = _quote_datetime(quote)
     executed_at = datetime.now(UTC)
@@ -1361,7 +1401,7 @@ def _usable_transaction_quote(
 
 
 def _prepare_amount_transaction(
-    request: Request, payload: AmountTransactionRequest, *, fresh_quote: bool = True,
+    request: Request, payload: AmountTransactionFields, *, fresh_quote: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], Any, dict[str, Any]]:
     db = request.app.state.db
     instrument = db.instrument_for_id(payload.instrument_id)
@@ -1380,6 +1420,15 @@ def _prepare_amount_transaction(
     if payload.currency and payload.currency != native_currency:
         raise HTTPException(status_code=422, detail=f"Currency is fixed by instrument metadata ({native_currency}).")
     try:
+        rules = request.app.state.quote_service.trading_rules_for(instrument)
+    except Exception:
+        rules = None
+    if rules is None:
+        from app.core.trading_rules import default_trading_rules
+        rules = default_trading_rules(instrument)
+    # Request the time-sensitive execution reference only after metadata and
+    # quantity rules have been resolved.
+    try:
         quote = request.app.state.quote_service.quote_for(
             instrument, force=fresh_quote, active=True
         )
@@ -1387,13 +1436,6 @@ def _prepare_amount_transaction(
         raise HTTPException(status_code=422, detail=f"Unable to obtain a current provider quote: {exc}") from exc
     max_age = int(getattr(request.app.state.settings, "portfolio_execution_max_quote_age_seconds", 30))
     _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
-    try:
-        rules = request.app.state.quote_service.trading_rules_for(instrument)
-    except Exception:
-        rules = None
-    if rules is None:
-        from app.core.trading_rules import default_trading_rules
-        rules = default_trading_rules(instrument)
     intent = payload.intent
     evaluated_at = datetime.now(UTC)
     long_available, short_available = db.available_balances(
@@ -1509,7 +1551,7 @@ def _transaction_saved_response(
 
 @router.post("/portfolio/transactions/preview")
 def preview_amount_transaction(
-    request: Request, transaction: AmountTransactionRequest,
+    request: Request, transaction: AmountTransactionPreviewRequest,
 ) -> dict[str, Any]:
     """Server-authoritative amount-to-quantity preview.
 

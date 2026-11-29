@@ -5,6 +5,7 @@ export type TransactionIntent = 'BUY' | 'SELL' | 'SELL_SHORT' | 'BUY_TO_COVER';
 export type Side = 'BUY' | 'SELL';
 export type DirectionMode = 'long_only' | 'short_only' | 'long_short';
 export type BacktestInterval = '1h' | '2h' | '4h' | '1d' | '1wk';
+export type BacktestDataQualityPolicy = 'strict_verified' | 'exploratory_unverified';
 export type PositionDirection = 'LONG' | 'SHORT';
 
 export type AssetType = 'equity' | 'crypto';
@@ -302,6 +303,7 @@ export interface BacktestRequest {
   interval?: BacktestInterval;
   days?: number;
   provider?: string;
+  data_quality_policy?: BacktestDataQualityPolicy;
   initial_capital?: number;
   risk_fraction?: number;
   cost_bps_per_side?: number;
@@ -350,6 +352,7 @@ export interface BacktestResult {
   trading_cost_pct_initial_capital?: number;
   effective_start?: string;
   effective_bars?: number;
+  required_warmup_bars?: number;
   gross_pnl: number;
   total_maker_fees: number;
   total_taker_fees: number;
@@ -385,7 +388,8 @@ export interface BacktestResult {
   strategy_version: string;
   data_adjusted: boolean | null;
   adjustment_status?: AdjustmentStatus;
-  data_quality_policy?: string;
+  data_quality_policy?: BacktestDataQualityPolicy;
+  data_quality_warning?: string | null;
 }
 
 export interface Transaction {
@@ -440,8 +444,10 @@ export interface TransactionRequest {
   close_all?: boolean;
   close_quantity?: number | null;
   notes?: string | null;
-  idempotency_key?: string | null;
+  idempotency_key: string;
 }
+
+export type TransactionPreviewRequest = Omit<TransactionRequest, 'idempotency_key' | 'preview_id'>;
 
 export interface TradingRules {
   quantity_step: number;

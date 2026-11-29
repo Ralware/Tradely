@@ -8,6 +8,7 @@ import type {
   PositionDetailResponse,
   PositionsResponse,
   TransactionPreviewResponse,
+  TransactionPreviewRequest,
   TransactionRequest,
   TransactionsResponse,
   WatchlistItem,
@@ -178,7 +179,7 @@ export const portfolioService = {
   },
 
   previewTransaction(
-    payload: TransactionRequest,
+    payload: TransactionPreviewRequest,
     signal?: AbortSignal,
   ): Promise<TransactionPreviewResponse> {
     return apiRequest<TransactionPreviewResponse>('/api/portfolio/transactions/preview', {

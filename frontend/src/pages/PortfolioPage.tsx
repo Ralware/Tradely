@@ -19,7 +19,8 @@ import {
   formatMoney,
   toneForNumber,
 } from "../utils/format";
-import { hasVerifiedNoDelay } from "../utils/quoteQuality";
+import { isLiveValuationQuote } from "../utils/quoteQuality";
+import { valuePositionAtPrice } from "../utils/portfolioValuation";
 import { ClosePositionDialog } from "../components/portfolio/ClosePositionDialog";
 
 function messageOf(error: unknown): string {
@@ -138,6 +139,11 @@ export function PortfolioPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [closePosition, setClosePosition] = useState<Position | null>(null);
+  const [valuationClock, setValuationClock] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setValuationClock(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!positionRows.length) {
       setSelectedId(null);
@@ -201,7 +207,6 @@ export function PortfolioPage() {
   const summary = snapshot?.summary;
   const marks = positionRows.map((position) => {
     const quote = quotes.get(position.instrument_id) ?? position.quote;
-    const age = Date.now() - Date.parse(quote?.quote_time ?? "");
     const price = quote &&
       quote.instrument_id === position.instrument_id &&
       quote.currency === position.currency &&
@@ -211,14 +216,10 @@ export function PortfolioPage() {
     const live = Boolean(
       quote && price !== null &&
       !["out_of_session", "closed", "close", "pre_market", "post_market"].includes(quote.provider_session?.toLowerCase() ?? "") &&
-      quote.freshness === "live" &&
-      quote.quote_type === "real_time" &&
-      hasVerifiedNoDelay(quote) &&
+      isLiveValuationQuote(quote, valuationClock) &&
       ["open", "24/7", "24/7 market"].includes(quote.market_status) &&
       quote.is_tradable !== false &&
-      !/delay/i.test(quote.update_mode ?? "") &&
-      age >= -5000 &&
-      age <= 60000
+      !/delay/i.test(quote.update_mode ?? "")
     );
     const quoteStatus = live
       ? "Live"
@@ -231,11 +232,10 @@ export function PortfolioPage() {
             : quote?.error
               ? "Unavailable"
               : "Not verified";
-    const pnl =
-      price === null
-        ? null
-        : price * position.quantity -
-          Math.sign(position.quantity) * position.cost_basis;
+    const valuation = live && price !== null
+      ? valuePositionAtPrice(position, price)
+      : null;
+    const pnl = valuation?.unrealizedPnl ?? null;
     return { position, price, live, quoteStatus, pnl };
   });
   const connected =

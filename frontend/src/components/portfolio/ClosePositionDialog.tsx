@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { ApiError } from '../../services/api';
 import { portfolioService } from '../../services/portfolioService';
 import { useQuotes } from '../../hooks/useQuotes';
-import type { AddTransactionResponse, Position, Quote, TransactionPreviewResponse, TransactionRequest } from '../../types/api';
+import type { AddTransactionResponse, Position, Quote, TransactionPreviewRequest, TransactionPreviewResponse, TransactionRequest } from '../../types/api';
 import { cn, formatMoney, formatNumber } from '../../utils/format';
 import { newIdempotencyKey } from '../../utils/transaction';
 import { hasVerifiedNoDelay } from '../../utils/quoteQuality';
@@ -109,7 +109,7 @@ export function ClosePositionDialog({
     let active = true;
     setPreviewLoading(true);
     const timer = window.setTimeout(() => {
-      const payload: TransactionRequest = {
+      const payload: TransactionPreviewRequest = {
         instrument_id: position.instrument_id,
         intent,
         amount,

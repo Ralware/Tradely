@@ -6,6 +6,8 @@ import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
 import { EmptyState, ErrorState, LoadingPanel } from '../common/States';
 import { PositionChart } from './PositionChart';
+import { isLiveValuationQuote } from '../../utils/quoteQuality';
+import { valuePositionAtPrice } from '../../utils/portfolioValuation';
 
 function toneClass(value: number | null | undefined): string {
   const tone = toneForNumber(value);
@@ -64,20 +66,27 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
   const totals = detail.totals;
   const isShort = position.position_side === 'SHORT' || position.quantity < 0;
   const candidateQuote = quote ?? position.quote;
-  const usableLastPrice = candidateQuote?.instrument_id === position.instrument_id
+  const compatibleQuote = candidateQuote?.instrument_id === position.instrument_id
     && candidateQuote.currency === currency
     && candidateQuote.price !== null
     && Number.isFinite(candidateQuote.price)
     && candidateQuote.price > 0
-    ? candidateQuote.price
+    ? candidateQuote
     : null;
-  const price = position.current_price ?? usableLastPrice;
-  const marketValue = position.market_value ?? (price === null ? null : price * Math.abs(position.quantity));
-  const unrealized = position.unrealized_pnl ?? (marketValue === null
-    ? null
-    : isShort ? position.cost_basis - marketValue : marketValue - position.cost_basis);
-  const priceHint = position.current_price !== null
+  const quoteIsLive = Boolean(compatibleQuote
+    && isLiveValuationQuote(compatibleQuote)
+    && ['open', '24/7', '24/7 market'].includes(compatibleQuote.market_status.toLowerCase()));
+  const usableLastPrice = compatibleQuote?.price ?? null;
+  const price = quoteIsLive ? usableLastPrice : position.current_price ?? usableLastPrice;
+  const liveValuation = quoteIsLive && price !== null
+    ? valuePositionAtPrice(position, price)
+    : null;
+  const marketValue = liveValuation?.marketValue ?? position.market_value ?? null;
+  const unrealized = liveValuation?.unrealizedPnl ?? position.unrealized_pnl ?? null;
+  const priceHint = quoteIsLive
     ? 'Verified live quote'
+    : position.current_price !== null
+      ? 'Snapshot valuation'
     : usableLastPrice !== null
       ? candidateQuote?.error
         ? 'Last quote · refresh failed'
@@ -89,7 +98,7 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
             ? 'Last quote · stale'
           : 'Last quote · not verified'
       : undefined;
-  const estimated = position.current_price === null && usableLastPrice !== null;
+  const estimated = !quoteIsLive && position.current_price === null && usableLastPrice !== null;
   const shortHistory = detail.short_history ?? detail.transactions.filter((row) => row.intent === 'SELL_SHORT' || row.intent === 'BUY_TO_COVER');
   const entryHistory = isShort ? shortHistory.filter((row) => row.intent === 'SELL_SHORT') : detail.purchase_history;
   const exitHistory = isShort ? shortHistory.filter((row) => row.intent === 'BUY_TO_COVER') : detail.sale_history;
@@ -116,7 +125,7 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
       <Metric label={isShort ? 'Remaining Proceeds Basis' : 'Remaining Cost Basis'} value={formatMoney(position.cost_basis, currency)} hint={`${position.lot_count} open lots`} />
       <Metric label="Current Price" value={price === null ? 'Unavailable' : formatMoney(price, currency, 6)} hint={priceHint} />
       <Metric label="Market Value" value={marketValue === null ? 'Unavailable' : formatMoney(marketValue, currency)} hint={estimated ? 'Indicative · last quote' : undefined} />
-      <Metric label="Unrealized P&L" value={unrealized === null ? 'Unavailable' : `${formatSignedFixed(unrealized, 2)} ${currency} (${formatPercent(position.return_pct ?? (position.cost_basis ? unrealized * 100 / position.cost_basis : null), 2, true)})`} hint={estimated ? 'Estimated from last quote' : undefined} tone={toneClass(unrealized)} />
+      <Metric label="Unrealized P&L" value={unrealized === null ? 'Unavailable' : `${formatSignedFixed(unrealized, 2)} ${currency} (${formatPercent(liveValuation?.returnPct ?? position.return_pct, 2, true)})`} hint={estimated ? 'Indicative · last quote' : undefined} tone={toneClass(unrealized)} />
       <Metric label={isShort ? 'Total Covered' : 'Total Bought'} value={`${formatNumber(totals.total_bought, 8)} ${position.symbol}`} />
       <Metric label={isShort ? 'Total Shorted' : 'Total Sold'} value={`${formatNumber(totals.total_sold, 8)} ${position.symbol}`} />
       <Metric label="Realized P&L" value={`${formatSignedFixed(totals.realised_pnl, 2)} ${currency}`} tone={toneClass(totals.realised_pnl)} />

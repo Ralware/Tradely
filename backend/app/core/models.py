@@ -16,6 +16,7 @@ TransactionIntent = Literal["BUY", "SELL", "SELL_SHORT", "BUY_TO_COVER"]
 Side = TransactionIntent
 DirectionMode = Literal["long_only", "short_only", "long_short"]
 BacktestInterval = Literal["1h", "2h", "4h", "1d", "1wk"]
+BacktestDataQualityPolicy = Literal["strict_verified", "exploratory_unverified"]
 PositionDirection = Literal["LONG", "SHORT"]
 AssetType = Literal["equity", "crypto"]
 QuoteFreshness = Literal[
@@ -141,7 +142,7 @@ class HoldingTransaction(BaseModel):
         return value.astimezone(UTC)
 
 
-class AmountTransactionRequest(BaseModel):
+class AmountTransactionFields(BaseModel):
     """Amount-based transaction entry request.
 
     The client never supplies the accounting quantity or unit price. The
@@ -161,8 +162,6 @@ class AmountTransactionRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     close_all: bool = False
     close_quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
-    preview_id: str | None = Field(default=None, min_length=1, max_length=160)
 
     @property
     def side(self) -> TransactionIntent:
@@ -177,6 +176,31 @@ class AmountTransactionRequest(BaseModel):
     @classmethod
     def clean_currency(cls, value: str | None) -> str | None:
         return value.strip().upper() if value and value.strip() else None
+
+
+class AmountTransactionPreviewRequest(AmountTransactionFields):
+    """Uncommitted preview input; it has no authorization token yet."""
+
+    # Accepted only for compatibility with clients that share one payload
+    # builder; previews do not require or consume an idempotency identity.
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class AmountTransactionRequest(AmountTransactionFields):
+    """Commit input. Every mutation has a durable idempotency identity."""
+
+    idempotency_key: str = Field(min_length=1, max_length=120)
+    # Optional at schema level so committed retries can recover by key alone.
+    # New, uncommitted requests are required to provide it by the route.
+    preview_id: str | None = Field(default=None, min_length=1, max_length=160)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def clean_idempotency_key(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("idempotency_key cannot be blank")
+        return cleaned
 
 
 class TradingRules(BaseModel):
@@ -197,6 +221,7 @@ class BacktestRequest(BaseModel):
     interval: BacktestInterval = "1d"
     days: int | None = Field(default=None, ge=240, le=3650)
     provider: str = "auto"
+    data_quality_policy: BacktestDataQualityPolicy = "strict_verified"
     initial_capital: float = Field(default=1000, gt=0)
     risk_fraction: float = Field(default=0.005, gt=0, le=0.02)
     cost_bps_per_side: float = Field(default=2, ge=0, le=500)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
 import { backtestService } from '../services/backtestService';
-import type { BacktestInterval, BacktestRequest, BacktestResult, DirectionMode, Instrument, StrategyConfig } from '../types/api';
+import type { BacktestDataQualityPolicy, BacktestInterval, BacktestRequest, BacktestResult, DirectionMode, Instrument, StrategyConfig } from '../types/api';
 import { formatNumber, formatPercent } from '../utils/format';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
@@ -88,6 +88,7 @@ export function BacktestingPage() {
   useEffect(() => () => pending.current?.abort(), []);
   const [interval, setInterval] = useState<BacktestInterval>('1d');
   const [directionMode, setDirectionMode] = useState<DirectionMode>('long_only');
+  const [dataQualityPolicy, setDataQualityPolicy] = useState<BacktestDataQualityPolicy>('strict_verified');
   const [capital, setCapital] = useState('1000');
   const [riskPercent, setRiskPercent] = useState('0.5');
   const [costBps, setCostBps] = useState('2');
@@ -175,6 +176,7 @@ export function BacktestingPage() {
       slippage_bps_per_side: parsedSlippage,
       max_position_fraction: parsedMaxPosition,
       direction_mode: directionMode,
+      data_quality_policy: dataQualityPolicy,
       strategy_config: strategyConfig,
     };
 
@@ -235,6 +237,7 @@ export function BacktestingPage() {
       comparisons[0].source !== comparisons[1].source ||
       comparisons[0].interval !== comparisons[1].interval ||
       comparisons[0].data_adjusted !== comparisons[1].data_adjusted ||
+      comparisons[0].data_quality_policy !== comparisons[1].data_quality_policy ||
       comparisons[0].direction_mode !== comparisons[1].direction_mode ||
       JSON.stringify(comparisons[0].execution_assumptions) !==
         JSON.stringify(comparisons[1].execution_assumptions));
@@ -277,6 +280,16 @@ export function BacktestingPage() {
                 { value: 'long_only', label: 'Long Only' },
                 { value: 'short_only', label: 'Short Only' },
                 { value: 'long_short', label: 'Long + Short' },
+              ]}
+            />
+            <Select
+              label="Historical Data Policy"
+              hint="Exploratory runs may use unverified corporate-action history."
+              value={dataQualityPolicy}
+              onChange={(event) => setDataQualityPolicy(event.target.value as BacktestDataQualityPolicy)}
+              options={[
+                { value: 'strict_verified', label: 'Strict · verified data' },
+                { value: 'exploratory_unverified', label: 'Exploratory · unverified' },
               ]}
             />
             <Input
@@ -475,6 +488,7 @@ export function BacktestingPage() {
         </Card>
       ) : result ? (
         <div className="space-y-3">
+          {result.data_quality_warning ? <Notice tone="warning">{result.data_quality_warning}</Notice> : null}
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <Stat
               label="Net Return"
