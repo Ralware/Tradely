@@ -1,235 +1,524 @@
-# Tradely
+<p align="center">
+  <img src="frontend/logo.svg" alt="Tradely logo" width="76" />
+</p>
 
-Private, local-first quantitative market analysis for Indian equities, international
-equities and cryptocurrency. Tradely computes indicators, rule-based signals,
-risk sizing, a daily backtest and FIFO portfolio accounting in a Python backend,
-and renders them in a React application.
+<h1 align="center">Tradely</h1>
+<p align="center"><strong>Local-first quantitative market research, technical analysis and portfolio tracking.</strong></p>
+<p align="center">Indian equities · International equities · Cryptocurrency</p>
 
-Tradely does not place orders, run paper trading, use AI predictions or bundle a
-news provider. All market data comes from the unofficial TradingView API through
-a loopback Node.js bridge.
+<p align="center">
+  <a href="https://github.com/Ralware/Tradely/actions/workflows/ci.yml"><img src="https://github.com/Ralware/Tradely/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/Python-3.11–3.14-3776AB?logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white" alt="React" />
+  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/SQLite-local%20storage-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
+</p>
 
-## Architecture
+---
 
-```text
-backend/
-  app/
-    api/routes.py          FastAPI routes
-    core/                  settings, SQLite database, models, instruments, trading rules
-    instruments/           canonical identity, resolver, search, catalogue, capabilities
-    providers/             TradingView bridge client and candle normalisation
-    services/              market data, quotes, indicators, strategy, backtest, portfolio
-  tests/                   pytest suite
-frontend/
-  src/
-    components/            analysis, charts, common, layout, portfolio, signals, tables
-    contexts/              URL-driven selected-instrument provider
-    hooks/                 typed API hook and shared quote subscription
-    pages/                 Watchlist, Analysis, Portfolio, Backtesting, NotFound
-    services/              typed API layer and quote hub (REST + SSE)
-    types/                 backend response interfaces
-    utils/                 formatting, quote labels, navigation, timeframes, transaction maths
-tradingview-bridge/
-  server.mjs               read-only HTTP bridge over the bundled TradingView library
-TradingView-API/
-  TradingView-API-main/    vendored unofficial TradingView Node.js library
-                           (source, build config and licence only; dist/ is built on demand)
-```
+## Overview
 
-The vendored library is [TradingView-API](https://github.com/Mathieu2301/TradingView-API)
-by Mathieu Colmon, used under the ISC licence reproduced in its `LICENSE` file.
-Only `src/`, the TypeScript build configuration and the package manifests are
-vendored; upstream documentation, tests, examples, scripts, assets and tooling
-are not part of this repository.
+Tradely is a private, single-user research terminal for monitoring markets, analysing price action, recording long and short exposures, and backtesting quantitative trading strategies. It combines a React interface with a Python financial engine, a local SQLite database and a Node.js bridge to the bundled unofficial TradingView API.
 
-The FastAPI process serves the API under `/api` and, when `frontend/dist/`
-exists, the production React bundle at `/` (client-side routes fall back to
-`index.html`). During development Vite proxies `/api` to FastAPI.
+The application runs on your own computer. Market data and financial news require internet access, but the transaction ledger, watchlist and prepared analytics are stored locally. No brokerage connection, real order execution, automated trading, spot borrowing or AI-generated predictions are provided. Portfolio entries are manual research records, not exchange fills.
 
-### Analytics precomputation migration
+## Contents
 
-Tradely now has an additive SQLite-backed analytics job queue, compressed and
-checksummed prepared snapshots, a background worker started with FastAPI,
-read-only prepared-data endpoints, and an application-start frontend hydrator
-using IndexedDB plus a reactive in-memory store. Analytics navigation and
-timeframe switching consume already-hydrated snapshots; manual refresh queues
-work rather than running the analytics pipeline inline. The legacy
-`/analytics-snapshot` endpoint remains for backward compatibility during this
-migration and is still synchronous. See
-[`docs/ANALYTICS_PRECOMPUTATION.md`](docs/ANALYTICS_PRECOMPUTATION.md) for schema,
-operations, testing and explicitly identified remaining work.
+- [Features](#features)
+- [Supported markets](#supported-markets)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Market data and freshness](#market-data-and-freshness)
+- [Portfolio accounting](#portfolio-accounting)
+- [Technical analysis and backtesting](#technical-analysis-and-backtesting)
+- [Storage and backups](#storage-and-backups)
+- [Configuration](#configuration)
+- [API reference](#api-reference)
+- [Development and testing](#development-and-testing)
+- [Security and limitations](#security-and-limitations)
+- [Attribution](#attribution)
 
-## Requirements
+## Features
 
-- Python 3.11, 3.12, 3.13 or 3.14 (Python 3.15 is unsupported until pandas ships
-  a wheel).
-- Node.js 20 or newer with npm.
+| Module | Capabilities |
+| --- | --- |
+| **Watchlist** | Instrument search, saved instruments, batched quotes, sparklines and background preparation of analytics. |
+| **Analysis** | Interactive OHLCV charts, timeframe selection, indicator overlays, oscillators, technical ratings and data provenance. |
+| **Portfolio** | Amount-based long and short entries, partial/full closing, FIFO lot accounting, fees, transaction history and native-currency performance. |
+| **Backtesting** | Configurable Trend + Donchian Breakout simulation, long-only, short-only and long/short modes, equity curves and performance statistics. |
+| **News** | Yahoo Finance instrument-related articles, watchlist refresh, search, date filtering and local news caching. |
+| **Data management** | Durable analytics jobs, prepared snapshots, IndexedDB hydration, database migrations, local backups and restoration. |
 
-## Run
+### Supported markets
 
-One command on Windows:
+| Market | Accounting currency | Example instrument | Canonical identity |
+| --- | --- | --- | --- |
+| Indian equities | INR | Reliance Industries | `india:NSE:RELIANCE` |
+| International equities | USD | Apple | `global:NASDAQ:AAPL` |
+| Cryptocurrency | USDT | Bitcoin / Tether | `crypto:BINANCE:BTCUSDT` |
 
-```bat
-run.bat
-```
+These are examples, not an exhaustive exchange or symbol list. Instrument support depends on the resolver, provider capabilities and data availability. The portfolio accepts verified instruments denominated in INR, USD or USDT; other denominations are not silently converted.
 
-On Linux/macOS:
+## Quick start
+
+### Prerequisites
+
+- Python **3.11–3.14**, with `pip` and virtual environment support.
+- Node.js and npm. **Node.js 22.12+** is recommended for compatibility with Vite 7; the bridge itself declares Node.js 20+.
+- Git and an internet connection. The Linux/macOS launcher also uses `curl`.
+
+Clone the repository:
 
 ```bash
-./run.sh
+git clone https://github.com/Ralware/Tradely.git
+cd Tradely
 ```
 
-The launcher creates or reuses `.venv`, installs backend and frontend
-dependencies, builds the bundled TradingView library when `dist/` is absent,
-starts the bridge on `127.0.0.1:8010`, FastAPI on `127.0.0.1:8000` and Vite on
-`localhost:5173`, and reuses services that are already running.
+### Windows
 
-Manual setup:
+From Command Prompt or PowerShell in the project directory:
 
 ```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\run.bat
+```
+
+The launcher prepares the Python environment, installs required dependencies, builds the vendored TradingView library when needed and starts the local bridge, backend and frontend. It can reuse compatible running services.
+
+Open **http://localhost:5173**. On Windows, FastAPI listens on port **8001** by default.
+
+### Linux / macOS
+
+```bash
+chmod +x run.sh
+VITE_DEV_BACKEND=http://127.0.0.1:8000 ./run.sh
+```
+
+Open **http://localhost:5173**. The shell launcher currently starts FastAPI on port **8000**, whereas the Vite proxy defaults to port 8001. The environment override above aligns the proxy with the shell launcher without modifying source files.
+
+| Service | Address |
+| --- | --- |
+| React development UI | `http://localhost:5173` |
+| FastAPI on Windows | `http://127.0.0.1:8001` |
+| FastAPI on Linux/macOS | `http://127.0.0.1:8000` |
+| TradingView bridge | `http://127.0.0.1:8010` |
+
+FastAPI interactive documentation is available at `/docs` on the corresponding backend address; `/api/health` is the application health endpoint.
+
+### Manual setup
+
+Run these commands from the repository root. On Windows, use `py -3.12 -m venv .venv` if `python3` is unavailable, and activate with `.venv\Scripts\Activate.ps1` in PowerShell.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env
+# Create .env only if it does not already exist.
+[ -f .env ] || cp .env.example .env
 
-# Terminal 1
-cd tradingview-bridge
-npm start
+cd TradingView-API/TradingView-API-main
+npm ci
+npm run build
+cd ../../
 
-# Terminal 2
-python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-
-# Terminal 3
 cd frontend
-npm install
+npm ci
+cd ..
+```
+
+Start the following in three separate terminals, each from the repository root. Activate the virtual environment in the backend terminal.
+
+```bash
+# Terminal 1 — market data bridge
+node tradingview-bridge/server.mjs
+```
+
+```bash
+# Terminal 2 — FastAPI (matches Vite's default proxy)
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8001
+```
+
+```bash
+# Terminal 3 — React
+cd frontend
 npm run dev
 ```
 
-Open `http://localhost:5173`. API documentation is available at
-`http://127.0.0.1:8000/docs`.
+PowerShell users can create a missing configuration with `if (!(Test-Path .env)) { Copy-Item .env.example .env }`.
+
+### Local production build
+
+```bash
+cd frontend
+npm run build
+cd ..
+```
+
+With the bridge and FastAPI running, the backend serves `frontend/dist/` at its root URL and handles client-side route fallbacks. A separate Vite development server is not required in this mode. Rebuild generated assets after changing source code.
+
+## Architecture
+
+Tradely is a layered modular monolith with a separate local market-data adapter. FastAPI owns application business logic; React handles interaction and presentation. SQLite is the persistent source of truth for the ledger and watchlist, while browser caches are disposable accelerators.
+
+```mermaid
+flowchart TB
+    UI[React / TypeScript UI]
+    IDB[(IndexedDB and memory cache)]
+    API[FastAPI REST and SSE]
+    RES[Instrument resolver]
+    MKT[Market and quote services]
+    ANA[Analytics and background workers]
+    PORT[FIFO portfolio engine]
+    BT[Backtest engine]
+    NEWS[News service]
+    BACKUP[Backup manager]
+    DB[(SQLite)]
+    BR[Node.js bridge]
+    TV[Bundled TradingView API]
+    BIN[Binance REST fallback]
+    YF[Yahoo Finance]
+    LOCAL[(Local backup files)]
+    UI <--> IDB
+    UI <-->|JSON / SSE| API
+    API --> RES & MKT & ANA & PORT & BT & NEWS & BACKUP
+    RES --> MKT
+    RES --> DB
+    ANA --> MKT
+    ANA --> DB
+    BT --> MKT
+    PORT --> MKT
+    PORT --> DB
+    MKT --> DB
+    MKT --> BR --> TV
+    MKT --> BIN
+    NEWS --> YF
+    NEWS --> DB
+    BACKUP --> DB
+    BACKUP --> LOCAL
+```
+
+### Technology stack
+
+| Layer | Implementation |
+| --- | --- |
+| Frontend | React 19, TypeScript 5.9, React Router 7, Vite 7, Tailwind CSS 3 |
+| Charting | Lightweight Charts 5 |
+| Backend | Python, FastAPI, Uvicorn, Pydantic |
+| Numerical computation | NumPy, Pandas, Python `Decimal` for accounting |
+| Database | SQLite with WAL, migrations and revision-based ledger caching |
+| Market data | Unofficial TradingView API via a Node.js HTTP bridge; eligible Binance REST quote fallback |
+| News | Yahoo Finance provider |
+| Transport | HTTP/JSON, Server-Sent Events (SSE) |
+| Caching | Browser memory, IndexedDB, service caches, SQLite, bridge cache |
+| Testing / CI | Pytest, Ruff, Vitest, Playwright browser tests, GitHub Actions |
+
+### Repository structure
+
+```text
+Tradely/
+├── backend/
+│   ├── app/
+│   │   ├── api/          # Core, news and backup HTTP routes
+│   │   ├── core/         # Config, database, models, access and trading rules
+│   │   ├── instruments/  # Catalogue, canonical identity and resolution
+│   │   ├── providers/    # TradingView and Yahoo Finance adapters
+│   │   ├── services/     # Quotes, market data, analytics, portfolio, backtests, news
+│   │   ├── backup/       # Portable backup creation, verification and restore
+│   │   └── main.py       # FastAPI entry point and application lifecycle
+│   ├── benchmarks/
+│   ├── docs/
+│   └── tests/
+├── frontend/
+│   ├── src/
+│   │   ├── pages/        # Watchlist, Analysis, Portfolio, Backtesting, News
+│   │   ├── components/   # Charts, tables, forms and shared UI
+│   │   ├── contexts/     # Selected instrument state
+│   │   ├── hooks/        # API, quote and watchlist hooks
+│   │   ├── services/     # API clients, quote hub and snapshot hydration
+│   │   ├── types/        # TypeScript API contracts
+│   │   └── utils/        # Formatting, timeframes and quote quality
+│   ├── tests/browser/
+│   └── dist/             # Production bundle
+├── tradingview-bridge/   # Local Node.js adapter
+├── TradingView-API/      # Vendored TypeScript market-data library
+├── data/                # Local database and backups (ignored by Git)
+├── scripts/             # Secret and backup tracking guards
+├── .github/workflows/    # CI
+├── .env.example
+├── pyproject.toml
+├── requirements.txt
+├── run.bat
+└── run.sh
+```
+
+### Application lifecycle and analytics
+
+On startup the backend initialises or migrates SQLite, loads the instrument catalogue, performs configured maintenance and backups, registers watchlist analytics jobs and starts analytics/news workers. On graceful shutdown it stops workers, checkpoints the database if configured, performs a configured backup and closes provider connections.
+
+Adding an instrument to the watchlist schedules supported timeframe preparation. Workers claim durable SQLite jobs with leases, fetch and validate candles, calculate indicators and ratings, and publish compressed, checksummed snapshots. The browser hydrates prepared snapshots into IndexedDB and memory. Valid cache hits avoid unnecessary recomputation; a stale or missing snapshot may trigger the synchronous on-demand analytics endpoint. Chart polling and reconciliation update recent bars separately from full-history preparation.
+
+## Market data and freshness
+
+Tradely requests data through the existing local Node.js TradingView bridge. The Python market service normalises OHLCV data and reuses cached history, while the shared quote service batches requests, deduplicates in-flight operations and applies market-specific TTLs and provider backoff. An eligible Binance spot quote can be used as a fallback for supported crypto instruments.
+
+The frontend shares a quote hub using SSE, with REST fallback. SSE delivers observations from the shared quote cache; it is not a guaranteed exchange tick-by-tick feed.
+
+- Live, delayed, historical, stale and unavailable observations must not be confused.
+- A fresh HTTP response does not guarantee a fresh market observation. Provider timestamps, market sessions and delay metadata matter.
+- Portfolio recording requires a verified, positive, real-time quote for the correct instrument and currency, an eligible market session, and a quote within the configured maximum age (30 seconds by default).
+- If live data is unavailable, the app may display a labelled last-known quote, but it cannot use it as a verified current transaction price. Unavailable live portfolio valuations must remain unavailable.
+- Anonymous TradingView access and account entitlements can result in delayed equity data. Faster polling cannot remove exchange delays.
+- Historical data is bounded by provider availability and the configured bar cap. Forming candles are distinguished from confirmed bars, and adjustment status is tracked rather than assumed.
+
+## Portfolio accounting
+
+The portfolio is an internal, native-currency transaction ledger. It does not convert INR or USDT into USD for combined monetary totals.
+
+| Intent | Meaning |
+| --- | --- |
+| `BUY` | Open or increase a long exposure |
+| `SELL` | Reduce or close a long exposure |
+| `SELL_SHORT` | Open or increase a short exposure |
+| `BUY_TO_COVER` | Reduce or close a short exposure |
+
+### Recording workflow
+
+1. Select a canonical instrument and enter an amount in its native currency, or choose a supported close operation.
+2. Request a server-side transaction preview using a validated quote and trading rules.
+3. Confirm the preview; the backend refreshes and revalidates the quote and ledger revision.
+4. Persist the record atomically using an idempotency key to prevent duplicate entries.
+5. Replay FIFO lots and update positions and performance. The revision-based cache avoids replaying unchanged history.
+
+FIFO accounting allocates opening and closing fees to the appropriate lots. It rejects conflicting long/short exposure and closing quantities above the available position. For live display, the browser updates provisional valuation from quote subscriptions; stored accounting remains server-owned.
+
+### Performance metrics
+
+| Metric | Definition |
+| --- | --- |
+| Indian net profit % | INR realised and unrealised P&L divided by lifetime gross INR opening notional |
+| International net profit % | USD realised and unrealised P&L divided by lifetime gross USD opening notional |
+| Crypto net profit % | USDT realised and unrealised P&L divided by lifetime gross USDT opening notional |
+| Total trades taken | Number of new position lifecycles across all three markets; adding to an existing exposure does not create a new lifecycle |
+| Combined profit factor | Sum of winning completed trade percentage returns divided by the absolute sum of losing completed trade percentage returns |
+
+Net profit percentage multiplies the P&L/notional ratio by 100. It is a lifetime gross-notional measure, not an annualised or time-weighted account return. The combined profit factor is **return-based**, not conventional monetary profit factor; it combines dimensionless returns rather than adding different currencies. When winners exist but losses do not, the result is infinite; with no positive or negative eligible returns, it is undefined. Unavailable data is not substituted with zero.
+
+### Financial precision
+
+Database schema version 10 adds canonical decimal-string companion columns for transaction quantity, price, fees, amount and actual amount. The FIFO engine prefers these values and uses Python `Decimal` for accounting. Legacy `REAL` columns remain for compatibility. Existing floating-point values are migrated without claiming to recover previously lost precision; current request/response and display paths can still use floating-point numbers.
+
+## Technical analysis and backtesting
+
+The Python analytics engine calculates trend, momentum, volatility and volume indicators, including SMA, EMA, RSI, ATR, ADX, MACD, Bollinger Bands, Donchian Channels, relative volume, OBV, session VWAP (where applicable), MFI, CMF, CCI and Stochastic RSI. Technical ratings use the repository's local calculation implementation and provenance metadata rather than claiming that every result is a live TradingView Screener rating.
+
+See the [technical rating source audit](backend/docs/TECHNICAL_RATING_SOURCE_AUDIT.md) for the implementation's documented reference versions and caveats.
+
+### Trend + Donchian Breakout
+
+| Parameter | Default |
+| --- | ---: |
+| Fast / slow SMA | 50 / 200 |
+| RSI period / threshold | 14 / 50 |
+| ADX period / minimum | 14 / 20 |
+| ATR period | 14 |
+| Donchian entry / exit | 20 / 10 |
+| Relative volume period / minimum | 20 / 1.0 |
+| Initial stop / trailing stop | 2 × ATR / 3 × ATR |
+| Risk per trade | 0.5% |
+
+The configurable single-instrument simulator validates chronological candles, excludes explicitly unfinished bars and models signals on completed closes with market entry at the next candle's open. It supports directional modes, position sizing, trading costs, slippage, protective stops and gap-through-stop fills. At least 240 candles are required, with more needed for some parameter combinations.
+
+Results are historical simulations, not evidence of future profitability, and do not model all real-world market frictions, taxes, borrowing or broker settlement rules.
+
+## Storage and backups
+
+The default database is `data/tradely.sqlite3`. SQLite uses WAL, schema versioning and migration safety copies. Key data groups include:
+
+| Data group | Tables / storage |
+| --- | --- |
+| Identity and watchlist | `instruments`, `instrument_aliases`, `catalogue_meta`, `watchlist` |
+| Portfolio | `holding_transactions`, `portfolio_revision` |
+| Market and analytics | `quote_snapshots`, `market_bars`, `market_analytics_snapshots`, `analytics_jobs` |
+| News | `news_articles`, `news_article_symbols`, `news_symbol_cache` |
+| Browser | IndexedDB and in-memory snapshots |
+
+Portable backups include essential instruments, aliases, catalogue metadata, watchlist entries and ledger records. Regenerable market bars, quotes, analytics and news caches are excluded. The backup format uses compressed JSON and checksums, with local retention and verification.
+
+**Financial backups are private and must never be committed to Git.** Default destinations are `data/local_backups/` and its `secondary/` subdirectory (the legacy `BACKUP_GIT_DIR` setting now points to a local, Git-ignored mirror). Compression and checksums are not encryption. Protect backup copies with appropriate file permissions or encrypted storage, and retain an independent private copy for disk-failure recovery.
+
+### Backup commands
+
+Run from the repository root with the Python environment active:
+
+```bash
+python backend/app/backup/cli.py status
+python backend/app/backup/cli.py create --targets local
+python backend/app/backup/cli.py stats
+python backend/app/backup/cli.py maintain --dry-run
+```
+
+To verify and preview restoration, replace `YOUR-BACKUP.json.gz` with an actual local backup filename:
+
+```bash
+python backend/app/backup/cli.py verify data/local_backups/YOUR-BACKUP.json.gz
+python backend/app/backup/cli.py restore data/local_backups/YOUR-BACKUP.json.gz --dry-run
+```
+
+Review the dry-run output and make an independent safety copy before a real restore. Do not use overwrite or disable safety backups unless you understand the consequences. Stop other application processes before maintenance or restoration that could modify the active database. Never delete the active SQLite file to resolve an ordinary migration problem.
+
+By default two analytics snapshots per instrument/timeframe are retained. Historical market bars are not automatically pruned, so local storage should be monitored as the watchlist grows.
 
 ## Configuration
 
-Settings are read from the repository-root `.env` (see `.env.example`). The
-backend binds to loopback only; `HOST` values other than `127.0.0.1`, `localhost`
-or `::1` are rejected at startup.
+Copy [.env.example](.env.example) to a private `.env` file in the repository root if one does not exist. The complete backend defaults are in [`backend/app/core/config.py`](backend/app/core/config.py); bridge-specific settings are documented in the environment template and bridge source.
 
-| Variable                              | Default                  | Purpose                                           |
-| ------------------------------------- | ------------------------ | ------------------------------------------------- |
-| `HOST`                                | `127.0.0.1`              | FastAPI bind address (loopback only)              |
-| `DATABASE_PATH`                       | `./data/tradely.sqlite3` | SQLite file location                              |
-| `TRADINGVIEW_BRIDGE_URL`              | `http://127.0.0.1:8010`  | Loopback bridge origin                            |
-| `TRADINGVIEW_BRIDGE_TIMEOUT_SECONDS`  | `60`                     | Bridge request timeout                            |
-| `TRADINGVIEW_CANDLES_TIMEOUT_SECONDS` | `50`                     | Candle request timeout                            |
-| `TRADINGVIEW_QUOTES_TIMEOUT_SECONDS`  | `30`                     | Quote request timeout                             |
-| `TRADINGVIEW_SEARCH_TIMEOUT_SECONDS`  | `15`                     | Search request timeout                            |
-| `TRADINGVIEW_LIVE_SEARCH_ENABLED`     | `true`                   | Allow live TradingView search for unknown symbols |
-| `MARKET_CACHE_SECONDS`                | `300`                    | Candle cache lifetime                             |
-| `QUOTE_CRYPTO_TTL_SECONDS`            | `10`                     | Crypto quote cache                                |
-| `QUOTE_GLOBAL_TTL_SECONDS`            | `300`                    | Global equity quote cache                         |
-| `QUOTE_INDIA_TTL_SECONDS`             | `600`                    | Indian equity quote cache                         |
-| `QUOTE_BACKOFF_BASE_SECONDS`          | `5`                      | Provider backoff base                             |
-| `QUOTE_BACKOFF_MAX_SECONDS`           | `300`                    | Provider backoff ceiling                          |
-| `QUOTE_STREAM_INTERVAL_SECONDS`       | `5`                      | SSE replay interval                               |
-| `DEFAULT_ACCOUNT_CURRENCY`            | `INR`                    | Reporting currency for risk sizing                |
-| `MAX_RISK_FRACTION`                   | `0.02`                   | Maximum accepted risk fraction                    |
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | Local-only backend host setting |
+| `DATABASE_PATH` | `./data/tradely.sqlite3` | SQLite database |
+| `TRADINGVIEW_BRIDGE_URL` | `http://127.0.0.1:8010` | Local adapter |
+| `TRADINGVIEW_HISTORY_MAX_BARS` | `20000` | Historical request ceiling |
+| `TRADINGVIEW_BRIDGE_TIMEOUT_SECONDS` | `60` | Default bridge timeout |
+| `TRADINGVIEW_LIVE_SEARCH_ENABLED` | `true` | Upstream instrument search |
+| `MARKET_CACHE_SECONDS` | `300` | Candle cache TTL |
+| `MARKET_LATEST_REFRESH_SECONDS` | `15` | Recent-bar refresh threshold |
+| `MARKET_PROVIDER_MAX_CONCURRENCY` | `4` | Concurrent market requests |
+| `QUOTE_CRYPTO_TTL_SECONDS` | `10` | Inactive crypto quote TTL |
+| `QUOTE_GLOBAL_TTL_SECONDS` | `300` | Inactive global equity quote TTL |
+| `QUOTE_INDIA_TTL_SECONDS` | `600` | Inactive Indian equity quote TTL |
+| `QUOTE_ACTIVE_TTL_SECONDS` | `10` | Active quote cache TTL |
+| `QUOTE_STREAM_INTERVAL_SECONDS` | `5` | SSE emission interval |
+| `PORTFOLIO_EXECUTION_MAX_QUOTE_AGE_SECONDS` | `30` | Maximum reference-quote age for recording |
+| `BINANCE_REST_QUOTE_FALLBACK_ENABLED` | `true` | Eligible crypto fallback |
+| `ANALYTICS_WORKER_CONCURRENCY` | `2` | Background worker concurrency |
+| `ANALYTICS_WORKER_LEASE_SECONDS` | `300` | Job lease duration |
+| `ANALYTICS_SNAPSHOT_RETENTION_PER_SERIES` | `2` | Prepared snapshot retention |
+| `NEWS_WATCHLIST_REFRESH_SECONDS` | `300` | Watchlist news refresh |
+| `BACKUP_LOCAL_DIR` | `./data/local_backups` | Primary private backup target |
+| `BACKUP_GIT_DIR` | `./data/local_backups/secondary` | Legacy-named secondary local target |
+| `BACKUP_LOCAL_RETENTION` | `10` | Primary backup retention |
+| `MAX_RISK_FRACTION` | `0.02` | Configured risk default/limit |
 
-Optional `TRADINGVIEW_SESSION` and `TRADINGVIEW_SIGNATURE` cookies are read by the
-bridge for account data. Leave them empty for anonymous access. Credentials stay
-in `.env`, which is git-ignored and never sent to the browser.
+Optional `TRADINGVIEW_SESSION` and `TRADINGVIEW_SIGNATURE` values are read by the bridge for account access. Leave them empty for anonymous access. Keep them out of Git, screenshots, logs and browser bundles. They do not guarantee entitlement to real-time exchange data.
 
-## API
+Frontend development proxy configuration uses `VITE_DEV_BACKEND` (default `http://127.0.0.1:8001`). The typed API client normally uses same-origin `/api` calls; `VITE_API_BASE_URL` is an optional override. Separate hosting does not remove the backend's local-only security boundary.
 
-| Method       | Route                                          | Purpose                                                |
-| ------------ | ---------------------------------------------- | ------------------------------------------------------ |
-| `GET`        | `/api/health`                                  | App status and scope flags                             |
-| `GET`        | `/api/providers/status`                        | Bridge health and provider limits                      |
-| `GET`        | `/api/market/candles`                          | Normalised OHLCV candles                               |
-| `GET`        | `/api/scanner/watchlist`                       | Daily strategy scan of the saved watchlist             |
-| `GET`        | `/api/instruments/search`                      | Catalogue plus live TradingView search                 |
-| `GET`        | `/api/instruments/resolve`                     | Resolve a query to canonical identity                  |
-| `GET`        | `/api/instruments/{instrument_id}`             | Stored instrument metadata and capabilities            |
-| `GET`        | `/api/instruments/{symbol}/analysis`           | Indicators, strategy signal and candles                |
-| `GET`        | `/api/instruments/{symbol}/indicators`         | Per-bar indicator series for charts                    |
-| `GET`        | `/api/instruments/{symbol}/technicals`         | Conventional Buy/Sell/Neutral labels                   |
-| `GET`        | `/api/instruments/{symbol}/news`               | Explicit empty result (no news provider)               |
-| `POST`       | `/api/backtests/trend-breakout`                | Daily single-instrument backtest                       |
-| `POST`       | `/api/risk/position-size`                      | Direction-aware position sizing                        |
-| `GET`/`POST` | `/api/watchlist`                               | Read or add watchlist entries                          |
-| `DELETE`     | `/api/watchlist/instruments/{instrument_id}`   | Remove by canonical identity                           |
-| `DELETE`     | `/api/watchlist/{market}/{symbol}`             | Remove by legacy identity                              |
-| `GET`        | `/api/market/quotes`                           | Deduplicated quotes by instrument, symbol or watchlist |
-| `GET`        | `/api/market/quotes/stream`                    | SSE replay of the shared quote cache                   |
-| `GET`/`POST` | `/api/portfolio/transactions`                  | Ledger rows and amount-based entries                   |
-| `POST`       | `/api/portfolio/transactions/preview`          | Server-authoritative quantity preview                  |
-| `DELETE`     | `/api/portfolio/transactions/{transaction_id}` | Delete a row if the ledger stays valid                 |
-| `GET`        | `/api/portfolio/summary`                       | Currency-separated valuation and P&L                   |
-| `GET`        | `/api/portfolio/positions`                     | Open positions with backend valuation                  |
-| `GET`        | `/api/portfolio/positions/{instrument_id}`     | Position detail, ledger history and candles            |
+## API reference
 
-## Behaviour
+The main API is under `/api`. The following groups summarise implemented routes; use FastAPI `/docs` or `/openapi.json` for complete request and response contracts.
 
-- **Identity.** Every instrument uses `market:EXCHANGE:SYMBOL`
-  (for example `india:NSE:RELIANCE`, `global:NASDAQ:AAPL`,
-  `crypto:BINANCE:BTCUSDT`). The URL `instrument` parameter is authoritative for
-  the Analysis page; legacy `symbol`/`market`/`exchange` parameters are
-  normalised to it.
-- **Market data.** Candles are split-adjusted and the still-forming final bar is
-  dropped. Analysis, chart and history views request all bars TradingView exposes
-  for the timeframe; date-bounded requests pass an explicit range. Canonical
-  intervals include `1wk` and `1mo`.
-- **Signals.** One versioned daily trend/Donchian strategy supports long-only,
-  short-only and long/short backtests. Signals are suppressed with `STALE_DATA` or
-  `DATA_QUALITY_ERROR` when candles are stale or Indian history is not confirmed
-  as split-adjusted.
-- **Indicators.** SMA, EMA, Wilder RSI/ATR/ADX, MACD, Bollinger Bands, Donchian
-  channels, relative volume, OBV, session VWAP (intraday only), MFI, CMF, CCI and
-  Stochastic RSI are computed in the backend. The frontend renders backend values
-  and never calculates its own.
-- **Quotes.** One shared quote service batches TradingView requests, deduplicates
-  instruments, caches per market and backs off on provider errors. The SSE
-  endpoint replays this cache; it is not a socket feed. TradingView delay fields
-  drive `real_time`/`delayed` labels; anonymous NSE data is typically 15 minutes
-  delayed.
-- **Portfolio.** Amount-based BUY, SELL, SELL_SHORT and BUY_TO_COVER entries use a
-  validated provider quote to derive quantity and store a reference price. FIFO
-  long and short lots, fees, realised/unrealised P&L and currency-separated
-  summaries are calculated by the backend. No currency conversion, order
-  execution, borrowing or paper trading is implied.
-- **Backups.** Essential user data (watchlists, ledger, instruments, aliases,
-  signal audit and catalogue metadata) is exported to a versioned, compressed,
-  checksummed portable snapshot under `backups/portable/`. Market bars, analytics
-  snapshots, news and quote caches are regenerable and stay local. See
-  [`docs/BACKUP_AND_STORAGE.md`](docs/BACKUP_AND_STORAGE.md) for the format,
-  limits, restore procedure and SQLite maintenance workflow. The active SQLite
-  database is never deleted or recreated.
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Application health |
+| GET | `/api/providers/status` | Provider/bridge status |
+| GET | `/api/instruments/search` | Search catalogue and provider |
+| GET | `/api/instruments/resolve` | Resolve canonical identity |
+| GET | `/api/instruments/{instrument_id}` | Instrument metadata |
+| GET | `/api/market/candles` | Normalised OHLCV history |
+| GET | `/api/market/quotes` | Batch quotes |
+| GET | `/api/market/quotes/stream` | Shared SSE quotes |
+| POST | `/api/sparklines` | Batched sparkline data |
+| GET / POST | `/api/watchlist` | Read/add watchlist entries |
+| DELETE | `/api/watchlist/instruments/{instrument_id}` | Remove watchlist instrument |
+| GET | `/api/analytics/precomputed/index` | Snapshot manifest |
+| GET | `/api/analytics/precomputed/{instrument_id}/{interval}` | Prepared snapshot |
+| GET | `/api/analytics/on-demand/{instrument_id}/{interval}` | Cached or computed snapshot |
+| POST | `/api/analytics/precompute/refresh` | Queue refresh jobs |
+| GET | `/api/analytics/precompute/status` | Worker/job status |
+| GET | `/api/instruments/{symbol}/analysis` | Instrument analysis |
+| GET | `/api/instruments/{symbol}/indicators` | Indicator series |
+| GET | `/api/instruments/{symbol}/technicals` | Technical summary |
+| GET | `/api/instruments/{symbol}/technical-ratings` | Technical ratings |
+| GET | `/api/instruments/{symbol}/analytics-snapshot` | Legacy synchronous snapshot |
+| POST | `/api/backtests/trend-breakout` | Run strategy simulation |
+| GET / POST | `/api/portfolio/transactions` | Read/record ledger entries |
+| POST | `/api/portfolio/transactions/preview` | Validate and preview entry/close |
+| DELETE | `/api/portfolio/transactions/{transaction_id}` | Delete a ledger row if valid |
+| GET | `/api/portfolio/summary` | Native-currency performance |
+| GET | `/api/portfolio/snapshot` | Portfolio snapshot |
+| GET | `/api/portfolio/positions` | Open positions |
+| GET | `/api/portfolio/positions/{instrument_id}` | Position detail |
+| GET | `/api/news` | General news feed |
+| GET | `/api/news/search` | News instrument search |
+| GET | `/api/news/status` | News refresh status |
+| GET | `/api/news/{symbol}` | Instrument news |
+| POST | `/api/news/{symbol}/refresh` | Request news refresh |
+| GET | `/api/backup/status`, `/api/backup/storage` | Backup/storage diagnostics |
+| POST | `/api/backup/create`, `/api/backup/verify` | Create/verify backups |
+| POST | `/api/backup/restore`, `/api/backup/prune` | Restore/apply retention |
 
-## Tests and builds
+## Development and testing
+
+### Backend
+
+From the repository root, in the active virtual environment:
 
 ```bash
-# backend (from the repository root)
-.\.venv\Scripts\python.exe -m pytest -q
-
-# frontend
-cd frontend
-npm.cmd test
-npm.cmd run typecheck
-npm.cmd run build
+python -m pip install -e ".[dev]"
+python -m pytest -q
+ruff check backend scripts
 ```
 
-`npm run build` writes the production bundle to `frontend/dist/`. FastAPI serves
-that directory when present.
+### Frontend
 
-## Known limits
+```bash
+cd frontend
+npm ci
+npm test
+npm run typecheck
+npm run build
+cd ..
+```
 
-- TradingView is an unofficial community API. Availability, delay and history
-  depth can change without notice.
-- The backtest is a single-instrument model with next-bar-open
-  execution and aggregate basis-point costs. It is not a portfolio simulator,
-  tax engine or proof of profitability. Position size is fractional so every
-  positive capital value is usable; venues that require whole shares will differ.
-- News, fundamentals, corporate events, currency conversion and remote access
-  are not implemented. `/api/instruments/{symbol}/news` returns an explicit empty
-  result.
-- The application is intended for one owner on a private installation and is not
-  a public service.
+### Browser tests
+
+Build the frontend first. The browser tests use a disposable local backend and database, separate from the owner's live data.
+
+```bash
+python -m pip install -e ".[dev,browser]"
+python -m playwright install chromium
+python -m pytest frontend/tests/browser -q
+```
+
+### Repository guards and CI
+
+```bash
+python scripts/check_secrets.py
+python scripts/check_backup_limits.py
+```
+
+[GitHub Actions CI](.github/workflows/ci.yml) is configured for pushes to `main`, pull requests and manual dispatch. It checks secret/backup tracking, backend lint and tests, frontend tests/typechecking/build, and Python/npm dependency audits. The workflow badge reports GitHub's current CI status; the existence of these checks does not imply that every run passes.
+
+Performance benchmark scripts are available in [`backend/benchmarks/`](backend/benchmarks/). Use comparable workloads and distinguish provider latency from local processing time when evaluating performance.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| UI opens but API requests fail | Verify backend health and align `VITE_DEV_BACKEND` with the actual port (8001 on Windows; 8000 in `run.sh`). |
+| Bridge unavailable | Check `http://127.0.0.1:8010/health`, Node.js dependencies and the vendored library build. |
+| Transaction rejected | Verify market session, instrument currency, provider timestamp, no-delay metadata and quote freshness. Do not bypass validation. |
+| Analytics slow on first load | Check provider status and analytics jobs. An uncached instrument/timeframe may require synchronous retrieval and calculation. |
+| Old or inconsistent chart data | Check provenance, last confirmed candle, data adjustment and freshness; request a refresh. |
+| Production UI missing or stale | Rebuild `frontend/dist/` using `npm run build`. |
+| Database or backup issue | Inspect the backup status and storage diagnostics, preserve the active database and verify a backup before any restore. |
+
+## Security and limitations
+
+- Tradely is intended for a private local installation, not an authenticated multi-user or internet-facing service. Keep the backend and bridge on loopback. Host/origin checks are not a substitute for authentication on a public deployment.
+- Do not commit `.env`, session credentials, SQLite files, compressed financial backups or temporary user-data exports. Removing a tracked file from the current tree does not erase previous Git history; inspect history separately if private data may have been committed.
+- The unofficial TradingView API may change or stop functioning. Real-time data, historical coverage, symbol support and corporate-action adjustment quality depend on upstream sources and entitlements.
+- Yahoo Finance news is informational and may be incomplete or delayed.
+- SQLite and bounded background workers are designed for single-user workloads, not large multi-tenant deployments.
+- Prepared analytics are not always instant on a cold cache; historical market storage can grow over time.
+- Financial calculations and backtests are research tools, not broker statements, tax calculations or investment recommendations.
+
+## Attribution
+
+Tradely bundles the unofficial [TradingView-API](https://github.com/Mathieu2301/TradingView-API) library by Mathieu Colmon (`@mathieuc/tradingview`, declared ISC in its package metadata), and uses [Lightweight Charts](https://github.com/tradingview/lightweight-charts) for chart rendering. Market and news data are supplied by their respective providers. Tradely is not affiliated with or endorsed by TradingView, Binance, Yahoo Finance or any stock exchange.
+
+The bundled library's licence declaration is available in its [package manifest](TradingView-API/TradingView-API-main/package.json). Review upstream licensing and applicable provider terms before redistributing or deploying the application. No repository-wide licence is asserted here.
+
+---
+
+<p align="center"><strong>Tradely</strong> · Market research, technical analysis and disciplined portfolio tracking.</p>
