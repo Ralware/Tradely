@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
+import json
 import logging
 import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.error import URLError
+from urllib.request import Request as UrlRequest, urlopen
 from app.core.sessions import daily_close_times, session_status as market_status_for
 
 from pydantic import BaseModel
@@ -56,6 +59,27 @@ def _iso_from_unix(value: Any) -> str | None:
         return datetime.fromtimestamp(float(value), tz=UTC).isoformat()
     except (TypeError, ValueError, OSError):
         return None
+
+
+def verified_no_delay(quote: dict[str, Any]) -> bool:
+    """Require explicit zero-delay, a provider streaming marker, or a trusted exchange timestamp."""
+    delay = quote.get("delay_seconds")
+    delay_status = str(quote.get("delay_status") or "").strip().lower()
+    update_mode = str(quote.get("update_mode") or "").strip().lower()
+    if delay is not None:
+        try:
+            return float(delay) == 0 and delay_status != "unknown"
+        except (TypeError, ValueError):
+            return False
+    if delay_status == "streaming" and update_mode == "streaming":
+        return True
+    return (
+        delay_status == "exchange_timestamp"
+        and update_mode == "rest_trade_snapshot"
+        and quote.get("provider") == "Binance public Spot REST"
+        and str(quote.get("provider_exchange") or "").upper() == "BINANCE"
+        and quote.get("observation_timestamp_source") == "Binance aggTrade.T"
+    )
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -138,6 +162,13 @@ def _present_quote(raw: dict[str, Any], now: datetime | None = None) -> dict[str
         "market_status": market_status_for(str(quote.get("market") or ""), now, quote.get("exchange")),
         "retrieved_at": quote.get("retrieved_at") or _iso(now),
     })
+    session = str(quote.get("provider_session") or "").strip().lower()
+    if session in {"out_of_session", "closed", "close"}:
+        quote["market_status"] = "closed"
+    elif session in {"market", "open", "regular"}:
+        quote["market_status"] = "open"
+    elif session in {"pre", "pre_market", "post", "post_market"}:
+        quote["market_status"] = "extended"
     status = quote.get("adjustment_status")
     if status not in {"adjusted", "unadjusted", "unknown"}:
         # Previously persisted booleans cannot prove the provider's adjustment behavior.
@@ -184,6 +215,7 @@ def _instrument_payload(instrument: Instrument | dict[str, Any]) -> dict[str, An
 class _CacheEntry:
     quote: dict[str, Any]
     expires_at: float
+    stored_at: float
 
 
 @dataclass
@@ -215,14 +247,17 @@ class QuoteService:
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-    def quote_for(self, instrument: Instrument | dict[str, Any], *, force: bool = False) -> dict[str, Any]:
-        return self.quotes_for([instrument], force=force)[0]
+    def quote_for(
+        self, instrument: Instrument | dict[str, Any], *, force: bool = False, active: bool = False,
+    ) -> dict[str, Any]:
+        return self.quotes_for([instrument], force=force, active=active)[0]
 
     def quotes_for(
         self,
         instruments: list[Instrument | dict[str, Any]],
         *,
         force: bool = False,
+        active: bool = False,
     ) -> list[dict[str, Any]]:
         payloads: list[dict[str, Any]] = []
         seen: set[str] = set()
@@ -242,7 +277,11 @@ class QuoteService:
             with self._lock:
                 entry = self._cache.get(instrument_id)
                 failure = self._failures.get(instrument_id)
-                if entry and not force and entry.expires_at > now_monotonic:
+                active_ttl = max(1, int(getattr(self.settings, "quote_active_ttl_seconds", 10)))
+                active_fresh = active and entry and now_monotonic - entry.stored_at < active_ttl
+                if entry and not force and (
+                    active_fresh or (not active and entry.expires_at > now_monotonic)
+                ):
                     output[instrument_id] = _present_quote(entry.quote)
                     continue
                 if failure and now_monotonic < failure.retry_at and (
@@ -276,39 +315,118 @@ class QuoteService:
 
     def _fetch_batch(self, due: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         output: dict[str, dict[str, Any]] = {}
+        exchange_marks = {}
+        remaining = []
+        for payload in due:
+            if (getattr(self.settings, "binance_rest_quote_fallback_enabled", True)
+                    and payload["market"] == "crypto" and payload["exchange"].upper() == "BINANCE"):
+                mark = self._binance_spot_quote(payload)
+                if mark is not None:
+                    mark = _present_quote(mark)
+                    if mark["freshness"] == "live" or mark.get("day_change") is not None:
+                        output[payload["instrument_id"]] = self._store(payload, mark)
+                        continue
+                    exchange_marks[payload["instrument_id"]] = mark
+            remaining.append(payload)
+        if not remaining:
+            return output
         raw_quotes: dict[str, dict[str, Any]] = {}
         errors: dict[str, str] = {}
         batch_error: Exception | None = None
         try:
             raw_quotes, errors = self.market_service.quotes(
-                [payload["provider_symbol"] for payload in due]
+                [payload["provider_symbol"] for payload in remaining]
             )
         except Exception as exc:  # bridge/network/provider failure
             batch_error = exc
-        for payload in due:
+        for payload in remaining:
             provider_symbol = payload["provider_symbol"]
             raw = raw_quotes.get(provider_symbol)
             error_message = errors.get(provider_symbol)
-            if raw is None:
-                message = error_message or (
-                    str(batch_error) if batch_error is not None else
-                    f"TradingView returned no quote for {provider_symbol}"
-                )
-                exc = QuoteError(message)
-                self._record_failure(payload, exc)
+            quote = None
+            if raw is not None:
+                try:
+                    quote = _present_quote(self._quote_from_tradingview(payload, raw))
+                except Exception as exc:
+                    error_message = str(exc)
+            exchange_mark = exchange_marks.get(payload["instrument_id"])
+            if exchange_mark:
+                bridge_time = _parse_time(quote.get("quote_time")) if quote else None
+                exchange_time = _parse_time(exchange_mark.get("quote_time"))
+                if exchange_time and (bridge_time is None or exchange_time > bridge_time):
+                    quote = exchange_mark
+            if quote is None:
+                message = error_message or str(batch_error or f"TradingView returned no quote for {provider_symbol}")
+                self._record_failure(payload, QuoteError(message))
                 output[payload["instrument_id"]] = self._fallback(payload, message)
-                continue
-            try:
-                quote = _present_quote(self._quote_from_tradingview(payload, raw))
-            except Exception as exc:
-                self._record_failure(payload, exc)
-                output[payload["instrument_id"]] = self._fallback(
-                    payload, str(exc) or exc.__class__.__name__
-                )
                 continue
             output[payload["instrument_id"]] = self._store(payload, quote)
 
         return output
+
+    def _binance_spot_quote(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Fetch Binance's latest timestamped spot trade; never use HTTP time as quote time."""
+        symbol = str(payload.get("symbol") or "").upper()
+        if not symbol.isalnum() or not 5 <= len(symbol) <= 20:
+            return None
+        url = f"https://api.binance.com/api/v3/aggTrades?symbol={symbol}&limit=1"
+        try:
+            request = UrlRequest(url, headers={"Accept": "application/json", "User-Agent": "Tradely/1.0"})
+            with urlopen(request, timeout=2.5) as response:
+                body = response.read(8192)
+            data = json.loads(body)
+            if not isinstance(data, list) or not data or not isinstance(data[-1], dict):
+                return None
+            trade = data[-1]
+            price = _as_float(trade.get("p"))
+            timestamp_ms = int(trade.get("T"))
+            observed = datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC)
+            now = datetime.now(UTC)
+            if price is None or price <= 0 or (now - observed).total_seconds() < -5:
+                return None
+        except (URLError, TimeoutError, OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            return None
+        # aggTrades supplies the execution timestamp. The rolling ticker supplies
+        # the 24-hour comparison and volume, even when the last trade was quiet.
+        ticker = {}
+        try:
+            request = UrlRequest(f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}",
+                                 headers={"Accept": "application/json", "User-Agent": "Tradely/1.0"})
+            with urlopen(request, timeout=2.5) as response:
+                stats = json.loads(response.read(8192))
+            if isinstance(stats, dict) and stats.get("symbol") == symbol:
+                end = datetime.fromtimestamp(int(stats["closeTime"]) / 1000, tz=UTC)
+                if -5 <= (now - end).total_seconds() <= 60:
+                    ticker = stats
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            pass
+        opening = _as_float(ticker.get("openPrice"))
+        change = price - opening if opening and opening > 0 else None
+        return {
+            **payload,
+            "provider": "Binance public Spot REST",
+            "provider_exchange": "Binance",
+            "price": price,
+            "previous_close": opening,
+            "day_change": change,
+            "day_change_pct": change * 100 / opening if change is not None else None,
+            "day_high": _as_float(ticker.get("highPrice")),
+            "day_low": _as_float(ticker.get("lowPrice")),
+            "volume": _as_float(ticker.get("volume")),
+            "quote_time": _iso(observed),
+            "retrieved_at": _iso(now),
+            "quote_type": "real_time",
+            "freshness": "live",
+            "transport": "exchange_rest",
+            "delay_seconds": None,
+            "delay_status": "exchange_timestamp",
+            "update_mode": "rest_trade_snapshot",
+            "provider_session": "market",
+            "is_tradable": True,
+            "observation_timestamp_source": "Binance aggTrade.T",
+            "provider_freshness": "Timestamped last trade from Binance public spot API",
+            "error": None,
+        }
 
     def quote_for_transaction(
         self,
@@ -476,7 +594,7 @@ class QuoteService:
                 if old_time and new_time and new_time < old_time:
                     return _present_quote(existing.quote)
             self._cache[payload["instrument_id"]] = _CacheEntry(
-                quote=quote, expires_at=time.monotonic() + max(1, ttl)
+                quote=quote, expires_at=time.monotonic() + max(1, ttl), stored_at=time.monotonic()
             )
             self._failures.pop(payload["instrument_id"], None)
         try:
@@ -568,9 +686,14 @@ class QuoteService:
         day_change_pct = _as_float(raw.get("chp"))
         if day_change_pct is None and day_change is not None and previous_close:
             day_change_pct = (day_change / previous_close) * 100
-        delay = _as_float(raw.get("delay")) or 0.0
+        delay = _as_float(raw.get("delay"))
         update_mode = str(raw.get("update_mode") or "")
-        delayed = delay > 0 or "delay" in update_mode.lower()
+        streaming = update_mode.strip().lower() == "streaming"
+        delayed = (
+            (delay is None and not streaming)
+            or (delay is not None and delay > 0)
+            or "delay" in update_mode.lower()
+        )
         currency = str(
             raw.get("currency_code") or payload.get("currency") or ""
         ).strip().upper() or None
@@ -593,10 +716,18 @@ class QuoteService:
             "adjustment_status": "unknown",
             "currency": currency,
             "delay_seconds": delay,
+            "delay_status": (
+                "verified" if delay is not None else "streaming" if streaming else "unknown"
+            ),
             "update_mode": update_mode or None,
+            "provider_session": raw.get("current_session") or raw.get("session"),
+            "is_tradable": raw.get("is_tradable") if isinstance(raw.get("is_tradable"), bool) else None,
+            "observation_timestamp_source": "TradingView lp_time" if quote_time else None,
+            "provider_exchange": raw.get("exchange") or raw.get("exchange_name"),
             "provider_freshness": (
                 f"TradingView update_mode={update_mode or 'unknown'}; "
-                f"delay={int(delay)}s"
+                f"delay={int(delay)}s" if delay is not None else
+                f"TradingView update_mode={update_mode or 'unknown'}; delay=unknown"
             ),
             "error": None,
         }

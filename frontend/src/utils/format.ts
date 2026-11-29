@@ -24,6 +24,15 @@ export function formatPrice(
   return `${currency} ${formatted}`;
 }
 
+export function formatMoney(
+  value: number | null | undefined,
+  currency: string,
+  maximumFractionDigits = 2,
+): string {
+  const formatted = formatNumber(value, maximumFractionDigits);
+  return formatted === '—' ? formatted : `${currency.toUpperCase()} ${formatted}`;
+}
+
 export function formatCompact(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return '—';

@@ -91,15 +91,16 @@ class FakeMarket:
 
 
 def build_service(*, market=None, db=None, **overrides):
-    settings = Settings(
-        _env_file=None,
-        quote_crypto_ttl_seconds=10,
-        quote_global_ttl_seconds=300,
-        quote_india_ttl_seconds=600,
-        quote_backoff_base_seconds=5,
-        quote_backoff_max_seconds=300,
-        **overrides,
-    )
+    options = {
+        "quote_crypto_ttl_seconds": 10,
+        "quote_global_ttl_seconds": 300,
+        "quote_india_ttl_seconds": 600,
+        "quote_backoff_base_seconds": 5,
+        "quote_backoff_max_seconds": 300,
+        "binance_rest_quote_fallback_enabled": False,
+    }
+    options.update(overrides)
+    settings = Settings(_env_file=None, **options)
     return QuoteService(settings, market or FakeMarket(), db or FakeDb())
 
 
@@ -243,6 +244,62 @@ def test_realtime_quote_within_delay_is_labelled_live():
     quote = service.quote_for(CRYPTO)
     assert quote["freshness"] == "live"
     assert quote["quote_type"] == "real_time"
+
+
+def test_explicit_streaming_quote_without_numeric_delay_is_live_but_not_zero_filled():
+    service = build_service(
+        market=FakeMarket({
+            "BINANCE:BTCUSDT": tv_quote(update_mode="streaming", delay=None)
+        })
+    )
+    quote = service.quote_for(CRYPTO)
+    assert quote["freshness"] == "live"
+    assert quote["quote_type"] == "real_time"
+    assert quote["delay_seconds"] is None
+    assert quote["delay_status"] == "streaming"
+
+
+def test_missing_delay_without_explicit_streaming_stays_unverified():
+    service = build_service(
+        market=FakeMarket({
+            "BINANCE:BTCUSDT": tv_quote(update_mode="unknown", delay=None)
+        })
+    )
+    quote = service.quote_for(CRYPTO)
+    assert quote["freshness"] == "delayed"
+    assert quote["delay_status"] == "unknown"
+
+
+def test_fresher_binance_timestamped_trade_replaces_stale_tradingview_quote():
+    service = build_service(
+        market=FakeMarket({
+            "BINANCE:BTCUSDT": tv_quote(time=NOW - timedelta(minutes=2))
+        }),
+        binance_rest_quote_fallback_enabled=True,
+    )
+    def exchange_quote(payload):
+        return {
+            **payload,
+            "provider": "Binance public Spot REST",
+            "provider_exchange": "Binance",
+            "price": 101.0,
+            "quote_time": (NOW - timedelta(seconds=5)).isoformat(),
+            "retrieved_at": NOW.isoformat(),
+            "quote_type": "real_time",
+            "delay_seconds": None,
+            "delay_status": "exchange_timestamp",
+            "update_mode": "rest_trade_snapshot",
+            "observation_timestamp_source": "Binance aggTrade.T",
+            "provider_session": "market",
+            "is_tradable": True,
+        }
+    service._binance_spot_quote = exchange_quote
+    quote = service.quote_for(CRYPTO)
+    assert quote["price"] == 101.0
+    assert quote["provider"] == "Binance public Spot REST"
+    assert quote["quote_time"] == (NOW - timedelta(seconds=5)).isoformat()
+    assert quote["delay_seconds"] is None
+    assert quote["delay_status"] == "exchange_timestamp"
 
 
 def test_stale_live_quote_is_downgraded_to_stale():

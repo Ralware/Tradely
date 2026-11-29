@@ -94,29 +94,59 @@ def test_analytics_switch_chart_and_refresh(page, site):
 def test_portfolio_previews_records_and_closes(page, site):
     page.goto(site + "/portfolio")
     search = page.locator("form").get_by_role("combobox", name="Instrument Search")
-    search.fill("AAPL")
-    expect(page.get_by_role("option").first).to_contain_text("AAPL")
+    search.fill("BTCUSDT")
+    expect(page.get_by_role("option").first).to_contain_text("BTCUSDT")
     search.press("Enter")
-    amount = page.get_by_role("textbox", name="Amount To Invest in USD")
+    amount = page.get_by_role("textbox", name="Position Notional in USDT")
     amount.fill("500")
-    page.get_by_label("Execution price (optional)").fill("100")
-    buy = page.get_by_role("button", name="Record Buy", exact=True)
+    expect(page.get_by_text("USDT", exact=True).first).to_be_visible()
+    expect(page.get_by_label("Execution price (optional)")).to_have_count(0)
+    buy = page.get_by_role("button", name="Record Long", exact=True)
     expect(buy).to_be_enabled(timeout=15000)
     with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as response:
         buy.click()
     assert response.value.ok
     row = response.value.json()["transaction"]
-    assert row["instrument_id"] == "global:NASDAQ:AAPL"
+    assert row["instrument_id"] == "crypto:BINANCE:BTCUSDT"
     assert row["quantity"] == 5 and row["price"] == 100
-    page.get_by_role("button", name="Refresh", exact=True).click()
+    assert row["currency"] == "USDT"
+    assert "trade_time" not in response.value.request.post_data_json
+    assert "execution_price" not in response.value.request.post_data_json
     page.get_by_role("button", name="Close Position").click()
-    sell = page.get_by_role("button", name="Record Sell", exact=True)
+    sell = page.get_by_role("button", name="Record close", exact=True)
     expect(sell).to_be_enabled(timeout=15000)
     with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as sale:
         sell.click()
+    assert sale.value.json()["summary"]["completed_trade_count"] == 1
     assert sale.value.ok
     assert sale.value.json()["transaction"]["quantity"] == 5
+    assert sale.value.json()["transaction"]["intent"] == "SELL"
     expect(page.get_by_role("button", name="Close Position")).to_have_count(0)
+
+
+def test_portfolio_short_records_and_covers(page, site):
+    page.goto(site + "/portfolio")
+    search = page.locator("form").get_by_role("combobox", name="Instrument Search")
+    search.fill("BTCUSDT")
+    expect(page.get_by_role("option").first).to_contain_text("BTCUSDT")
+    search.press("Enter")
+    page.get_by_role("button", name="Short", exact=True).click()
+    page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
+    short = page.get_by_role("button", name="Record Short", exact=True)
+    expect(short).to_be_enabled(timeout=15000)
+    with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as opened:
+        short.click()
+    assert opened.value.ok
+    assert opened.value.json()["transaction"]["intent"] == "SELL_SHORT"
+    assert opened.value.json()["transaction"]["quantity"] == 5
+    page.get_by_role("button", name="Close Position").click()
+    cover = page.get_by_role("button", name="Record close", exact=True)
+    expect(cover).to_be_enabled(timeout=15000)
+    with page.expect_response(lambda r: r.url.endswith("/transactions") and r.request.method == "POST") as closed:
+        cover.click()
+    assert closed.value.ok
+    assert closed.value.json()["transaction"]["intent"] == "BUY_TO_COVER"
+    assert closed.value.json()["transaction"]["quantity"] == 5
 
 
 def test_backtest_results_persist_and_compare(page, site):
@@ -151,8 +181,10 @@ def test_news_filters_secure_links_and_provider_failure(page, site):
     page.route("**/api/news?**", lambda route: route.fulfill(json={"items": [article], "count": 1, "page": 1,
                                                                   "page_size": 20, "stale": False}))
     page.goto(site + "/news")
-    headline = page.get_by_role("link", name=article["title"], exact=True)
+    headline = page.get_by_role("link", name=article["title"] + " (opens in a new tab)", exact=True)
     expect(headline).to_have_attribute("rel", "noopener noreferrer")
+    with page.expect_response(lambda r: "/api/news?" in r.url):
+        page.get_by_role("button", name="Refresh news").click()
     with page.expect_response(lambda r: "/api/news?" in r.url and "date_from=" in r.url):
         page.get_by_label("Filter from date").fill("2025-01-01")
     expect(headline).to_have_attribute("href", article["article_url"])
@@ -184,3 +216,35 @@ def test_backup_create_verify_and_restore_browser_api(page, site):
     assert restored.ok, restored.text()
     page.goto(site)
     expect(page.get_by_role("row", name="Open analysis for MSFT")).to_be_visible()
+
+def test_five_portfolio_cards_reflow_on_mobile(page, site):
+    page.goto(site + "/portfolio")
+    overview = page.get_by_role("region", name="Portfolio performance")
+    cards = overview.locator(":scope > div")
+    expect(cards).to_have_count(5)
+    for index, label in enumerate(["Indian", "International", "Crypto", "Total Trades Taken", "Combined Profit Factor"]):
+        expect(cards.nth(index).get_by_text(label, exact=True)).to_be_visible()
+    def boxes():
+        return [card.bounding_box() for card in cards.all()]
+    desktop = boxes()
+    assert len({box["y"] for box in desktop}) == 1
+    page.set_viewport_size({"width": 390, "height": 844})
+    mobile = boxes()
+    assert len({box["y"] for box in mobile}) == 5
+    assert all(box["x"] + box["width"] <= 390 for box in mobile)
+
+@pytest.mark.parametrize("status,value,display,color", [
+    ("finite", 2.5, "2.50", "green"), ("finite", 1, "1.00", "text"),
+    ("finite", 0, "0.00", "red"), ("infinite", None, "∞", "green"),
+    ("undefined", None, "—", "muted"),
+])
+def test_combined_factor_presentation(page, site, status, value, display, color):
+    summary = {"ledger_revision": 1, "total_trades_taken": 6, "completed_trade_count": 6,
+               "markets": {}, "combined_profit_factor": value,
+               "profit_factor_status": status, "profit_factor_result": status}
+    page.route("**/api/portfolio/snapshot*", lambda route: route.fulfill(json={"positions": [], "summary": summary}))
+    page.goto(site + "/portfolio")
+    overview = page.get_by_role("region", name="Portfolio performance")
+    factor = overview.locator(":scope > div").filter(has_text="Combined Profit Factor").locator(".num")
+    expect(factor).to_have_text(display)
+    expect(factor).to_have_class(re.compile(f"text-terminal-{color}"))

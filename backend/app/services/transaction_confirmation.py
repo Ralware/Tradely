@@ -20,8 +20,10 @@ def _canonical_bytes(value: Any) -> bytes:
 
 
 def request_fingerprint(request: AmountTransactionRequest, currency: str) -> str:
-    fields = request.model_dump(mode="json", exclude={"idempotency_key"})
-    fields["currency"] = request.currency or currency
+    fields = request.model_dump(
+        mode="json", exclude={"idempotency_key", "preview_id"},
+    )
+    fields["currency"] = currency.upper()
     return hashlib.sha256(_canonical_bytes(fields)).hexdigest()
 
 
@@ -33,18 +35,16 @@ def matches_saved_request(request: AmountTransactionRequest, row: dict[str, Any]
     # Before schema 8 all amount-based entries were made with a provider quote.
     legacy = AmountTransactionRequest(
         instrument_id=row["instrument_id"], intent=row.get("intent") or row["side"],
-        amount=row["amount"], fees=row["fees"], trade_time=row["trade_time"],
-        notes=row["notes"], currency=row["currency"],
+        amount=row["amount"], fees=row["fees"], notes=row["notes"], currency=row["currency"],
     )
     return actual == request_fingerprint(legacy, row["currency"])
 
 
 def preview_identity(request: AmountTransactionRequest, currency: str, revision: int,
                      issued: int, quote: dict[str, Any], calculation: dict[str, Any]) -> str:
-    payload = request.model_copy(update={"preview_id": None})
-    fields = [request_fingerprint(payload, currency), revision, issued,
-              quote["price"], quote.get("provider"), quote.get("quote_type"),
-              calculation["quantity"], calculation["actual_amount"]]
+    # The preview authorizes the user's intent and ledger revision. The actual
+    # execution reference is fetched afresh when the mutation is committed.
+    fields = [request_fingerprint(request, currency), revision, issued]
     digest = hmac.new(_preview_secret, _canonical_bytes(fields), hashlib.sha256).hexdigest()
     return f"{issued}.{digest}"
 

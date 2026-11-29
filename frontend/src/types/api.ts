@@ -158,6 +158,13 @@ export interface Quote {
   is_stale: boolean;
   age_seconds: number | null;
   market_status: string;
+  delay_seconds?: number | null;
+  delay_status?: 'verified' | 'streaming' | 'exchange_timestamp' | 'unknown' | string;
+  update_mode?: string | null;
+  provider_session?: string | null;
+  is_tradable?: boolean | null;
+  observation_timestamp_source?: string | null;
+  provider_exchange?: string | null;
   transport?: string;
   is_adjusted?: boolean | null;
   adjustment_status?: AdjustmentStatus;
@@ -408,6 +415,18 @@ export interface Transaction {
   quote_status?: string;
   quote_currency?: string;
   realised_pnl?: number;
+  realised_pnl_usd?: number | null;
+  realised_fx_rate?: number | null;
+  realised_fx_pair?: string | null;
+  realised_fx_provider?: string | null;
+  realised_fx_quote_time?: string | null;
+  realised_fx_status?: string | null;
+  fees_usd?: number | null;
+  fee_fx_rate?: number | null;
+  fee_fx_pair?: string | null;
+  fee_fx_provider?: string | null;
+  fee_fx_quote_time?: string | null;
+  fee_fx_status?: string | null;
   unit_cost?: number;
   cost_basis_added?: number;
   cost_basis_consumed?: number;
@@ -426,11 +445,11 @@ export interface TransactionRequest {
   intent: TransactionIntent;
   side?: Side;
   amount: number;
-  execution_price?: number | null;
   preview_id?: string;
-  currency: string;
+  currency?: string;
   fees: number;
-  trade_time: string;
+  close_all?: boolean;
+  close_quantity?: number | null;
   notes?: string | null;
   idempotency_key?: string | null;
 }
@@ -469,6 +488,9 @@ export interface TransactionPreviewResponse {
   max_sell_quantity?: number | null;
   max_close_amount?: number | null;
   remaining_holding_quantity?: number | null;
+  close_quantity?: number | null;
+  close_all?: boolean;
+  currency?: string;
   accounting_note?: string | null;
   warnings?: string[];
   price_note?: string;
@@ -491,9 +513,20 @@ export interface Position {
   average_cost: number;
   cost_basis: number;
   realised_pnl: number;
+  realised_pnl_usd?: number | null;
+  realised_pnl_usd_partial?: number;
+  unresolved_realised_conversions?: number;
   current_price: number | null;
   market_value: number | null;
   unrealized_pnl: number | null;
+  market_value_usd?: number | null;
+  cost_basis_usd?: number | null;
+  unrealized_pnl_usd?: number | null;
+  fees_total_usd?: number | null;
+  fees_total_usd_partial?: number;
+  unresolved_fee_conversions?: number;
+  usd_valuation_status?: string;
+  fx_conversion?: CurrencyConversionRate | null;
   return_pct: number | null;
   day_change: number | null;
   day_change_pct: number | null;
@@ -509,42 +542,47 @@ export interface Position {
 
 export interface CurrencySummary {
   currency: string;
-  total_invested: number;
-  market_value: number;
+  long_cost_basis: number;
+  short_proceeds_basis: number;
+  long_market_value: number;
+  short_market_value: number;
+  gross_market_value: number;
   unrealized_pnl: number;
   realized_pnl: number;
-  total_pnl: number;
-  unrealized_pnl_pct: number | null;
-  realized_pnl_pct: number | null;
-  total_pnl_pct: number | null;
+  transaction_fees: number;
   open_positions: number;
-  long_positions?: number;
-  short_positions?: number;
   closed_positions: number;
   priced_positions: number;
   unpriced_positions: number;
-  priced_long_positions?: number;
-  priced_short_positions?: number;
-  valuation_complete?: boolean;
-  priced_invested: number;
-  unpriced_invested: number;
-  short_proceeds_basis?: number;
-  priced_short_proceeds_basis?: number;
-  short_market_value?: number;
-  gross_market_value?: number;
-  transaction_fees: number;
-  latest_quote_at: string | null;
+  usd_rate: number | null;
+  usd_conversion_status: string;
+  usd_conversion_error?: string | null;
+}
+
+export interface CurrencyConversionRate {
+  base_currency: string;
+  target_currency: string;
+  rate_direction?: string;
+  pair?: string | null;
+  provider?: string | null;
+  rate: number | null;
+  observed_at?: string | null;
+  retrieved_at?: string | null;
+  age_seconds?: number | null;
+  status: string;
+  market_status?: string | null;
+  error?: string | null;
+  execution_usable?: boolean;
 }
 
 export interface PortfolioSummary {
-  base_currency: string;
-  currencies: CurrencySummary[];
-  currency_conversion: string;
-  note: string;
-  open_positions: number;
-  closed_positions: number;
-  instruments: number;
-  transactions: number;
+  ledger_revision: number;
+  markets: Record<string, { opening_notional: number; realised_pnl: number; net_profit: number | null; net_profit_pct: number | null }>;
+  total_trades_taken: number;
+  completed_trade_count: number;
+  combined_profit_factor: number | null;
+  profit_factor_status: 'finite' | 'infinite' | 'undefined' | 'incomplete';
+  profit_factor_result: 'finite' | 'infinite' | 'undefined';
 }
 
 export interface PositionsResponse {
@@ -592,7 +630,7 @@ export interface PositionDetailResponse {
   candles: Candle[];
   candle_source: string | null;
   candle_error: string | null;
-  currency_conversion: string;
+  ledger_revision: number;
   accounting_method: string;
 }
 

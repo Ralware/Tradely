@@ -237,6 +237,11 @@ export function NewsPage() {
               Company and instrument headlines from Yahoo Finance, with original publisher links.
             </p>
           </div>
+          <div className="flex items-center gap-3">
+          <Button size="sm" variant="secondary" icon="refresh" loading={loading} disabled={Boolean(dateRangeError)}
+            onClick={() => { setPage(1); setReloadToken(value => value + 1); }}>
+            Refresh news
+          </Button>
           <div className="text-right text-2xs text-terminal-muted">
             <div>
               {feed?.last_updated
@@ -246,6 +251,7 @@ export function NewsPage() {
                   : 'Waiting for Yahoo Finance cache'}
             </div>
             {feed?.stale ? <div className="mt-1 text-terminal-amber">Showing cached / refreshing data</div> : null}
+          </div>
           </div>
         </div>
 
@@ -301,11 +307,8 @@ export function NewsPage() {
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-semibold text-terminal-text">{candidate.name}</span>
                       <span className="mt-0.5 block truncate text-2xs text-terminal-muted">
-                        {candidate.symbol} · {candidate.exchange} · {candidate.instrument_type}
+                        {candidate.symbol}
                       </span>
-                    </span>
-                    <span className="shrink-0 rounded border border-terminal-border bg-terminal-panelAlt px-1.5 py-0.5 text-2xs text-terminal-accent">
-                      {candidate.market}
                     </span>
                   </button>
                 ))}
@@ -351,9 +354,6 @@ export function NewsPage() {
             <div className="mt-0.5 truncate text-sm font-semibold text-terminal-text">
               {heading}
               <span className="ml-1 text-xs font-medium text-terminal-accent">{selectedSymbol}</span>
-            </div>
-            <div className="mt-0.5 text-2xs text-terminal-muted">
-              {selectedInstrument?.exchange || feed?.exchange || ''} · Yahoo symbol {feed?.yahoo_symbol || selectedSymbol}
             </div>
           </div>
           <Button size="sm" variant="secondary" onClick={clearSelection}>

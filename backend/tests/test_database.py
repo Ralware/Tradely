@@ -114,6 +114,55 @@ def test_existing_sqlite_ledger_migrates_additive_intent_without_losing_rows(tmp
     assert inserted["intent"] == "SELL_SHORT"
 
 
+def test_v9_fx_migration_preserves_legacy_native_ledger_and_marks_usd_unresolved(tmp_path):
+    from app.core.database import SCHEMA_VERSION
+    from app.services.portfolio import build_ledger
+
+    path = tmp_path / "schema-v8.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """CREATE TABLE holding_transactions (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               symbol TEXT NOT NULL,
+               market TEXT NOT NULL,
+               side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+               quantity REAL NOT NULL,
+               price REAL NOT NULL,
+               trade_time TEXT NOT NULL,
+               currency TEXT NOT NULL,
+               fees REAL NOT NULL DEFAULT 0,
+               notes TEXT
+           )"""
+    )
+    connection.executemany(
+        """INSERT INTO holding_transactions
+           (symbol,market,side,quantity,price,trade_time,currency,fees)
+           VALUES('ABC','global',?,?,?,?,?,?)""",
+        [
+            ("BUY", 2, 100, "2026-01-01T00:00:00+00:00", "USD", 1),
+            ("SELL", 1, 110, "2026-01-02T00:00:00+00:00", "USD", 0),
+        ],
+    )
+    connection.execute("PRAGMA user_version = 8")
+    connection.commit()
+    connection.close()
+
+    db = Database(path)
+    rows = db.list_transactions()
+    ledger = build_ledger(rows)
+    assert len(rows) == 2
+    assert ledger.accounts["global:NASDAQ:ABC"].realised_pnl == 9.5
+    assert ledger.transactions[1]["realised_pnl"] == 9.5
+    assert all(row["realised_pnl_usd"] is None for row in rows)
+    assert all(row["fees_usd"] is None for row in rows)
+    assert "realised_fx_quote_time" in rows[0]
+    with db.connect() as migrated:
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 9
+        assert migrated.execute("SELECT COUNT(*) FROM holding_transactions").fetchone()[0] == 2
+    backup = db.latest_backup()
+    assert backup is not None and backup.exists()
+
+
 @pytest.mark.parametrize(("opening", "closing"), [("BUY", "SELL"), ("SELL_SHORT", "BUY_TO_COVER")])
 def test_subnanounit_oversell_rolls_back_before_fifo_reporting(tmp_path, opening, closing):
     from app.services.portfolio import build_ledger

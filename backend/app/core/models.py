@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.services.strategy_config import StrategyConfig
 
@@ -107,6 +107,18 @@ class HoldingTransaction(BaseModel):
     quote_status: str | None = None
     quote_currency: str | None = None
     idempotency_key: str | None = None
+    fees_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    fee_fx_rate: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    fee_fx_pair: str | None = None
+    fee_fx_provider: str | None = None
+    fee_fx_quote_time: datetime | None = None
+    fee_fx_status: str | None = None
+    realised_pnl_usd: float | None = Field(default=None, allow_inf_nan=False)
+    realised_fx_rate: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    realised_fx_pair: str | None = None
+    realised_fx_provider: str | None = None
+    realised_fx_quote_time: datetime | None = None
+    realised_fx_status: str | None = None
 
     @property
     def intent(self) -> TransactionIntent:
@@ -119,7 +131,7 @@ class HoldingTransaction(BaseModel):
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
 
-    @field_validator("quote_time")
+    @field_validator("quote_time", "fee_fx_quote_time", "realised_fx_quote_time")
     @classmethod
     def quote_time_utc(cls, value: datetime | None) -> datetime | None:
         if value is None:
@@ -137,27 +149,24 @@ class AmountTransactionRequest(BaseModel):
     New clients should send ``intent``; legacy ``side`` remains accepted.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     instrument_id: str = Field(min_length=3, max_length=120)
     intent: TransactionIntent = Field(validation_alias=AliasChoices("intent", "side"))
     amount: float = Field(gt=0, allow_inf_nan=False)
-    currency: str | None = None
     fees: float = Field(default=0, ge=0, allow_inf_nan=False)
-    trade_time: datetime
+    # Currency is accepted only for compatibility and must match the canonical
+    # provider metadata; it is never used to select accounting currency.
+    currency: str | None = None
     notes: str | None = Field(default=None, max_length=2000)
+    close_all: bool = False
+    close_quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=120)
-    execution_price: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     preview_id: str | None = Field(default=None, min_length=1, max_length=160)
 
     @property
     def side(self) -> TransactionIntent:
         return self.intent
-
-    @field_validator("trade_time")
-    @classmethod
-    def make_utc(cls, value: datetime) -> datetime:
-        if value.tzinfo is None:
-            return value.replace(tzinfo=UTC)
-        return value.astimezone(UTC)
 
     @field_validator("instrument_id")
     @classmethod

@@ -19,6 +19,9 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  const [reloadToken, setReloadToken] = useState(0);
+  useEffect(() => { setFeed(null); }, [instrumentId, symbol]);
+
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -30,7 +33,6 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
         .catch(() => { if (active && !controller.signal.aborted) setError(true); })
         .finally(() => { if (active && initial) setLoading(false); });
     };
-    setFeed(null);
     load(true);
     // Headlines are refreshed in the background so the preview stays live
     // without a full-page reload.
@@ -42,7 +44,7 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [instrumentId, symbol]);
+  }, [instrumentId, symbol, reloadToken]);
 
   function viewAll() {
     const params = new URLSearchParams({ news_instrument_id: instrumentId, news_symbol: symbol });
@@ -58,10 +60,15 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
             Stock News
           </h2>
         </div>
+        <div className="flex items-center gap-2">
+        <Button size="sm" variant="secondary" icon="refresh" loading={loading} onClick={() => setReloadToken(value => value + 1)}>
+          Refresh news
+        </Button>
         <Button size="sm" variant="secondary" onClick={viewAll}>
           View All
           <Icon name="chevronRight" size={12} />
         </Button>
+        </div>
       </header>
       {loading && !feed ? <p className="py-4 text-xs text-terminal-muted">Loading Yahoo Finance headlines…</p> : null}
       {error && !feed ? <p role="status" className="py-4 text-xs text-terminal-muted">Stock news is temporarily unavailable.</p> : null}

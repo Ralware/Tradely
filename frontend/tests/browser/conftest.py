@@ -27,6 +27,7 @@ def site(tmp_path_factory):
             "BACKUP_GIT_DIR": str(folder / "portable"), "BACKUP_LOCAL_DIR": str(folder / "local"),
             "BACKUP_ON_STARTUP": "false", "BACKUP_ON_SHUTDOWN": "false",
             "TRADINGVIEW_LIVE_SEARCH_ENABLED": "false",
+            "BINANCE_REST_QUOTE_FALLBACK_ENABLED": "false",
             "TRADINGVIEW_BRIDGE_URL": "http://127.0.0.1:1",
         }.items():
             patch.setenv(key, value)
@@ -49,7 +50,7 @@ def site(tmp_path_factory):
         def quotes(symbols):
             return {s: {"lp": 100, "prev_close_price": 95, "lp_time": int(datetime.now(UTC).timestamp()),
                         "delay": 0, "update_mode": "streaming",
-                        "currency_code": "INR" if s.startswith(("NSE:", "BSE:")) else "USD"}
+                        "currency_code": "INR" if s.startswith(("NSE:", "BSE:")) else "USDT" if s.endswith("USDT") else "USD"}
                     for s in symbols}, {}
 
         patch.setattr(market, "candles", candles)

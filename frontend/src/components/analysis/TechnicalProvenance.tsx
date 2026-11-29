@@ -22,8 +22,7 @@ export function TechnicalProvenance({ provenance, ratings }: {
         <span className="hidden text-2xs text-terminal-muted group-open:inline">Hide provenance</span>
       </summary>
       <div className="grid grid-cols-1 gap-x-6 border-t border-terminal-border px-3 py-2 sm:grid-cols-2 xl:grid-cols-3">
-        <InfoItem label="Instrument" value={`${provenance.symbol} · ${provenance.instrument_id ?? 'Unresolved ID'}`} />
-        <InfoItem label="Exchange / Market" value={`${provenance.exchange ?? '—'} · ${provenance.market}`} />
+        <InfoItem label="Instrument" value={provenance.symbol} />
         <InfoItem label="Timeframe" value={provenance.interval} />
         <InfoItem label="Candle Count" value={provenance.candle_count.toLocaleString()} />
         <InfoItem label="Latest Candle" value={formatDateTime(provenance.latest_candle_timestamp)} />

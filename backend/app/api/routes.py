@@ -6,6 +6,7 @@ import re
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
@@ -36,7 +37,8 @@ from app.services.indicators import compute_indicators
 from app.services.transaction_confirmation import (
     PREVIEW_LIFETIME_SECONDS, matches_saved_request, preview_identity, preview_problem, request_fingerprint,
 )
-from app.services.portfolio import detail_view, position_view, summary_view
+from app.services.portfolio import detail_view, position_view, performance_summary
+from app.services.quotes import verified_no_delay
 from app.services.technicals import build_technical_summary as build_conventional_summary
 from app.services.tv_technical_rating import (
     DEPENDENCY as TV_RATING_DEPENDENCY,
@@ -1145,7 +1147,7 @@ async def quote_stream(
                     break
                 try:
                     quotes = await asyncio.to_thread(
-                        quote_service.quotes_for, instruments
+                        quote_service.quotes_for, instruments, active=True
                     )
                 except Exception as exc:  # keep the stream alive on provider errors
                     payload = {"type": "error", "message": str(exc)}
@@ -1175,16 +1177,11 @@ def _portfolio_views(request: Request, *, force_quotes: bool = False) -> tuple[A
     revision, ledger, transactions = db.ledger_snapshot()
     open_accounts = [account for account in ledger.accounts.values() if account.is_open]
     quotes = request.app.state.quote_service.quotes_for(
-        [account.__dict__ for account in open_accounts], force=force_quotes
+        [account.__dict__ for account in open_accounts], force=force_quotes, active=True
     )
     quote_map = {quote.get("instrument_id"): quote for quote in quotes if quote.get("instrument_id")}
     positions = [position_view(account, quote_map.get(account.instrument_id)) for account in open_accounts]
-    summary = summary_view(
-        ledger,
-        quote_map,
-        base_currency=request.app.state.settings.default_account_currency,
-        transactions_count=len(transactions),
-    )
+    summary = performance_summary(ledger, positions)
     summary["ledger_revision"] = revision
     return ledger, positions, summary, transactions
 
@@ -1230,7 +1227,6 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
     try:
         instrument, quote, rules, calculation = _prepare_amount_transaction(request, transaction)
     except HTTPException:
-        # A simultaneous close may already have consumed the available balance.
         existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key or "")
         if existing:
             _check_saved_request(transaction, existing)
@@ -1240,13 +1236,15 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
         raise
     problem = preview_problem(transaction, instrument["currency"], revision, quote, calculation)
     if problem:
-        # A concurrent retry may have committed while the quote was being resolved.
         existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key or "")
         if existing:
             _check_saved_request(transaction, existing)
             return _transaction_saved_response(request, existing, duplicate=True)
         raise _preview_conflict(problem)
+
     quote_time = _quote_datetime(quote)
+    executed_at = datetime.now(UTC)
+    intent = transaction.intent
     try:
         saved, duplicate = db.add_transaction_once(HoldingTransaction(
             symbol=instrument["symbol"],
@@ -1257,12 +1255,12 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
             asset_type=instrument.get("asset_type"),
             provider=instrument.get("provider"),
             provider_symbol=instrument.get("provider_symbol"),
-            side=transaction.intent,
+            side=intent,
             amount=calculation["requested_amount"],
             actual_amount=calculation["actual_amount"],
             quantity=calculation["quantity"],
             price=quote["price"],
-            trade_time=transaction.trade_time,
+            trade_time=executed_at,
             currency=instrument["currency"],
             fees=transaction.fees,
             notes=transaction.notes,
@@ -1270,10 +1268,10 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
             quote_time=quote_time,
             quote_type=quote.get("quote_type"),
             quote_status=quote.get("freshness"),
-            quote_currency=quote.get("currency") or instrument["currency"],
+            quote_currency=quote.get("currency"),
             idempotency_key=transaction.idempotency_key,
         ), request_fingerprint=request_fingerprint(transaction, instrument["currency"]),
-            expected_revision=revision if transaction.preview_id else None)
+            expected_revision=revision)
         if duplicate:
             _check_saved_request(transaction, saved)
             return _transaction_saved_response(request, saved, duplicate=True)
@@ -1281,10 +1279,8 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
         raise _preview_conflict("preview_changed") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if not duplicate and (saved.get("intent") or saved["side"]) in {"BUY", "SELL_SHORT"}:
+    if not duplicate and intent in {"BUY", "SELL_SHORT"}:
         try:
-            # Held instruments are identifiable in the watchlist and deduplicated
-            # by canonical identity.
             db.add_watchlist(WatchlistItem(
                 symbol=saved["symbol"], market=saved["market"],
                 exchange=saved["exchange"] or None,
@@ -1299,7 +1295,6 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
         rules=rules, calculation=calculation, duplicate=duplicate,
     )
 
-
 def _quote_datetime(quote: dict[str, Any]) -> datetime | None:
     value = quote.get("quote_time")
     if not value:
@@ -1313,37 +1308,52 @@ def _quote_datetime(quote: dict[str, Any]) -> datetime | None:
     return parsed.astimezone(UTC)
 
 
-def _usable_transaction_quote(quote: dict[str, Any], instrument: dict[str, Any]) -> None:
+def _usable_transaction_quote(
+    quote: dict[str, Any],
+    instrument: dict[str, Any],
+    *,
+    max_age_seconds: int = 30,
+) -> None:
     if not quote or quote.get("price") is None:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "A usable market quote is required before recording this transaction. "
-                f"{quote.get('error') if quote else 'Quote unavailable'}"
-            ),
-        )
+        raise HTTPException(status_code=422, detail=(
+            "A usable current market-reference quote is required before recording this transaction. "
+            f"{quote.get('error') if quote else 'Quote unavailable'}"
+        ))
+    if quote.get("instrument_id") != instrument.get("instrument_id"):
+        raise HTTPException(status_code=422, detail="Quote identity does not match the selected instrument")
+    if quote.get("provider_symbol") and quote.get("provider_symbol") != instrument.get("provider_symbol"):
+        raise HTTPException(status_code=422, detail="Provider quote symbol does not match the selected instrument")
+    expected_currency = str(instrument.get("currency") or "").upper()
     quote_currency = str(quote.get("currency") or "").upper()
-    instrument_currency = str(instrument.get("currency") or "").upper()
-    if quote_currency and instrument_currency and quote_currency != instrument_currency:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"Quote currency {quote_currency} does not match instrument currency "
-                f"{instrument_currency}"
-            ),
-        )
+    if expected_currency not in {"INR", "USD", "USDT"} or quote_currency != expected_currency:
+        raise HTTPException(status_code=422, detail="Provider quote currency does not match verified instrument currency")
     freshness = str(quote.get("freshness") or "").lower()
     quote_type = str(quote.get("quote_type") or "").lower()
-    if freshness in {"stale", "unavailable", "cached"} or quote_type in {
-        "stale", "unavailable", "cached",
-    }:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "The latest provider quote is stale or unavailable. Recording is disabled "
-                "until a usable quote can be verified."
-            ),
-        )
+    if quote.get("market_status") not in {"open", "24/7", "24/7 market"}:
+        raise HTTPException(status_code=422, detail="Market is closed or outside its current session; no transaction was recorded.")
+    if quote.get("is_tradable") is False:
+        raise HTTPException(status_code=422, detail="Provider marks this instrument as not tradable; no transaction was recorded.")
+    session = str(quote.get("provider_session") or "").strip().lower()
+    if session in {"out_of_session", "closed", "close", "pre_market", "post_market"}:
+        raise HTTPException(status_code=422, detail="Provider reports a closed or extended session; no transaction was recorded.")
+    delay = quote.get("delay_seconds")
+    update_mode = str(quote.get("update_mode") or "").strip().lower()
+    if not verified_no_delay(quote):
+        raise HTTPException(status_code=422, detail="Provider delay status cannot be verified; no transaction was recorded.")
+    try:
+        if (delay is not None and float(delay) > 0) or "delay" in update_mode:
+            raise HTTPException(status_code=422, detail="Delayed quotes cannot be used for transaction recording.")
+        price = Decimal(str(quote.get("price")))
+        if not price.is_finite() or price <= 0:
+            raise HTTPException(status_code=422, detail="Provider quote price must be finite and positive.")
+    except (TypeError, ValueError, ArithmeticError) as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status_code=422, detail="Provider quote price or delay metadata is invalid.") from exc
+    quote_time = _quote_datetime(quote)
+    age = (datetime.now(UTC) - quote_time).total_seconds() if quote_time else None
+    if freshness != "live" or quote_type != "real_time" or age is None or age < -5 or age > max_age_seconds:
+        raise HTTPException(status_code=422, detail="A fresh, verified real-time provider observation is required; no transaction was recorded.")
 
 
 def _prepare_amount_transaction(
@@ -1353,29 +1363,26 @@ def _prepare_amount_transaction(
     instrument = db.instrument_for_id(payload.instrument_id)
     if instrument is None:
         raise HTTPException(status_code=404, detail=f"Unknown instrument {payload.instrument_id}")
-    if payload.currency and payload.currency != instrument["currency"]:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"Currency {payload.currency} does not match instrument currency "
-                f"{instrument['currency']}"
-            ),
-        )
     try:
-        if payload.execution_price is not None:
-            quote = {**instrument, "price": payload.execution_price, "provider": "User-entered execution",
-                     "quote_type": "execution", "freshness": "historical",
-                     "quote_time": payload.trade_time.isoformat()}
-        else:
-            quote = request.app.state.quote_service.quote_for_transaction(
-                instrument, payload.trade_time, force=fresh_quote
-            )
+        verified = canonical_instrument(
+            instrument["symbol"], instrument["market"], exchange=instrument.get("exchange") or None
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Instrument metadata cannot be verified: {exc}") from exc
+    native_currency = verified.currency.upper()
+    stored_currency = str(instrument.get("currency") or "").upper()
+    if native_currency not in {"INR", "USD", "USDT"} or stored_currency != native_currency:
+        raise HTTPException(status_code=422, detail="Instrument currency does not match verified exchange/provider metadata.")
+    if payload.currency and payload.currency != native_currency:
+        raise HTTPException(status_code=422, detail=f"Currency is fixed by instrument metadata ({native_currency}).")
+    try:
+        quote = request.app.state.quote_service.quote_for(
+            instrument, force=fresh_quote, active=True
+        )
     except Exception as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unable to obtain a transaction reference quote: {exc}",
-        ) from exc
-    _usable_transaction_quote(quote, instrument)
+        raise HTTPException(status_code=422, detail=f"Unable to obtain a current provider quote: {exc}") from exc
+    max_age = int(getattr(request.app.state.settings, "portfolio_execution_max_quote_age_seconds", 30))
+    _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
     try:
         rules = request.app.state.quote_service.trading_rules_for(instrument)
     except Exception:
@@ -1384,49 +1391,62 @@ def _prepare_amount_transaction(
         from app.core.trading_rules import default_trading_rules
         rules = default_trading_rules(instrument)
     intent = payload.intent
+    evaluated_at = datetime.now(UTC)
     long_available, short_available = db.available_balances(
-        instrument["instrument_id"], instrument["currency"], payload.trade_time
+        instrument["instrument_id"], native_currency, evaluated_at
     )
     if intent == "BUY" and short_available > HOLDING_QUANTITY_TOLERANCE:
-        raise HTTPException(
-            status_code=422,
-            detail="BUY cannot reverse an open SHORT exposure; use BUY_TO_COVER first",
-        )
+        raise HTTPException(status_code=422, detail="BUY cannot reverse an open SHORT exposure; use BUY_TO_COVER first")
     if intent == "SELL_SHORT" and long_available > HOLDING_QUANTITY_TOLERANCE:
-        raise HTTPException(
-            status_code=422,
-            detail="SELL_SHORT cannot reverse an open LONG exposure; use SELL first",
-        )
+        raise HTTPException(status_code=422, detail="SELL_SHORT cannot reverse an open LONG exposure; use SELL first")
 
-    available = None
-    if intent == "SELL":
-        available = long_available
-    elif intent == "BUY_TO_COVER":
-        available = short_available
-    try:
-        calculation = calculate_amount_transaction(
-            side="SELL" if intent in {"SELL", "BUY_TO_COVER"} else "BUY",
-            requested_amount=payload.amount,
-            price=float(quote["price"]),
-            rules=rules,
-            available_quantity=available,
-            fees=payload.fees,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    available = long_available if intent == "SELL" else short_available if intent == "BUY_TO_COVER" else None
+    if payload.close_all and payload.close_quantity is not None:
+        raise HTTPException(status_code=422, detail="Choose either full close or a specific close quantity, not both.")
+    if payload.close_all or payload.close_quantity is not None:
+        if intent not in {"SELL", "BUY_TO_COVER"} or available is None or available <= HOLDING_QUANTITY_TOLERANCE:
+            raise HTTPException(status_code=422, detail="An open position is required for a close.")
+        available_decimal = Decimal(str(available))
+        exact_quantity = available_decimal if payload.close_all else Decimal(str(payload.close_quantity))
+        tolerance = Decimal(str(HOLDING_QUANTITY_TOLERANCE))
+        if exact_quantity <= 0 or exact_quantity > available_decimal + tolerance:
+            raise HTTPException(status_code=422, detail="Close quantity exceeds the available position.")
+        if abs(exact_quantity - available_decimal) <= tolerance:
+            exact_quantity = available_decimal
+        exact_notional = exact_quantity * Decimal(str(quote["price"]))
+        remaining_quantity = max(Decimal(0), available_decimal - exact_quantity)
+        calculation = {
+            "quantity": float(exact_quantity), "actual_amount": float(exact_notional),
+            "remaining_amount": 0.0, "requested_amount": float(exact_notional),
+            "fees": payload.fees, "total_cash_cost": None, "net_proceeds": None,
+            "available_quantity": float(available_decimal),
+            "max_sell_amount": float(available_decimal * Decimal(str(quote["price"]))),
+            "max_sell_quantity": float(available_decimal),
+            "remaining_holding_quantity": float(remaining_quantity),
+            "close_quantity": float(exact_quantity), "close_all": bool(payload.close_all),
+            "rules": rules.model_dump(mode="json"),
+        }
+    else:
+        try:
+            calculation = calculate_amount_transaction(
+                side="SELL" if intent in {"SELL", "BUY_TO_COVER"} else "BUY",
+                requested_amount=payload.amount,
+                price=float(quote["price"]),
+                rules=rules,
+                available_quantity=available,
+                fees=payload.fees,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     calculation["intent"] = intent
     calculation["reference_notional"] = calculation["actual_amount"]
     if intent in {"SELL_SHORT", "BUY_TO_COVER"}:
         calculation["total_cash_cost"] = None
         calculation["net_proceeds"] = None
-        calculation["accounting_note"] = (
-            "Reference notional for manual exposure accounting; this is not an execution "
-            "or settlement amount."
-        )
+        calculation["accounting_note"] = "Reference notional for manual exposure accounting; this is not an execution or settlement amount."
     if intent == "BUY_TO_COVER":
         calculation["max_close_amount"] = calculation.get("max_sell_amount")
     return instrument, quote, rules, calculation
-
 
 def _transaction_saved_response(
     request: Request,
@@ -1442,6 +1462,10 @@ def _transaction_saved_response(
     instrument = instrument or db.get_instrument(saved.get("instrument_id") or "") or {}
     ledger, positions, summary, transactions = _portfolio_views(request)
     account = ledger.accounts.get(saved.get("instrument_id") or "")
+    accounting_row = next(
+        (row for row in ledger.transactions if int(row.get("id") or 0) == int(saved.get("id") or 0)),
+        {},
+    )
     position = next((row for row in positions if row["instrument_id"] == saved["instrument_id"]), None)
     if position is None and account:
         position = position_view(account, quote)
@@ -1451,6 +1475,7 @@ def _transaction_saved_response(
             "intent": saved.get("intent") or saved.get("side"),
             "amount": saved.get("amount") or None,
             "actual_amount": saved.get("actual_amount") or None,
+            "realised_pnl": accounting_row.get("realised_pnl", 0.0),
         },
         "instrument": instrument or None,
         "quote": _quote_payload(instrument, quote) if quote else None,
@@ -1508,20 +1533,10 @@ def preview_amount_transaction(
             "spot_borrow_claims": False,
         }
     warnings: list[str] = []
-    if quote.get("quote_type") == "historical":
-        warnings.append(
-            "Historical entry: quantity uses the provider price at or before the selected "
-            "transaction time. The current market price was not substituted."
-        )
     if calculation["remaining_amount"] > 0:
         warnings.append(
             f"{instrument['currency']} {calculation['remaining_amount']:.8g} remains "
             "unallocated after quantity rounding."
-        )
-    if quote.get("quote_type") in {"end_of_day", "last_available"}:
-        warnings.append(
-            "This market is not streaming real-time prices in the configured feed. "
-            "The quote timestamp and status are shown above."
         )
     issued = int(datetime.now(UTC).timestamp())
     created = datetime.fromtimestamp(issued, UTC)
@@ -1622,7 +1637,7 @@ def portfolio_position_detail(
     if account is None:
         raise HTTPException(status_code=404, detail=f"No ledger history for {instrument_id}")
 
-    quote = request.app.state.quote_service.quote_for(account.__dict__, force=force)
+    quote = request.app.state.quote_service.quote_for(account.__dict__, force=force, active=True)
     detail = detail_view(account, quote)
     candles: list[dict[str, Any]] = []
     candle_source: str | None = None
@@ -1640,7 +1655,6 @@ def portfolio_position_detail(
         "candle_source": candle_source,
         "ledger_revision": revision,
         "candle_error": candle_error,
-        "currency_conversion": "unavailable",
         "accounting_method": "FIFO with fees allocated per unit",
         "mode": "manual-research-exposure-ledger",
         "purpose": "research/manual exposure tracking only",

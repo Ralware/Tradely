@@ -8,7 +8,6 @@ const request: TransactionRequest = {
   amount: 100,
   currency: 'USDT',
   fees: 0,
-  trade_time: '2026-02-01T09:30:00.000Z',
   notes: null,
   idempotency_key: 'preview-key-1',
 };
@@ -56,8 +55,8 @@ describe('amount-based transaction client', () => {
       amount: 100,
       currency: 'USDT',
       fees: 0,
-      trade_time: '2026-02-01T09:30:00.000Z',
     });
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('trade_time');
     expect(preview.quantity).toBe(0.001);
   });
 

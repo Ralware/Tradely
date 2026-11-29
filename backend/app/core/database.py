@@ -24,7 +24,7 @@ from app.core.models import (
     WatchlistItem,
 )
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 _CATALOGUE_COLUMNS: dict[str, str] = {
     "display_name": "TEXT NOT NULL DEFAULT ''",
     "base_currency": "TEXT NOT NULL DEFAULT ''",
@@ -598,6 +598,20 @@ class Database:
             "request_fingerprint": "TEXT NOT NULL DEFAULT ''",
             "resolution_status": "TEXT NOT NULL DEFAULT 'resolved'",
             "intent": "TEXT NOT NULL DEFAULT ''",
+            # Nullable by design: legacy native P&L/fees are not backfilled
+            # with today's FX rate and remain explicitly unresolved in USD.
+            "fees_usd": "REAL",
+            "fee_fx_rate": "REAL",
+            "fee_fx_pair": "TEXT",
+            "fee_fx_provider": "TEXT",
+            "fee_fx_quote_time": "TEXT",
+            "fee_fx_status": "TEXT",
+            "realised_pnl_usd": "REAL",
+            "realised_fx_rate": "REAL",
+            "realised_fx_pair": "TEXT",
+            "realised_fx_provider": "TEXT",
+            "realised_fx_quote_time": "TEXT",
+            "realised_fx_status": "TEXT",
         }
         for column, definition in transaction_columns.items():
             self._add_column(connection, "holding_transactions", column, definition)
@@ -1314,22 +1328,36 @@ class Database:
                 actual_amount = transaction.quantity * transaction.price
             side = transaction.side
             legacy_side = "BUY" if side in {"BUY", "BUY_TO_COVER"} else "SELL"
+            columns = (
+                "symbol, market, side, intent, quantity, price, trade_time, currency, fees, notes, "
+                "instrument_id, instrument_name, exchange, asset_type, provider, provider_symbol, "
+                "amount, actual_amount, quote_provider, quote_time, quote_type, quote_status, "
+                "quote_currency, idempotency_key, request_fingerprint, fees_usd, fee_fx_rate, "
+                "fee_fx_pair, fee_fx_provider, fee_fx_quote_time, fee_fx_status, realised_pnl_usd, "
+                "realised_fx_rate, realised_fx_pair, realised_fx_provider, realised_fx_quote_time, "
+                "realised_fx_status"
+            )
+            values = (
+                instrument.symbol, instrument.market, legacy_side, side,
+                transaction.quantity, transaction.price, transaction.trade_time.isoformat(),
+                instrument.currency, transaction.fees, transaction.notes,
+                instrument.instrument_id, instrument.name, instrument.exchange,
+                instrument.asset_type, instrument.provider, instrument.provider_symbol,
+                amount, actual_amount, transaction.quote_provider or "",
+                transaction.quote_time.isoformat() if transaction.quote_time else None,
+                transaction.quote_type or "", transaction.quote_status or "",
+                transaction.quote_currency or "", transaction.idempotency_key or "", request_fingerprint,
+                transaction.fees_usd, transaction.fee_fx_rate, transaction.fee_fx_pair,
+                transaction.fee_fx_provider,
+                transaction.fee_fx_quote_time.isoformat() if transaction.fee_fx_quote_time else None,
+                transaction.fee_fx_status, transaction.realised_pnl_usd, transaction.realised_fx_rate,
+                transaction.realised_fx_pair, transaction.realised_fx_provider,
+                transaction.realised_fx_quote_time.isoformat() if transaction.realised_fx_quote_time else None,
+                transaction.realised_fx_status,
+            )
             cursor = connection.execute(
-                """INSERT INTO holding_transactions
-                   (symbol, market, side, intent, quantity, price, trade_time, currency, fees, notes,
-                    instrument_id, instrument_name, exchange, asset_type, provider, provider_symbol,
-                    amount, actual_amount, quote_provider, quote_time, quote_type, quote_status,
-                    quote_currency, idempotency_key, request_fingerprint)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (instrument.symbol, instrument.market, legacy_side, side,
-                 transaction.quantity, transaction.price, transaction.trade_time.isoformat(),
-                 instrument.currency, transaction.fees, transaction.notes,
-                 instrument.instrument_id, instrument.name, instrument.exchange,
-                 instrument.asset_type, instrument.provider, instrument.provider_symbol,
-                 amount, actual_amount, transaction.quote_provider or "",
-                 transaction.quote_time.isoformat() if transaction.quote_time else None,
-                 transaction.quote_type or "", transaction.quote_status or "",
-                 transaction.quote_currency or "", transaction.idempotency_key or "", request_fingerprint),
+                f"INSERT INTO holding_transactions ({columns}) VALUES ({','.join('?' for _ in values)})",
+                values,
             )
             row = connection.execute(
                 "SELECT * FROM holding_transactions WHERE id=?", (cursor.lastrowid,)

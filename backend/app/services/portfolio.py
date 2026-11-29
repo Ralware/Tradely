@@ -8,10 +8,12 @@ these values; it only renders this module's output.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal, getcontext
 from typing import Any
 
 from app.core.models import HOLDING_QUANTITY_TOLERANCE
+from app.services.quotes import verified_no_delay
 
 getcontext().prec = 28
 
@@ -61,10 +63,17 @@ class Account:
     quantity: Decimal = _ZERO
     cost_basis: Decimal = _ZERO
     realised_pnl: Decimal = _ZERO
+    realised_pnl_usd: Decimal = _ZERO
+    converted_fees_usd: Decimal = _ZERO
+    unresolved_realised_conversions: int = 0
+    unresolved_fee_conversions: int = 0
     total_bought: Decimal = _ZERO
     total_sold: Decimal = _ZERO
     buy_fees: Decimal = _ZERO
     sell_fees: Decimal = _ZERO
+    opening_notional: Decimal = _ZERO
+    lifecycle_notional: Decimal = _ZERO
+    realised_at_open: Decimal = _ZERO
     long_lots: list[Lot] = field(default_factory=list)
     short_lots: list[Lot] = field(default_factory=list)
     transactions: list[dict[str, Any]] = field(default_factory=list)
@@ -98,6 +107,7 @@ class Account:
 
 @dataclass
 class Ledger:
+    performance: dict[str, Any]
     accounts: dict[str, Account]
     transactions: list[dict[str, Any]]
 
@@ -131,6 +141,8 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
     accounts: dict[str, Account] = {}
     rows: list[dict[str, Any]] = []
 
+    trades = completed = invalid = 0
+    wins = losses = _ZERO
     ordered = sorted(
         transactions,
         key=lambda row: (str(row.get("trade_time") or ""), int(row.get("id") or 0)),
@@ -173,11 +185,24 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             "quote_status": row.get("quote_status") or "",
             "quote_currency": row.get("quote_currency") or "",
             "realised_pnl": 0.0,
+            "fees_usd": row.get("fees_usd"),
+            "fee_fx_rate": row.get("fee_fx_rate"),
+            "fee_fx_pair": row.get("fee_fx_pair"),
+            "fee_fx_provider": row.get("fee_fx_provider"),
+            "fee_fx_quote_time": row.get("fee_fx_quote_time"),
+            "fee_fx_status": row.get("fee_fx_status"),
+            "realised_pnl_usd": row.get("realised_pnl_usd"),
+            "realised_fx_rate": row.get("realised_fx_rate"),
+            "realised_fx_pair": row.get("realised_fx_pair"),
+            "realised_fx_provider": row.get("realised_fx_provider"),
+            "realised_fx_quote_time": row.get("realised_fx_quote_time"),
+            "realised_fx_status": row.get("realised_fx_status"),
         }
 
         if quantity <= _ZERO:
             continue
 
+        was_open = account.is_open
         if side == "BUY":
             if account.position_side == "SHORT":
                 raise ValueError(
@@ -197,7 +222,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
                 )
             )
             account.quantity += quantity
-            account.cost_basis += quantity * unit_cost
+            account.cost_basis += quantity * price + fees
             account.total_bought += quantity
             account.buy_fees += fees
             output["cost_basis_added"] = _round(quantity * unit_cost)
@@ -207,9 +232,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
                 raise ValueError(
                     f"Ledger contains a sell larger than recorded holdings for {fields['symbol']}"
                 )
-            proceeds_per_unit = price - (fees / quantity)
             remaining = quantity
-            realised = _ZERO
             consumed_cost = _ZERO
             while remaining > _EPSILON:
                 if not account.long_lots:
@@ -218,7 +241,6 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
                     )
                 lot = account.long_lots[0]
                 consumed = min(remaining, lot.quantity)
-                realised += consumed * (proceeds_per_unit - lot.unit_cost)
                 consumed_cost += consumed * lot.unit_cost
                 lot.quantity -= consumed
                 remaining -= consumed
@@ -227,6 +249,9 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             account.quantity -= quantity
             if abs(account.quantity) <= _EPSILON:
                 account.quantity = _ZERO
+            if account.quantity == _ZERO:
+                consumed_cost = account.cost_basis
+            realised = quantity * price - fees - consumed_cost
             account.cost_basis -= consumed_cost
             if account.quantity == _ZERO:
                 account.cost_basis = _ZERO
@@ -235,7 +260,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             account.sell_fees += fees
             output["realised_pnl"] = _round(realised)
             output["cost_basis_consumed"] = _round(consumed_cost)
-            output["proceeds"] = _round(quantity * proceeds_per_unit)
+            output["proceeds"] = _round(quantity * price - fees)
         elif side == "SELL_SHORT":
             if account.position_side == "LONG":
                 raise ValueError(
@@ -254,7 +279,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
                 )
             )
             account.quantity -= quantity
-            account.cost_basis += quantity * net_proceeds_per_unit
+            account.cost_basis += quantity * price - fees
             account.total_sold += quantity
             account.sell_fees += fees
             output["cost_basis_added"] = _round(quantity * net_proceeds_per_unit)
@@ -266,9 +291,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
                     f"Ledger contains a cover larger than recorded short holdings for "
                     f"{fields['symbol']}"
                 )
-            cover_cost_per_unit = price + (fees / quantity)
             remaining = quantity
-            realised = _ZERO
             consumed_proceeds = _ZERO
             while remaining > _EPSILON:
                 if not account.short_lots:
@@ -278,7 +301,6 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
                     )
                 lot = account.short_lots[0]
                 consumed = min(remaining, lot.quantity)
-                realised += consumed * (lot.unit_cost - cover_cost_per_unit)
                 consumed_proceeds += consumed * lot.unit_cost
                 lot.quantity -= consumed
                 remaining -= consumed
@@ -287,6 +309,9 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             account.quantity += quantity
             if abs(account.quantity) <= _EPSILON:
                 account.quantity = _ZERO
+            if account.quantity == _ZERO:
+                consumed_proceeds = account.cost_basis
+            realised = consumed_proceeds - (quantity * price + fees)
             account.cost_basis -= consumed_proceeds
             if account.quantity == _ZERO:
                 account.cost_basis = _ZERO
@@ -295,47 +320,128 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             account.buy_fees += fees
             output["realised_pnl"] = _round(realised)
             output["cost_basis_consumed"] = _round(consumed_proceeds)
-            output["cover_cost"] = _round(quantity * cover_cost_per_unit)
+            output["cover_cost"] = _round(quantity * price + fees)
         else:
             raise ValueError(f"Unsupported transaction intent: {side}")
 
+        if side in {"BUY", "SELL_SHORT"}:
+            if not was_open:
+                trades += 1
+                account.lifecycle_notional = _ZERO
+                account.realised_at_open = account.realised_pnl
+            gross = quantity * price
+            account.lifecycle_notional += gross
+            account.opening_notional += gross
+        elif not account.is_open:
+            completed += 1
+            if account.lifecycle_notional > 0:
+                result = (account.realised_pnl - account.realised_at_open) * 100 / account.lifecycle_notional
+                wins += max(_ZERO, result)
+                losses += max(_ZERO, -result)
+            else:
+                invalid += 1
+
+        if row.get("fees_usd") is not None:
+            account.converted_fees_usd += _decimal(row.get("fees_usd"))
+        elif fees > _ZERO:
+            account.unresolved_fee_conversions += 1
+        if side in {"SELL", "BUY_TO_COVER"}:
+            if row.get("realised_pnl_usd") is not None:
+                account.realised_pnl_usd += _decimal(row.get("realised_pnl_usd"))
+            else:
+                account.unresolved_realised_conversions += 1
         account.transactions.append(output)
         rows.append(output)
 
-    return Ledger(accounts=accounts, transactions=rows)
+    status = "finite" if losses else "infinite" if wins else "undefined"
+    performance = {
+        "total_trades_taken": trades,
+        "completed_trade_count": completed,
+        "combined_profit_factor": float(wins / losses) if losses else None,
+        "profit_factor_status": "incomplete" if invalid else status,
+        "profit_factor_result": status,
+    }
+    return Ledger(accounts=accounts, transactions=rows, performance=performance)
 
 
 def _quote_price(account: Account, quote: dict[str, Any] | None) -> tuple[Decimal | None, str | None]:
     if not quote:
         return None, "No market quote is available"
+    if quote.get("instrument_id") != account.instrument_id:
+        return None, "Quote identity does not match the recorded instrument"
     if quote.get("price") is None:
         return None, quote.get("error") or "Market price unavailable"
-    quote_currency = (quote.get("currency") or "").upper()
-    if quote_currency and quote_currency != account.currency:
-        return None, (
-            f"Quote currency {quote_currency} does not match holding currency {account.currency}"
-        )
-    price = _decimal(quote["price"])
+    quote_currency = str(quote.get("currency") or "").upper()
+    if quote_currency != account.currency:
+        return None, f"Quote currency {quote_currency or 'unknown'} does not match native {account.currency}"
+    if quote.get("freshness") != "live" or quote.get("quote_type") != "real_time":
+        return None, "A current real-time quote is required for live valuation"
+    if quote.get("market_status") not in {"open", "24/7", "24/7 market"}:
+        return None, "A current in-session quote is required for live valuation"
+    if quote.get("is_tradable") is False:
+        return None, "Provider marks this instrument as not tradable"
+    session = str(quote.get("provider_session") or "").lower()
+    if session in {"out_of_session", "closed", "close", "pre_market", "post_market"}:
+        return None, "Provider session is closed or extended"
+    delay = quote.get("delay_seconds")
+    update_mode = str(quote.get("update_mode") or "").strip().lower()
+    if not verified_no_delay(quote):
+        return None, "Provider delay status is unavailable"
+    try:
+        if (delay is not None and float(delay) > 0) or "delay" in update_mode:
+            return None, "Provider quote is delayed"
+    except (TypeError, ValueError):
+        return None, "Provider delay status is unavailable"
+    quote_time = quote.get("quote_time")
+    try:
+        parsed_time = datetime.fromisoformat(str(quote_time).replace("Z", "+00:00"))
+        if parsed_time.tzinfo is None:
+            parsed_time = parsed_time.replace(tzinfo=UTC)
+        age_seconds = (datetime.now(UTC) - parsed_time.astimezone(UTC)).total_seconds()
+    except (TypeError, ValueError):
+        return None, "Provider observation timestamp is unavailable"
+    if age_seconds < -5 or age_seconds > 60:
+        return None, "Provider observation is in the future or older than 60 seconds"
+    try:
+        price = _decimal(quote["price"])
+    except Exception:
+        return None, "Market price is invalid"
     if not price.is_finite() or price <= 0:
         return None, "Market price must be finite and positive"
     return price, None
 
 
-def position_view(account: Account, quote: dict[str, Any] | None) -> dict[str, Any]:
+def _live_fx_rate(rate: dict[str, Any] | None) -> Decimal | None:
+    if not rate or rate.get("status") != "live" or not rate.get("execution_usable"):
+        return None
+    try:
+        value = _decimal(rate.get("rate"))
+    except Exception:
+        return None
+    return value if value.is_finite() and value > 0 else None
+
+
+def position_view(
+    account: Account,
+    quote: dict[str, Any] | None,
+    fx_rate: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     quantity = account.quantity
     price, price_error = _quote_price(account, quote)
     market_value = price * abs(quantity) if price is not None else None
     unrealised = (
         (account.cost_basis - market_value if account.position_side == "SHORT"
          else market_value - account.cost_basis)
-        if market_value is not None
-        else None
+        if market_value is not None else None
     )
     return_pct = (
         (unrealised / account.cost_basis) * 100
-        if unrealised is not None and account.cost_basis > _EPSILON
-        else None
+        if unrealised is not None and account.cost_basis > _EPSILON else None
     )
+    rate = _live_fx_rate(fx_rate)
+    market_value_usd = market_value * rate if market_value is not None and rate is not None else None
+    cost_basis_usd = account.cost_basis * rate if rate is not None else None
+    unrealised_usd = unrealised * rate if unrealised is not None and rate is not None else None
     payload: dict[str, Any] = {
         "instrument_id": account.instrument_id,
         "symbol": account.symbol,
@@ -348,170 +454,241 @@ def position_view(account: Account, quote: dict[str, Any] | None) -> dict[str, A
         "provider_symbol": account.provider_symbol,
         "position_side": account.position_side,
         "direction": account.position_side,
-        "cost_basis_type": (
-            "net_short_opening_proceeds"
-            if account.position_side == "SHORT"
-            else "long_acquisition_cost"
-        ),
+        "cost_basis_type": "net_short_opening_proceeds" if account.position_side == "SHORT" else "long_acquisition_cost",
         "quantity": _round(quantity),
         "absolute_quantity": _round(abs(quantity)),
         "average_cost": _round(account.average_cost),
         "cost_basis": _round(account.cost_basis),
         "realised_pnl": _round(account.realised_pnl),
+        "realised_pnl_usd": None if account.unresolved_realised_conversions else _round(account.realised_pnl_usd),
+        "realised_pnl_usd_partial": _round(account.realised_pnl_usd),
+        "unresolved_realised_conversions": account.unresolved_realised_conversions,
         "current_price": _round(price) if price is not None else None,
         "market_value": _round(market_value) if market_value is not None else None,
         "unrealized_pnl": _round(unrealised) if unrealised is not None else None,
         "return_pct": _round(return_pct, "0.00000001") if return_pct is not None else None,
+        "market_value_usd": _round(market_value_usd) if market_value_usd is not None else None,
+        "cost_basis_usd": _round(cost_basis_usd) if cost_basis_usd is not None else None,
+        "unrealized_pnl_usd": _round(unrealised_usd) if unrealised_usd is not None else None,
         "day_change": quote.get("day_change") if quote else None,
         "day_change_pct": quote.get("day_change_pct") if quote else None,
         "total_bought": _round(account.total_bought),
         "total_sold": _round(account.total_sold),
         "fees_total": _round(account.fees_total),
+        "fees_total_usd": None if account.unresolved_fee_conversions else _round(account.converted_fees_usd),
+        "fees_total_usd_partial": _round(account.converted_fees_usd),
+        "unresolved_fee_conversions": account.unresolved_fee_conversions,
         "buy_fees": _round(account.buy_fees),
         "sell_fees": _round(account.sell_fees),
         "lot_count": len(account.lots),
+        "quote": quote,
+        "valuation_error": price_error,
+        "fx_conversion": fx_rate,
+        "usd_valuation_status": (
+            "live" if (market_value is not None and rate is not None)
+            else "missing_live_quote" if market_value is None
+            else (fx_rate or {}).get("status", "unavailable")
+        ),
         "purpose": "research/manual exposure tracking only",
         "order_execution": False,
         "spot_borrow_claims": False,
-        "quote": quote,
-        "valuation_error": price_error,
     }
     return payload
+
+
+def performance_summary(ledger: Ledger, positions: list[dict[str, Any]]) -> dict[str, Any]:
+    markets = {}
+    for currency in ("INR", "USD", "USDT"):
+        accounts = [a for a in ledger.accounts.values() if a.currency == currency]
+        gross = sum((a.opening_notional for a in accounts), _ZERO)
+        realised = sum((a.realised_pnl for a in accounts), _ZERO)
+        marks = [p["unrealized_pnl"] for p in positions if p["currency"] == currency]
+        net = None if None in marks else realised + sum(map(_decimal, marks))
+        markets[currency] = {
+            "opening_notional": float(gross), "realised_pnl": float(realised),
+            "net_profit": _float(net),
+            "net_profit_pct": _float(net * 100 / gross) if net is not None and gross > 0 else None,
+        }
+    return {**ledger.performance, "markets": markets}
 
 
 def summary_view(
     ledger: Ledger,
     quotes: dict[str, dict[str, Any]],
     *,
-    base_currency: str,
+    base_currency: str = "USD",
     transactions_count: int,
+    fx_rates: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    currencies: dict[str, dict[str, Any]] = {}
+    """Build native breakdowns and an explicitly complete-or-partial USD overview."""
+    rates = fx_rates or {"USD": {"rate": 1.0, "status": "live", "execution_usable": True}}
+    native: dict[str, dict[str, Any]] = {}
+    usd_partial = {
+        "long_cost_basis": _ZERO, "short_proceeds_basis": _ZERO,
+        "long_market_value": _ZERO, "short_market_value": _ZERO,
+        "gross_market_value": _ZERO, "unrealized_pnl": _ZERO,
+    }
+    unpriced_positions = 0
+    missing_fx_positions = 0
+    latest_quote_at = None
+    open_positions = 0
+    closed_positions = 0
+    unresolved_realized = 0
+    unresolved_fees = 0
+    realized_usd_known = _ZERO
+    fees_usd_known = _ZERO
+
     for account in ledger.accounts.values():
-        bucket = currencies.setdefault(account.currency, {
-            "currency": account.currency,
-            "total_invested": _ZERO,
-            "market_value": _ZERO,
-            "unrealized_pnl": _ZERO,
-            "realized_pnl": _ZERO,
-            "total_pnl": _ZERO,
-            "open_positions": 0,
-            "closed_positions": 0,
-            "priced_positions": 0,
-            "priced_long_positions": 0,
-            "priced_short_positions": 0,
-            "unpriced_positions": 0,
-            "long_positions": 0,
-            "short_positions": 0,
-            "priced_invested": _ZERO,
-            "unpriced_invested": _ZERO,
-            "short_proceeds_basis": _ZERO,
-            "priced_short_proceeds_basis": _ZERO,
-            "short_market_value": _ZERO,
-            "gross_market_value": _ZERO,
-            "transaction_fees": _ZERO,
-            "latest_quote_at": None,
+        currency = account.currency.upper()
+        bucket = native.setdefault(currency, {
+            "currency": currency, "long_cost_basis": _ZERO, "short_proceeds_basis": _ZERO,
+            "long_market_value": _ZERO, "short_market_value": _ZERO,
+            "gross_market_value": _ZERO, "unrealized_pnl": _ZERO,
+            "realized_pnl": _ZERO, "transaction_fees": _ZERO,
+            "open_positions": 0, "closed_positions": 0,
+            "priced_positions": 0, "unpriced_positions": 0,
         })
         bucket["realized_pnl"] += account.realised_pnl
         bucket["transaction_fees"] += account.fees_total
+        realized_usd_known += account.realised_pnl_usd
+        fees_usd_known += account.converted_fees_usd
+        unresolved_realized += account.unresolved_realised_conversions
+        unresolved_fees += account.unresolved_fee_conversions
         if not account.is_open:
             bucket["closed_positions"] += 1
+            closed_positions += 1
             continue
-
         bucket["open_positions"] += 1
+        open_positions += 1
         is_short = account.position_side == "SHORT"
-        bucket["short_positions" if is_short else "long_positions"] += 1
         if is_short:
             bucket["short_proceeds_basis"] += account.cost_basis
         else:
-            bucket["total_invested"] += account.cost_basis
+            bucket["long_cost_basis"] += account.cost_basis
         quote = quotes.get(account.instrument_id)
         price, _ = _quote_price(account, quote)
         if price is None:
+            unpriced_positions += 1
             bucket["unpriced_positions"] += 1
-            if not is_short:
-                bucket["unpriced_invested"] += account.cost_basis
             continue
         market_value = price * abs(account.quantity)
+        unrealized = account.cost_basis - market_value if is_short else market_value - account.cost_basis
         bucket["priced_positions"] += 1
-        bucket["priced_short_positions" if is_short else "priced_long_positions"] += 1
         bucket["gross_market_value"] += market_value
+        bucket["unrealized_pnl"] += unrealized
         if is_short:
             bucket["short_market_value"] += market_value
-            bucket["priced_short_proceeds_basis"] += account.cost_basis
-            unrealised = account.cost_basis - market_value
         else:
-            bucket["priced_invested"] += account.cost_basis
-            bucket["market_value"] += market_value
-            unrealised = market_value - account.cost_basis
-        bucket["unrealized_pnl"] += unrealised
-        quote_time = quote.get("quote_time") if quote else None
-        if quote_time and (bucket["latest_quote_at"] is None or quote_time > bucket["latest_quote_at"]):
-            bucket["latest_quote_at"] = quote_time
+            bucket["long_market_value"] += market_value
+        if quote and quote.get("quote_time") and (
+            latest_quote_at is None or str(quote["quote_time"]) > str(latest_quote_at)
+        ):
+            latest_quote_at = quote["quote_time"]
+        fx = rates.get(currency)
+        rate = _live_fx_rate(fx)
+        if rate is None:
+            missing_fx_positions += 1
+            continue
+        if is_short:
+            usd_partial["short_proceeds_basis"] += account.cost_basis * rate
+            usd_partial["short_market_value"] += market_value * rate
+        else:
+            usd_partial["long_cost_basis"] += account.cost_basis * rate
+            usd_partial["long_market_value"] += market_value * rate
+        usd_partial["gross_market_value"] += market_value * rate
+        usd_partial["unrealized_pnl"] += unrealized * rate
 
-    output: list[dict[str, Any]] = []
-    for currency in sorted(currencies):
-        bucket = currencies[currency]
-        bucket["valuation_complete"] = bucket["unpriced_positions"] == 0
-        bucket["total_pnl"] = bucket["realized_pnl"] + bucket["unrealized_pnl"]
-        bucket["unrealized_pnl_pct"] = (
-            (
-                bucket["unrealized_pnl"]
-                / (bucket["priced_invested"] + bucket["priced_short_proceeds_basis"])
-            ) * 100
-            if bucket["priced_invested"] + bucket["priced_short_proceeds_basis"] > _EPSILON
-            else None
-        )
-        if bucket["market_value"] > _EPSILON:
-            bucket["realized_pnl_pct"] = (
-                (bucket["realized_pnl"] / bucket["market_value"]) * 100
-            )
-        else:
-            bucket["realized_pnl_pct"] = None
-        bucket["total_pnl_pct"] = (
-            (
-                bucket["total_pnl"]
-                / (bucket["priced_invested"] + bucket["priced_short_proceeds_basis"])
-            ) * 100
-            if bucket["priced_invested"] + bucket["priced_short_proceeds_basis"] > _EPSILON
-            else None
-        )
-        output.append({
+    native_rows: list[dict[str, Any]] = []
+    for currency, bucket in sorted(native.items()):
+        fx = rates.get(currency)
+        rate = _live_fx_rate(fx)
+        native_rows.append({
             key: (_round(value) if isinstance(value, Decimal) else value)
             for key, value in bucket.items()
+        } | {
+            "usd_rate": float(rate) if rate is not None else None,
+            "usd_conversion_status": (fx or {}).get("status", "unavailable"),
+            "usd_conversion_error": (fx or {}).get("error"),
         })
 
-    open_positions = sum(1 for account in ledger.accounts.values() if account.is_open)
+    valuation_complete = unpriced_positions == 0 and missing_fx_positions == 0
+    realized_complete = unresolved_realized == 0
+    fees_complete = unresolved_fees == 0
+    total_complete = valuation_complete and realized_complete
+    missing_currencies = sorted({
+        account.currency.upper() for account in ledger.accounts.values()
+        if account.is_open and _live_fx_rate(rates.get(account.currency.upper())) is None
+    })
+    reasons = []
+    if unpriced_positions:
+        reasons.append("One or more open positions lack a verified live quote")
+    if missing_fx_positions:
+        reasons.append("One or more open-position currencies lack a fresh verified USD conversion rate")
+    if unresolved_realized:
+        reasons.append("One or more historical realized-P&L conversions are unresolved")
+    if unresolved_fees:
+        reasons.append("One or more historical fee conversions are unresolved")
+    denominator = usd_partial["long_cost_basis"] + usd_partial["short_proceeds_basis"]
+    unrealized_pct = (
+        _round(usd_partial["unrealized_pnl"] / denominator * 100, "0.00000001")
+        if denominator > _EPSILON and valuation_complete else None
+    )
     return {
-        "base_currency": base_currency.upper(),
-        "currencies": output,
-        "currency_conversion": "unavailable",
+        "base_currency": "USD",
+        "summary_status": "complete" if total_complete and fees_complete else "partial",
+        "valuation_complete": valuation_complete,
+        "realized_conversion_complete": realized_complete,
+        "fee_conversion_complete": fees_complete,
+        "total_complete": total_complete,
+        "partial_reasons": reasons,
+        "missing_fx_currencies": missing_currencies,
+        "total_invested_usd": _round(usd_partial["long_cost_basis"]) if valuation_complete else None,
+        "total_invested_usd_partial": _round(usd_partial["long_cost_basis"]),
+        "short_proceeds_basis_usd": _round(usd_partial["short_proceeds_basis"]) if valuation_complete else None,
+        "market_value_usd": _round(usd_partial["long_market_value"]) if valuation_complete else None,
+        "market_value_usd_partial": _round(usd_partial["long_market_value"]),
+        "short_market_value_usd": _round(usd_partial["short_market_value"]) if valuation_complete else None,
+        "short_market_value_usd_partial": _round(usd_partial["short_market_value"]),
+        "gross_market_value_usd": _round(usd_partial["gross_market_value"]) if valuation_complete else None,
+        "gross_market_value_usd_partial": _round(usd_partial["gross_market_value"]),
+        "net_exposure_usd": _round(usd_partial["long_market_value"] - usd_partial["short_market_value"]) if valuation_complete else None,
+        "unrealized_pnl_usd": _round(usd_partial["unrealized_pnl"]) if valuation_complete else None,
+        "unrealized_pnl_usd_partial": _round(usd_partial["unrealized_pnl"]),
+        "realized_pnl_usd": _round(realized_usd_known) if realized_complete else None,
+        "realized_pnl_usd_partial": _round(realized_usd_known),
+        "transaction_fees_usd": _round(fees_usd_known) if fees_complete else None,
+        "transaction_fees_usd_partial": _round(fees_usd_known),
+        "total_pnl_usd": _round(realized_usd_known + usd_partial["unrealized_pnl"]) if total_complete else None,
+        "total_pnl_usd_partial": _round(realized_usd_known + usd_partial["unrealized_pnl"]),
+        "unrealized_pnl_pct": unrealized_pct,
+        "open_positions": open_positions,
+        "closed_positions": closed_positions,
+        "priced_positions": sum(row["priced_positions"] for row in native_rows),
+        "unpriced_positions": unpriced_positions,
+        "unconverted_positions": missing_fx_positions,
+        "unresolved_realized_conversions": unresolved_realized,
+        "unresolved_fee_conversions": unresolved_fees,
+        "latest_quote_at": latest_quote_at,
+        "currencies": native_rows,
+        "currency_conversion": rates,
         "mode": "manual-research-exposure-ledger",
         "purpose": "research/manual exposure tracking only",
         "order_execution": False,
         "spot_borrow_claims": False,
-        "note": (
-            "Amounts are grouped by transaction currency. INR, USD and USDT are not "
-            "added together because no verified currency-conversion source is configured. "
-            "BUY and BUY_TO_COVER fees increase their respective accounting costs; SELL "
-            "and SELL_SHORT fees reduce recorded proceeds, so fees are counted exactly once. "
-            "SHORT exposure is manual accounting only: no order execution, spot borrow, "
-            "collateral, margin, or funding is implied. Total P&L = Realised P&L + "
-            "Unrealised P&L. Market value is long-only; short marked exposure is reported "
-            "separately as short_market_value and gross exposure as gross_market_value."
-        ),
-        "open_positions": open_positions,
-        "closed_positions": sum(1 for account in ledger.accounts.values() if not account.is_open),
+        "long_positions": sum(account.is_open and account.position_side == "LONG" for account in ledger.accounts.values()),
+        "short_positions": sum(account.is_open and account.position_side == "SHORT" for account in ledger.accounts.values()),
         "instruments": len(ledger.accounts),
         "transactions": transactions_count,
+        "note": "Native records remain available by currency. USD totals use only live quotes and fresh verified FX; incomplete components are shown as partial and are not represented as full totals. Realized P&L and fees use persisted transaction-time USD conversions; unresolved legacy conversions are not backfilled with current rates.",
     }
 
 
 def detail_view(
     account: Account,
     quote: dict[str, Any] | None,
+    fx_rate: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    position = position_view(account, quote)
+    position = position_view(account, quote, fx_rate)
     purchase_history = [row for row in account.transactions if row["intent"] == "BUY"]
     sale_history = [row for row in account.transactions if row["intent"] == "SELL"]
     short_history = [
@@ -526,9 +703,7 @@ def detail_view(
             "original_quantity": _round(lot.original_quantity),
             "remaining_quantity": _round(lot.quantity),
             "unit_cost": _round(lot.unit_cost),
-            "unit_proceeds": (
-                _round(lot.unit_cost) if account.position_side == "SHORT" else None
-            ),
+            "unit_proceeds": _round(lot.unit_cost) if account.position_side == "SHORT" else None,
             "price": _round(lot.price),
             "fees_allocated": _round(lot.original_fees),
             "remaining_cost_basis": _round(lot.quantity * lot.unit_cost),
@@ -549,7 +724,12 @@ def detail_view(
             "buy_fees": _round(account.buy_fees),
             "sell_fees": _round(account.sell_fees),
             "fees_total": _round(account.fees_total),
+            "fees_total_usd": None if account.unresolved_fee_conversions else _round(account.converted_fees_usd),
             "realised_pnl": _round(account.realised_pnl),
+            "realised_pnl_usd": None if account.unresolved_realised_conversions else _round(account.realised_pnl_usd),
+            "realised_pnl_usd_partial": _round(account.realised_pnl_usd),
+            "unresolved_realised_conversions": account.unresolved_realised_conversions,
+            "unresolved_fee_conversions": account.unresolved_fee_conversions,
             "remaining_cost_basis": _round(account.cost_basis),
             "average_cost": _round(account.average_cost),
             "position_side": account.position_side,

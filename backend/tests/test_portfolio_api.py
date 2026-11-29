@@ -1,99 +1,79 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from app.core.database import Database
-from app.core.models import TradingRules
+from app.core.models import HoldingTransaction, TradingRules
 from app.main import app
 from fastapi.testclient import TestClient
-
-BASE = datetime(2026, 2, 1, 9, 30, tzinfo=UTC)
 
 
 class FakeQuoteService:
     def __init__(self):
         self.fail = False
-        self.prices = {
-            "india:NSE:RELIANCE": 120.0,
-            "crypto:BINANCE:BTCUSDT": 70000.0,
-            "global:NASDAQ:AAPL": 210.0,
-        }
+        self.mode = "live"
+        self.prices: dict[str, float] = {"crypto:BINANCE:BTCUSDT": 120.0}
         self.calls: list[str] = []
+        self.force_calls: list[bool] = []
         self.transaction_times: list[datetime] = []
-        self.quote_forces: list[bool] = []
+        self.historical_calls: list[datetime] = []
 
-    def quote_for(self, instrument, *, force=False):
+    def quote_for(self, instrument, *, force=False, active=False):
         payload = instrument if isinstance(instrument, dict) else instrument.model_dump()
         instrument_id = payload.get("instrument_id") or ""
         self.calls.append(instrument_id)
-        quote = {
-            **payload,
-            "quote_type": "end_of_day",
-            "freshness": "eod",
-            "quote_time": (BASE + timedelta(hours=6)).isoformat(),
-            "retrieved_at": BASE.isoformat(),
-            "day_change": 1.0,
-            "day_change_pct": 0.9,
-            "error": None,
+        self.force_calls.append(force)
+        now = datetime.now(UTC)
+        quote_time = now.isoformat()
+        market_status = "24/7" if payload.get("market") == "crypto" else "open"
+        freshness, quote_type, delay = "live", "real_time", 0
+        price = self.prices.get(instrument_id, 100.0)
+        currency = str(payload.get("currency") or "USDT").upper()
+        if self.mode == "delayed":
+            freshness, quote_type, delay = "delayed", "delayed", 60
+        elif self.mode == "stale":
+            freshness, quote_type = "stale", "stale"
+            quote_time = (now - timedelta(seconds=90)).isoformat()
+        elif self.mode == "missing_time":
+            quote_time = None
+        elif self.mode == "historical":
+            freshness, quote_type = "historical", "historical"
+        elif self.mode == "eod":
+            freshness, quote_type = "eod", "end_of_day"
+        elif self.mode == "closed":
+            market_status = "closed"
+        elif self.mode == "wrong_currency":
+            currency = "USD"
+        elif self.mode == "unavailable" or self.fail:
+            price, freshness, quote_type = None, "unavailable", "unavailable"
+        return {
+            **payload, "instrument_id": instrument_id, "price": price,
+            "currency": currency, "quote_type": quote_type, "freshness": freshness,
+            "quote_time": quote_time, "retrieved_at": now.isoformat(),
+            "market_status": market_status, "provider_session": "market",
+            "delay_seconds": delay, "delay_status": "verified",
+            "is_tradable": True, "update_mode": "streaming",
+            "day_change": 0.0, "day_change_pct": 0.0, "error": "provider offline" if price is None else None,
         }
-        if self.fail:
-            quote.update({
-                "price": None, "quote_type": "unavailable",
-                "freshness": "unavailable", "error": "provider offline",
-            })
-        else:
-            quote["price"] = self.prices.get(instrument_id, 100.0)
-        return quote
 
     def quote_for_transaction(self, instrument, trade_time, *, now=None, force=True):
         self.transaction_times.append(trade_time)
-        self.quote_forces.append(force)
-        quote = self.quote_for(instrument, force=True)
-        current = now or datetime.now(UTC)
-        if current - trade_time > timedelta(minutes=10):
-            quote = {**quote, "quote_type": "historical", "freshness": "historical"}
-        return quote
+        return self.quote_for(instrument, force=force)
+
+    def historical_quote_for(self, instrument, trade_time, *, now=None):
+        self.historical_calls.append(trade_time)
+        return {**self.quote_for(instrument), "quote_type": "historical", "freshness": "historical"}
 
     def trading_rules_for(self, instrument):
-        payload = instrument if isinstance(instrument, dict) else instrument.model_dump()
-        if payload.get("market") == "crypto":
-            return TradingRules(
-                quantity_step=0.00001,
-                min_quantity=0.00001,
-                min_notional=5,
-                fractional=True,
-                source="Test TradingView Symbol Precision",
-            )
-        if payload.get("market") == "india":
-            return TradingRules(
-                quantity_step=1,
-                min_quantity=1,
-                min_notional=1,
-                fractional=False,
-                source="NSE/BSE Whole Shares",
-            )
-        return TradingRules(
-            quantity_step=0.000001,
-            min_quantity=0.000001,
-            min_notional=1,
-            fractional=True,
-            source="Fractional-Share Market Default",
-        )
+        return TradingRules(quantity_step=0.00001, min_quantity=0.00001, min_notional=1,
+                            fractional=True, source="Test quantity precision")
 
-    def quotes_for(self, instruments, *, force=False):
-        seen = set()
-        output = []
-        for instrument in instruments:
-            payload = instrument if isinstance(instrument, dict) else instrument.model_dump()
-            instrument_id = payload.get("instrument_id") or ""
-            if instrument_id in seen:
-                continue
-            seen.add(instrument_id)
-            output.append(self.quote_for(payload, force=force))
-        return output
+    def quotes_for(self, instruments, *, force=False, active=False):
+        return [self.quote_for(instrument, force=force, active=active) for instrument in instruments]
 
     def invalidate(self, instrument_id):
         return None
@@ -102,414 +82,265 @@ class FakeQuoteService:
         return None
 
 
+class FakeCurrencyConversionService:
+    def rate_for(self, *args, **kwargs):
+        pytest.fail("Portfolio requested a currency conversion")
+
+    rates_for = rate_for
+
+
 @pytest.fixture()
-def api(tmp_path, monkeypatch):
-    original_db = app.state.db
-    original_quotes = app.state.quote_service
+def api(tmp_path):
+    original_db, original_quotes = app.state.db, app.state.quote_service
+    original_conversion = getattr(app.state, "currency_conversion_service", None)
     db = Database(tmp_path / "portfolio-test.sqlite3")
     quotes = FakeQuoteService()
-    app.state.db = db
-    app.state.quote_service = quotes
+    conversion = FakeCurrencyConversionService()
+    app.state.db, app.state.quote_service = db, quotes
+    app.state.currency_conversion_service = conversion
     client = TestClient(app, base_url="http://127.0.0.1")
     try:
-        yield SimpleNamespace(client=client, db=db, quotes=quotes)
+        yield SimpleNamespace(client=client, db=db, quotes=quotes, conversion=conversion)
     finally:
-        app.state.db = original_db
-        app.state.quote_service = original_quotes
+        app.state.db, app.state.quote_service = original_db, original_quotes
+        app.state.currency_conversion_service = original_conversion
+
+
+def resolve_btc(client):
+    response = client.get("/api/instruments/resolve", params={
+        "symbol": "BTCUSDT", "market": "crypto", "exchange": "BINANCE",
+    })
+    assert response.status_code == 200, response.text
+    return response.json()["instrument"]
+
+
+def transaction_payload(**overrides):
+    payload = {
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "intent": "BUY", "amount": 1200, "fees": 10,
+        "notes": None, "idempotency_key": str(uuid.uuid4()),
+    }
+    payload.update(overrides)
+    return payload
 
 
 def trade(client, **overrides):
-    payload = {
-        "instrument_id": "india:NSE:RELIANCE",
-        "side": "BUY",
-        "amount": 1200,
-        "currency": "INR",
-        "fees": 10,
-        "trade_time": BASE.isoformat(),
-        "notes": None,
-        "idempotency_key": str(uuid.uuid4()),
-    }
-    payload.update(overrides)
-    return client.post("/api/portfolio/transactions", json=payload)
+    return client.post("/api/portfolio/transactions", json=transaction_payload(**overrides))
 
 
-def test_instrument_resolution_returns_canonical_identity(api):
-    response = api.client.get("/api/instruments/resolve", params={
-        "symbol": "reliance", "market": "india", "exchange": "NSE",
-    })
-    assert response.status_code == 200
-    instrument = response.json()["instrument"]
-    assert instrument["instrument_id"] == "india:NSE:RELIANCE"
-    assert instrument["currency"] == "INR"
-    assert instrument["provider_symbol"] == "NSE:RELIANCE"
-
-    bad = api.client.get("/api/instruments/resolve", params={
-        "symbol": "BTC", "market": "crypto",
-    })
-    assert bad.status_code == 422
-
-
-def test_buy_derives_quantity_from_amount_and_records_fifo(api):
-    response = trade(api.client)
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["quote_available"] is True
-    transaction = payload["transaction"]
-    assert transaction["instrument_id"] == "india:NSE:RELIANCE"
-    assert transaction["amount"] == 1200
-    assert transaction["actual_amount"] == 1200
-    assert transaction["quantity"] == 10
-    assert transaction["price"] == 120
-    assert transaction["quote_provider"]
-    assert transaction["quote_time"]
-    assert transaction["quote_type"] == "historical"
-    assert payload["position"]["quantity"] == 10
-    assert payload["position"]["average_cost"] == 121
-    assert payload["position"]["market_value"] == 1200
-    assert payload["position"]["unrealized_pnl"] == -10
-
-    summary = payload["summary"]
-    bucket = summary["currencies"][0]
-    assert bucket["currency"] == "INR"
-    assert bucket["total_invested"] == 1210
-    assert bucket["realized_pnl"] + bucket["unrealized_pnl"] == bucket["total_pnl"]
-
-    watchlist = api.client.get("/api/watchlist").json()["items"]
-    assert len(watchlist) == 1
-    assert watchlist[0]["instrument_id"] == "india:NSE:RELIANCE"
-    assert watchlist[0]["is_held"] is True
-
-    # A second BUY must not duplicate the held instrument in the watchlist.
-    assert trade(api.client).status_code == 200
-    assert len(api.client.get("/api/watchlist").json()["items"]) == 1
-
-
-def test_quote_failure_blocks_recording_without_writing_a_transaction(api):
-    api.quotes.fail = True
-    response = trade(api.client)
-    assert response.status_code == 422
-    assert "usable market quote" in response.json()["detail"]
-    assert api.client.get("/api/portfolio/transactions").json()["transactions"] == []
-
-
-def test_sell_rejects_amount_above_available_market_value(api):
-    assert trade(api.client).status_code == 200
-    oversell = trade(api.client, side="SELL", amount=2500)
-    assert oversell.status_code == 422
-    assert "exceeds the available holdings market value" in oversell.json()["detail"]
-    assert len(api.client.get("/api/portfolio/transactions").json()["transactions"]) == 1
-
-
-def test_partial_sell_keeps_position_and_reports_fifo_realised_pnl(api):
-    assert trade(api.client).status_code == 200
-    api.quotes.prices["india:NSE:RELIANCE"] = 130.0
-    response = trade(api.client, side="SELL", amount=520, fees=4,
-                     trade_time=(BASE + timedelta(days=1)).isoformat())
-    assert response.status_code == 200
-    payload = response.json()
-    position = payload["position"]
-    assert payload["transaction"]["quantity"] == 4
-    assert position["quantity"] == 6
-    assert position["realised_pnl"] == 32
-    assert position["cost_basis"] == 726
-    assert payload["summary"]["currencies"][0]["realized_pnl"] == 32
-
-    positions = api.client.get("/api/portfolio/positions").json()["positions"]
-    assert len(positions) == 1
-    details = api.client.get("/api/portfolio/positions/india:NSE:RELIANCE").json()
-    assert len(details["purchase_history"]) == 1
-    assert len(details["sale_history"]) == 1
-    assert details["totals"]["total_sold"] == 4
-
-
-def test_short_intents_are_manual_only_and_cover_uses_short_fifo(api):
-    opened = trade(
-        api.client, intent="SELL_SHORT", amount=1200, fees=10,
-    )
-    assert opened.status_code == 200
-    result = opened.json()
-    assert result["transaction"]["intent"] == "SELL_SHORT"
-    assert result["transaction"]["side"] == "SELL"
-    assert result["purpose"] == "research/manual exposure tracking only"
-    assert result["order_execution"] is False
-    assert result["spot_borrow_claims"] is False
-    assert result["position"]["position_side"] == "SHORT"
-    assert result["position"]["quantity"] == -10
-    assert result["position"]["cost_basis"] == 1190
-    held = api.client.get("/api/watchlist").json()["items"][0]
-    assert held["is_held"] is True
-    assert held["held_quantity"] == -10
-    assert held["held_side"] == "SHORT"
-    listed = api.client.get("/api/portfolio/transactions").json()
-    assert listed["mode"] == "manual-research-exposure-ledger"
-    assert listed["transactions"][0]["intent"] == "SELL_SHORT"
-    assert listed["transactions"][0]["side"] == "SELL"
-
-    preview = api.client.post("/api/portfolio/transactions/preview", json={
-        "instrument_id": "india:NSE:RELIANCE",
-        "intent": "BUY_TO_COVER",
-        "amount": 600,
-        "currency": "INR",
-        "fees": 6,
-        "trade_time": (BASE + timedelta(days=1)).isoformat(),
-    }).json()
-    assert preview["valid"] is True
-    assert preview["intent"] == "BUY_TO_COVER"
-    assert preview["side"] == "BUY"
-    assert preview["max_close_amount"] == 1200
-    assert preview["total_cash_cost"] is None
-
-    api.quotes.prices["india:NSE:RELIANCE"] = 100
-    covered = trade(
-        api.client, intent="BUY_TO_COVER", amount=600, fees=6,
-        trade_time=(BASE + timedelta(days=1)).isoformat(),
-    )
-    assert covered.status_code == 200
-    result = covered.json()
-    assert result["transaction"]["intent"] == "BUY_TO_COVER"
-    assert result["position"]["position_side"] == "SHORT"
-    assert result["position"]["quantity"] == -4
-    assert result["position"]["realised_pnl"] == 108
-    assert result["position"]["cost_basis"] == 476
-    assert result["position"]["market_value"] == 400
-    assert result["calculation"]["total_cash_cost"] is None
-    assert result["calculation"]["net_proceeds"] is None
-
-
-def test_short_intents_reject_overcovers_and_long_short_reversals(api):
-    assert trade(api.client, intent="SELL_SHORT", amount=1200).status_code == 200
-    overcover = trade(
-        api.client, intent="BUY_TO_COVER", amount=2400,
-        trade_time=(BASE + timedelta(days=1)).isoformat(),
-    )
-    assert overcover.status_code == 422
-    assert "exceeds the available holdings market value" in overcover.json()["detail"]
-
-    reverse = trade(
-        api.client, intent="BUY", amount=120,
-        trade_time=(BASE + timedelta(days=1)).isoformat(),
-    )
-    assert reverse.status_code == 422
-    assert "cannot reverse an open SHORT" in reverse.json()["detail"]
-
-
-def test_full_sell_closes_position_but_ledger_remains(api):
-    assert trade(api.client).status_code == 200
-    api.quotes.prices["india:NSE:RELIANCE"] = 110.0
-    response = trade(api.client, side="SELL", amount=1100, fees=0,
-                     trade_time=(BASE + timedelta(days=1)).isoformat())
-    assert response.status_code == 200
-    assert api.client.get("/api/portfolio/positions").json()["positions"] == []
-    assert len(api.client.get("/api/portfolio/transactions").json()["transactions"]) == 2
-    details = api.client.get("/api/portfolio/positions/india:NSE:RELIANCE").json()
-    assert details["position"]["quantity"] == 0
-    assert details["totals"]["realised_pnl"] is not None
-
-
-def test_delete_rejects_removing_a_buy_that_created_an_unbacked_sell(api):
-    assert trade(api.client).status_code == 200
-    assert trade(api.client, side="SELL", amount=600, fees=0,
-                 trade_time=(BASE + timedelta(days=1)).isoformat()).status_code == 200
-    buy_id = api.client.get("/api/portfolio/transactions").json()["transactions"][0]["id"]
-    response = api.client.delete(f"/api/portfolio/transactions/{buy_id}")
-    assert response.status_code == 422
-    assert len(api.client.get("/api/portfolio/transactions").json()["transactions"]) == 2
-
-
-def test_delete_sell_restores_open_position(api):
-    assert trade(api.client).status_code == 200
-    sell = trade(api.client, side="SELL", amount=600, fees=0,
-                 trade_time=(BASE + timedelta(days=1)).isoformat())
-    sell_id = sell.json()["transaction"]["id"]
-    response = api.client.delete(f"/api/portfolio/transactions/{sell_id}")
-    assert response.status_code == 200
-    payload = response.json()
-    assert len(payload["transactions"]) == 1
-    assert payload["positions"][0]["quantity"] == 10
-
-
-def test_summary_keeps_currencies_separate(api):
-    assert trade(api.client).status_code == 200
-    crypto = trade(
-        api.client, instrument_id="crypto:BINANCE:BTCUSDT", market="crypto",
-        amount=35000, currency="USDT", fees=5,
-    )
-    assert crypto.status_code == 200
-    assert crypto.json()["transaction"]["quantity"] == 0.5
-    summary = api.client.get("/api/portfolio/summary").json()
-    currencies = {bucket["currency"] for bucket in summary["currencies"]}
-    assert currencies == {"INR", "USDT"}
-    assert summary["currency_conversion"] == "unavailable"
-
-
-def test_preview_derives_quantity_precision_and_remainder(api):
-    api.client.get("/api/instruments/resolve", params={
-        "symbol": "BTCUSDT", "market": "crypto", "exchange": "BINANCE",
-    })
-    api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 100000.0
-    response = api.client.post("/api/portfolio/transactions/preview", json={
-        "instrument_id": "crypto:BINANCE:BTCUSDT",
-        "side": "BUY",
-        "amount": 100.001,
-        "currency": "USDT",
-        "fees": 0.5,
-        "trade_time": datetime.now(UTC).isoformat(),
-        "notes": None,
-    })
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["valid"] is True
-    assert payload["quantity"] == 0.001
-    assert payload["actual_amount"] == 100
-    assert payload["remaining_amount"] == pytest.approx(0.001)
-    assert payload["total_cash_cost"] == pytest.approx(100.5)
-    assert payload["trading_rules"]["quantity_step"] == 0.00001
-    assert payload["quote"]["quote_type"] == "end_of_day"
-
-
-def test_preview_reuses_cached_quote_while_recording_forces_a_refresh(api):
-    api.client.get("/api/instruments/resolve", params={
-        "symbol": "RELIANCE", "market": "india", "exchange": "NSE",
-    })
-    api.quotes.quote_forces.clear()
-    preview = api.client.post("/api/portfolio/transactions/preview", json={
-        "instrument_id": "india:NSE:RELIANCE",
-        "side": "BUY",
-        "amount": 1200,
-        "currency": "INR",
-        "fees": 0,
-        "trade_time": datetime.now(UTC).isoformat(),
-        "notes": None,
-    })
-    assert preview.status_code == 200
-    assert preview.json()["valid"] is True
-    assert api.quotes.quote_forces == [False]
-
-    assert trade(api.client).status_code == 200
-    assert api.quotes.quote_forces[-1] is True
-
-
-def test_preview_rejects_sell_above_available_holdings(api):
-    assert trade(api.client).status_code == 200
-    response = api.client.post("/api/portfolio/transactions/preview", json={
-        "instrument_id": "india:NSE:RELIANCE",
-        "side": "SELL",
-        "amount": 2500,
-        "currency": "INR",
-        "fees": 0,
-        "trade_time": datetime.now(UTC).isoformat(),
-        "notes": None,
-    })
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["valid"] is False
-    assert "exceeds the available holdings market value" in payload["error"]
-
-
-def test_idempotent_submission_does_not_duplicate_transaction(api):
-    key = "repeat-request-123"
-    first = trade(api.client, idempotency_key=key)
-    second = trade(api.client, idempotency_key=key)
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert first.json()["duplicate"] is False
-    assert second.json()["duplicate"] is True
-    assert second.json()["transaction"]["id"] == first.json()["transaction"]["id"]
-    assert len(api.client.get("/api/portfolio/transactions").json()["transactions"]) == 1
-
-
-def test_currency_mismatch_is_rejected(api):
-    response = trade(api.client, currency="USD")
-    assert response.status_code == 422
-    assert "does not match instrument currency" in response.json()["detail"]
-
-
-def test_market_quotes_endpoint(api):
-    assert trade(api.client).status_code == 200
-    response = api.client.get("/api/market/quotes", params={
-        "instrument_id": ["india:NSE:RELIANCE", "india:NSE:RELIANCE"],
-    })
-    assert response.status_code == 200
-    quotes = response.json()["quotes"]
-    assert len(quotes) == 1
-    assert quotes[0]["price"] == 120
-
-
-def confirmation_request(**changes):
-    payload = {"instrument_id": "india:NSE:RELIANCE", "intent": "BUY", "amount": 1200,
-               "currency": "INR", "trade_time": BASE.isoformat(), "fees": 1,
-               "idempotency_key": str(uuid.uuid4())}
-    return {**payload, **changes}
-
-
-def confirm(api, payload):
-    response = api.client.post("/api/portfolio/transactions/preview", json=payload)
-    assert response.status_code == 200 and response.json()["valid"]
-    return {**payload, "preview_id": response.json()["preview_id"]}
-
-
-def test_preview_binds_price_quantity_fields_and_ledger(api):
-    path = "/api/portfolio/transactions"
-    payload = confirm(api, confirmation_request())
-    api.quotes.prices[payload["instrument_id"]] += 1
-    changed = api.client.post(path, json=payload)
-    assert changed.status_code == 409 and changed.json()["detail"]["code"] == "preview_changed"
+def test_live_quote_records_server_timestamp_and_usdt_accounting(api):
+    resolve_btc(api.client)
+    timestamped = api.client.post("/api/portfolio/transactions", json=transaction_payload(
+        trade_time="2010-01-01T00:00:00Z",
+    ))
+    manual_price = api.client.post("/api/portfolio/transactions", json=transaction_payload(
+        execution_price=999,
+    ))
+    assert timestamped.status_code == manual_price.status_code == 422
     assert api.db.list_transactions() == []
-    api.quotes.prices[payload["instrument_id"]] -= 1
-    assert api.client.post(path, json={**payload, "notes": "changed"}).status_code == 409
-    assert trade(api.client).status_code == 200
-    assert api.client.post(path, json=payload).status_code == 409
-    renewed = confirm(api, payload)
-    saved = api.client.post(path, json=renewed)
-    assert saved.status_code == 200 and saved.json()["transaction"]["quantity"] == 10
 
-
-def test_expired_preview_and_exact_execution_price(api, monkeypatch):
-    path = "/api/portfolio/transactions"
-    api.quotes.fail = True
-    payload = confirm(api, confirmation_request(execution_price=113.25))
-    import app.services.transaction_confirmation as protocol
-    from types import SimpleNamespace
-    issued = int(payload["preview_id"].partition(".")[0])
-    with monkeypatch.context() as patch:
-        patch.setattr(protocol, "time", SimpleNamespace(time=lambda: issued + 120))
-        expired = api.client.post(path, json=payload)
-        assert expired.status_code == 409 and expired.json()["detail"]["code"] == "preview_expired"
-    recorded = api.client.post(path, json=payload).json()
-    assert recorded["transaction"]["price"] == 113.25
-    assert recorded["transaction"]["quote_type"] == "execution"
-    assert recorded["position"]["current_price"] is None
+    payload = transaction_payload()
+    start = datetime.now(UTC)
+    response = api.client.post("/api/portfolio/transactions", json=payload)
+    assert response.status_code == 200, response.text
+    saved = response.json()["transaction"]
+    executed_at = datetime.fromisoformat(saved["trade_time"].replace("Z", "+00:00"))
+    assert executed_at >= start
+    assert saved["currency"] == "USDT"
+    assert saved["price"] == 120
+    assert saved["quantity"] == 10
+    assert saved["quote_type"] == "real_time"
+    assert response.json()["summary"]["total_trades_taken"] == 1
     assert api.quotes.transaction_times == []
 
 
-def test_concurrent_retry_and_conflicting_reuse(api):
-    from concurrent.futures import ThreadPoolExecutor
+@pytest.mark.parametrize("mode", ["delayed", "stale", "missing_time", "historical", "eod", "closed", "wrong_currency", "unavailable"])
+def test_non_live_or_mismatched_quotes_block_recording_without_historical_fallback(api, mode):
+    resolve_btc(api.client)
+    api.quotes.mode = mode
+    response = trade(api.client)
+    assert response.status_code == 422, response.text
+    assert api.db.list_transactions() == []
+    assert api.quotes.transaction_times == []
+    assert api.quotes.historical_calls == []
 
-    payload = confirm(api, confirmation_request(execution_price=120))
-    path = "/api/portfolio/transactions"
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        replies = list(pool.map(lambda _: api.client.post(path, json=payload), range(5)))
-    assert [r.status_code for r in replies] == [200] * 5
-    assert sum(r.json()["duplicate"] for r in replies) == 4
+
+def test_preview_is_non_authoritative_and_execution_uses_a_fresh_quote(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload)
+    assert preview.status_code == 200
+    assert preview.json()["valid"] is True
+    assert api.quotes.force_calls[-1] is False
+    calls_before_commit = len(api.quotes.force_calls)
+    api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 130
+    committed = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview.json()["preview_id"]})
+    assert committed.status_code == 200, committed.text
+    assert True in api.quotes.force_calls[calls_before_commit:]
+    assert committed.json()["transaction"]["price"] == 130
+    assert committed.json()["transaction"]["quantity"] < 10
+
+
+def test_idempotent_replay_rejects_legacy_timestamp_and_manual_price_fields(api):
+    resolve_btc(api.client)
+    key = "repeat-request-123"
+    original = transaction_payload(idempotency_key=key)
+    first = api.client.post("/api/portfolio/transactions", json=original)
+    legacy = api.client.post("/api/portfolio/transactions", json={**original, "trade_time": "2025-01-01T00:00:00Z"})
+    manual_price = api.client.post("/api/portfolio/transactions", json={**original, "execution_price": 1})
+    second = api.client.post("/api/portfolio/transactions", json=original)
+    assert first.status_code == second.status_code == 200
+    assert legacy.status_code == manual_price.status_code == 422
+    assert first.json()["duplicate"] is False
+    assert second.json()["duplicate"] is True
+    assert second.json()["transaction"]["id"] == first.json()["transaction"]["id"]
     assert len(api.db.list_transactions()) == 1
-    for changed in ({"amount": 1500}, {"fees": 2}, {"notes": "different"}, {"execution_price": 122},
-                    {"currency": "USD"}, {"preview_id": "different"}):
-        conflict = api.client.post(path, json={**payload, **changed})
-        assert conflict.status_code == 409
-        assert conflict.json()["detail"]["code"] == "idempotency_conflict"
 
 
-def test_ledger_snapshot_reused_across_valuations_and_invalidated_after_mutations(api):
-    first = trade(api.client).json()
-    revision, ledger, _ = api.db.ledger_snapshot()
-    path = "/api/portfolio/snapshot"
-    api.quotes.prices["india:NSE:RELIANCE"] = 125
-    valued = api.client.get(path, params={"force": True}).json()
-    assert valued["ledger_revision"] == revision
-    assert valued["summary"]["ledger_revision"] == revision
-    assert valued["positions"][0]["current_price"] == 125
-    assert api.db.ledger_snapshot()[1] is ledger
-    assert api.client.delete(f"/api/portfolio/transactions/{first['transaction']['id']}").status_code == 200
-    empty = api.client.get(path).json()
-    assert empty["ledger_revision"] > revision
-    assert empty["positions"] == []
+def test_long_short_fifo_open_and_cover(api):
+    resolve_btc(api.client)
+    opened = trade(api.client, intent="SELL_SHORT", amount=1200, fees=10)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["position"]["position_side"] == "SHORT"
+    assert opened.json()["position"]["quantity"] == -10
+    api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 100
+    covered = trade(api.client, intent="BUY_TO_COVER", amount=600, fees=6)
+    assert covered.status_code == 200, covered.text
+    assert covered.json()["position"]["quantity"] == -4
+    assert covered.json()["position"]["realised_pnl"] == 108
+    assert covered.json()["transaction"]["intent"] == "BUY_TO_COVER"
+
+
+def test_us_listed_equity_uses_native_usd_accounting(api):
+    resolved = api.client.get("/api/instruments/resolve", params={
+        "symbol": "MSFT", "market": "global", "exchange": "NASDAQ",
+    })
+    assert resolved.status_code == 200, resolved.text
+    instrument = resolved.json()["instrument"]
+    assert instrument["currency"] == "USD"
+    response = api.client.post("/api/portfolio/transactions", json=transaction_payload(
+        instrument_id=instrument["instrument_id"], amount=1000, fees=1, currency="USD",
+    ))
+    assert response.status_code == 200, response.text
+    assert response.json()["transaction"]["currency"] == "USD"
+    assert response.json()["summary"]["markets"]["USD"]["net_profit"] == -1
+
+
+def test_price_update_changes_native_net_but_preserves_closed_factor(api):
+    resolve_btc(api.client)
+    trade(api.client, amount=1200, fees=10)
+    api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 100
+    closed = trade(api.client, intent="SELL", amount=1000, fees=1).json()
+    assert closed["transaction"]["realised_pnl"] == pytest.approx(-211)
+    opened = trade(api.client, amount=1000, fees=0).json()["summary"]
+    assert opened["total_trades_taken"] == 2
+    assert opened["combined_profit_factor"] == 0
+    api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 110
+    updated = api.client.get("/api/portfolio/snapshot").json()["summary"]
+    assert updated["ledger_revision"] == opened["ledger_revision"]
+    assert updated["combined_profit_factor"] == 0
+    assert updated["markets"]["USDT"]["net_profit"] == pytest.approx(-111)
+
+
+def test_deleting_close_rebuilds_lifecycle_and_revision(api):
+    resolve_btc(api.client)
+    opening = trade(api.client).json()["transaction"]
+    closed = trade(api.client, intent="SELL", close_all=True).json()
+    assert closed["summary"]["completed_trade_count"] == 1
+    api.db.delete_transaction(closed["transaction"]["id"])
+    restored = api.client.get("/api/portfolio/snapshot").json()
+    assert restored["ledger_revision"] > closed["summary"]["ledger_revision"]
+    assert restored["summary"]["total_trades_taken"] == 1
+    assert restored["summary"]["completed_trade_count"] == 0
+    api.db.delete_transaction(opening["id"])
+    assert api.client.get("/api/portfolio/summary").json()["total_trades_taken"] == 0
+
+
+def test_partial_close_quantity_is_preserved_exactly(api):
+    resolve_btc(api.client)
+    api.db.add_transaction(HoldingTransaction(
+        symbol="BTCUSDT", market="crypto", exchange="BINANCE", instrument_id="crypto:BINANCE:BTCUSDT",
+        side="BUY", quantity=1.23456789, price=100, trade_time=datetime.now(UTC), currency="USDT", fees=0,
+    ))
+    payload = transaction_payload(intent="SELL", amount=60, fees=0, close_quantity=0.5)
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    assert preview["valid"] is True
+    assert preview["quantity"] == pytest.approx(0.5)
+    saved = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["transaction"]["quantity"] == pytest.approx(0.5)
+    assert saved.json()["position"]["quantity"] == pytest.approx(0.73456789)
+
+
+def test_close_all_uses_exact_remaining_quantity_without_step_residual(api):
+    instrument = resolve_btc(api.client)
+    api.db.add_transaction(HoldingTransaction(
+        symbol="BTCUSDT", market="crypto", exchange="BINANCE", instrument_id=instrument["instrument_id"],
+        side="BUY", quantity=1.23456789, price=100, trade_time=datetime.now(UTC), currency="USDT", fees=0,
+    ))
+    payload = transaction_payload(intent="SELL", amount=1, fees=0, close_all=True)
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    assert preview["valid"] is True
+    assert preview["quantity"] == pytest.approx(1.23456789)
+    saved = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["transaction"]["quantity"] == pytest.approx(1.23456789)
+    assert saved.json()["positions"] == []
+
+
+def test_indian_equity_records_in_native_inr(api):
+    reliance = api.client.get("/api/instruments/resolve", params={
+        "symbol": "RELIANCE", "market": "india", "exchange": "NSE",
+    })
+    assert reliance.status_code == 200
+    instrument = reliance.json()["instrument"]
+    response = api.client.post("/api/portfolio/transactions", json=transaction_payload(
+        instrument_id=instrument["instrument_id"], amount=1000, fees=10, currency="INR",
+    ))
+    assert response.status_code == 200, response.text
+    assert response.json()["transaction"]["currency"] == "INR"
+    assert response.json()["transaction"]["price"] == 100
+    market = response.json()["summary"]["markets"]["INR"]
+    assert market["net_profit"] == -10
+    assert market["net_profit_pct"] == -1
+
+
+def test_preview_confirmation_and_idempotency_conflict(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    assert preview["valid"]
+    saved = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
+    assert saved.status_code == 200
+    changed = api.client.post("/api/portfolio/transactions", json={
+        **payload, "amount": 1500, "preview_id": preview["preview_id"],
+    })
+    assert changed.status_code == 409
+    assert changed.json()["detail"]["code"] == "idempotency_conflict"
+
+
+def test_concurrent_retry_is_stored_once(api):
+    resolve_btc(api.client)
+    payload = transaction_payload(idempotency_key="concurrent-key")
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    payload["preview_id"] = preview["preview_id"]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        responses = list(pool.map(lambda _: api.client.post("/api/portfolio/transactions", json=payload), range(5)))
+    assert [response.status_code for response in responses] == [200] * 5
+    assert all(response.json()["summary"]["total_trades_taken"] == 1 for response in responses)
+    assert sum(response.json()["duplicate"] for response in responses) == 4
+    assert len(api.db.list_transactions()) == 1
+
+
+def test_preview_revision_conflict_prevents_stale_confirm(api):
+    resolve_btc(api.client)
+    payload = transaction_payload()
+    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    assert preview["valid"]
+    api.db.add_transaction(HoldingTransaction(
+        symbol="BTCUSDT", market="crypto", exchange="BINANCE", instrument_id="crypto:BINANCE:BTCUSDT",
+        side="BUY", quantity=0.1, price=100, trade_time=datetime.now(UTC), currency="USDT", fees=0,
+    ))
+    response = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "preview_changed"

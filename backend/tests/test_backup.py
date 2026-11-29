@@ -158,7 +158,9 @@ def test_restore_into_fresh_database(tmp_path):
     _, manager = _manager(tmp_path)
     result = _create(manager)
     target = Database(tmp_path / "restored.sqlite3")
+    assert target.ledger_snapshot()[1].performance["total_trades_taken"] == 0
     report = restore_file(target, result.path)
+    assert target.ledger_snapshot()[1].performance["total_trades_taken"] == 1
     assert report["inserted"] >= 5
     assert report["backup"]["format_version"] == 1
     assert len(target.get_watchlist()) == 1

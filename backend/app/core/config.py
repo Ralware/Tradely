@@ -43,6 +43,15 @@ class Settings(BaseSettings):
     quote_crypto_ttl_seconds: int = 10
     quote_global_ttl_seconds: int = 300
     quote_india_ttl_seconds: int = 600
+    # Active Portfolio subscriptions refresh faster; inactive watchlist/search
+    # instruments keep the longer market-specific cache above.
+    quote_active_ttl_seconds: int = 10
+    portfolio_execution_max_quote_age_seconds: int = 30
+    currency_conversion_live_max_age_seconds: int = 60
+    currency_conversion_display_max_age_seconds: int = 604800
+    # Public Binance spot last-trade endpoint is a read-only freshness fallback
+    # for Binance crypto quotes when the TradingView bridge is behind.
+    binance_rest_quote_fallback_enabled: bool = True
     quote_backoff_base_seconds: int = 5
     quote_backoff_max_seconds: int = 300
     quote_stream_interval_seconds: float = 5.0

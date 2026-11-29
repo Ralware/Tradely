@@ -573,7 +573,7 @@ export function BacktestingPage() {
             </Card>
           </div>
 
-          <Card title="Trades" subtitle={`${result.symbol} · ${result.market} · ${result.trade_count} Round Trips`}>
+          <Card title="Trades" subtitle={`${result.symbol} · ${result.trade_count} Round Trips`}>
             <TradesTable trades={result.trades} />
           </Card>
 

@@ -9,7 +9,7 @@ import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot
 import { portfolioService } from '../../services/portfolioService';
 import { marketService } from '../../services/marketService';
 import { candlePollDelay, createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
-import { changeDigits, cn, formatDate, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
+import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
 import { defaultDaysFor, intervalLabel, isIntradayInterval, pollDaysFor } from '../../utils/timeframes';
 import { resolvePreviousClose } from '../charts/candleReconcile';
@@ -268,8 +268,8 @@ export function AnalysisWorkspace() {
   const latestPolledCandle = activePolledCandles.length
     ? activePolledCandles[activePolledCandles.length - 1]
     : null;
-  const last = activeFormingCandle?.close
-    ?? activeLiveQuote?.last
+  const last = activeLiveQuote?.last
+    ?? activeFormingCandle?.close
     ?? latestPolledCandle?.close
     ?? data?.latest.close
     ?? null;
@@ -312,6 +312,7 @@ export function AnalysisWorkspace() {
     if (!instrumentId) return;
     setRefreshing(true);
     setRefreshError(null);
+    selected.reload();
     try {
       await apiRequest('/api/analytics/precompute/refresh', {
         method: 'POST', query: { instrument_id: instrumentId, interval },
@@ -414,7 +415,7 @@ export function AnalysisWorkspace() {
                   {formatPercent(changePct, 2, true)}
                 </span>
                 <span className="text-2xs text-terminal-muted">
-                  {intervalLabel(displayedInterval)} · As of {formatDate(data.as_of)}
+                  {intervalLabel(displayedInterval)} · As of {formatDateTime(activeLiveQuote?.last != null ? activeLiveQuote.asOf : activeFormingCandle?.timestamp ?? latestPolledCandle?.timestamp ?? data.as_of)}
                 </span>
               </div>
             </div>
@@ -560,7 +561,7 @@ export function AnalysisWorkspace() {
                 polledCandles={activePolledCandles}
                 pollSequence={activePollSequence}
                 market={market}
-                livePrice={activeFormingCandle?.close ?? activeLiveQuote?.last ?? null}
+                livePrice={activeLiveQuote?.last ?? activeFormingCandle?.close ?? null}
                 height={480}
               />
             </div>

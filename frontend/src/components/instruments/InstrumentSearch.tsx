@@ -8,11 +8,6 @@ import { Icon } from '../common/Icon';
 
 type SelectableInstrument = Instrument | InstrumentCandidate;
 
-function marketLabel(instrument: Pick<Instrument, 'market' | 'asset_type'>): string {
-  if (instrument.asset_type === 'crypto') return 'Crypto';
-  return instrument.market === 'india' ? 'India' : 'Global';
-}
-
 export function InstrumentSearch({
   value,
   placeholder = 'Search Ticker Or Name',
@@ -198,7 +193,6 @@ export function InstrumentSearch({
           'h-7 w-full rounded-md border border-terminal-border bg-terminal-panelAlt pl-7 pr-2 text-xs text-terminal-text',
           'placeholder:text-terminal-muted/70 focus:border-terminal-accent focus:outline-none',
           inputClassName,
-  inputId,
         )}
       />
 
@@ -272,9 +266,6 @@ function CandidateRow({
   id?: string;
   onChoose: () => void;
 }) {
-  const assetLabel =
-    candidate.asset_label ??
-    (candidate.asset_type === 'crypto' ? 'Cryptocurrency' : marketLabel(candidate));
   return (
     <button
       id={id}
@@ -294,9 +285,6 @@ function CandidateRow({
         <span className="flex items-baseline gap-1.5">
           <span className="text-xs font-semibold text-terminal-text">{candidate.symbol}</span>
           <span className="truncate text-2xs text-terminal-muted">{candidate.name}</span>
-        </span>
-        <span className="block truncate text-2xs text-terminal-muted">
-          {assetLabel} · {candidate.currency}
         </span>
       </span>
       {primary ? <span className="text-2xs text-terminal-accent">Best Match</span> : null}
