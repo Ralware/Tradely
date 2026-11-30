@@ -1,3 +1,4 @@
+import { IndicatorPill, IndicatorSettingsDialog, useIndicatorPreferences } from './IndicatorSettings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -48,10 +49,12 @@ function technicalRefreshInterval(interval: string): number {
 
 function ToggleChip({
   active,
+  disabled,
   onClick,
   children,
 }: {
   active: boolean;
+  disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -60,6 +63,7 @@ function ToggleChip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
+      disabled={disabled}
       className={cn(
         'rounded border px-1.5 py-0.5 text-2xs font-medium transition-colors',
         active
@@ -84,11 +88,15 @@ export function AnalysisWorkspace({
 
   const { symbol, name, market, exchange, interval, days, instrumentId } = selected;
 
-  const [overlays, setOverlays] = useState<OverlayToggles>(
-    () => analyticsViewStore.get().overlays,
-  );
-  const [showRsi, setShowRsi] = useState(() => analyticsViewStore.get().showRsi);
-  const [showMacd, setShowMacd] = useState(() => analyticsViewStore.get().showMacd);
+  const indicator = useIndicatorPreferences();
+  const [settings, setSettings] = useState<'smc' | 'mlma' | null>(null);
+  const saved = indicator.data?.values;
+  const previous = analyticsViewStore.get();
+  const overlays: OverlayToggles = saved ? {
+    sma: saved.legacy.sma === true, ema: saved.legacy.ema === true, bollinger: saved.legacy.bollinger === true,
+  } : previous.overlays;
+  const showRsi = saved ? saved.legacy.rsi === true : previous.showRsi;
+  const showMacd = saved ? saved.legacy.macd === true : previous.showMacd;
   const [polledState, setPolledState] = useState<PolledCandleState | null>(null);
   const [, forceSnapshotRender] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -112,17 +120,7 @@ export function AnalysisWorkspace({
     return snapshotStore.subscribe(instrumentId, interval, select);
   }, [instrumentId, interval]);
 
-  // View preferences survive navigation because they live in the shared store,
-  // not in this component's local state.
-  useEffect(() => {
-    analyticsViewStore.update({ overlays });
-  }, [overlays]);
-  useEffect(() => {
-    analyticsViewStore.update({ showRsi });
-  }, [showRsi]);
-  useEffect(() => {
-    analyticsViewStore.update({ showMacd });
-  }, [showMacd]);
+
   useEffect(() => {
     if (instrumentId) {
       analyticsViewStore.setSelection({ instrumentId, interval, days });
@@ -372,7 +370,7 @@ export function AnalysisWorkspace({
       ) : missing ? (
         <EmptyState
           title={snapshotLoading ? 'Loading Analytics' : snapshotError || manifest?.status === 'FAILED' ? 'Analytics Unavailable' : 'Loading Analytics'}
-          description={snapshotError ?? error ?? `Loading ${intervalLabel(interval)} chart and technical analysis�`}
+          description={snapshotError ?? error ?? `Loading ${intervalLabel(interval)} chart and technical analysis…`}
           icon="chart"
           action={snapshotError ? <Button size="sm" icon="refresh" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button> : undefined}
         />
@@ -489,68 +487,70 @@ export function AnalysisWorkspace({
           </div>
 
           <section className="panel-surface tv-price-chart">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-terminal-border px-3 py-1.5">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-xs font-semibold text-terminal-text">Price Chart</h2>
-                <span className="text-2xs text-terminal-muted">
-                  {intervalLabel(displayedInterval)} · {data.candles.length} Bars
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
+            <PriceChart
+              chartSummary={`${intervalLabel(displayedInterval)} · ${data.candles.length} Bars`}
+              controls={<>
+                {(['smc', 'mlma'] as const).map(kind => <IndicatorPill
+                  key={kind} kind={kind} active={saved?.[kind].enabled !== false}
+                  disabled={!saved || (indicator.busy && settings === null)}
+                  onToggle={() => void indicator.save(kind, { enabled: saved?.[kind].enabled === false })}
+                  onSettings={() => setSettings(kind)} />)}
                 <ToggleChip
+                  disabled={!saved || indicator.busy}
                   active={overlays.sma}
-                  onClick={() => setOverlays((previous) => ({ ...previous, sma: !previous.sma }))}
+                  onClick={() => saved && !indicator.busy && void indicator.save('legacy', { sma: !overlays.sma })}
                 >
                   SMA
                 </ToggleChip>
                 <ToggleChip
+                  disabled={!saved || indicator.busy}
                   active={overlays.ema}
-                  onClick={() => setOverlays((previous) => ({ ...previous, ema: !previous.ema }))}
+                  onClick={() => saved && !indicator.busy && void indicator.save('legacy', { ema: !overlays.ema })}
                 >
                   EMA
                 </ToggleChip>
                 <ToggleChip
+                  disabled={!saved || indicator.busy}
                   active={overlays.bollinger}
                   onClick={() =>
-                    setOverlays((previous) => ({ ...previous, bollinger: !previous.bollinger }))
+                    saved && !indicator.busy && void indicator.save('legacy', { bollinger: !overlays.bollinger })
                   }
                 >
                   Bollinger
                 </ToggleChip>
-                <ToggleChip active={showRsi} onClick={() => setShowRsi((value) => !value)}>
+                <ToggleChip disabled={!saved || indicator.busy} active={showRsi} onClick={() => saved && !indicator.busy && void indicator.save('legacy', { rsi: !showRsi })}>
                   RSI
                 </ToggleChip>
-                <ToggleChip active={showMacd} onClick={() => setShowMacd((value) => !value)}>
+                <ToggleChip disabled={!saved || indicator.busy} active={showMacd} onClick={() => saved && !indicator.busy && void indicator.save('legacy', { macd: !showMacd })}>
                   MACD
                 </ToggleChip>
-              </div>
-            </header>
-            <div
-              className={cn(
-                'px-1.5 py-1.5 transition-opacity duration-300',
-                updating ? 'opacity-80' : 'opacity-100',
-              )}
-            >
-              <PriceChart
-                candles={data.candles}
-                series={indicatorSeries?.series ?? null}
-                overlays={overlays}
-                showRsi={showRsi}
-                showMacd={showMacd}
-                instrumentId={instrumentId}
-                timeframe={displayedInterval}
-                symbol={symbol}
-                pricePrecision={pricePrecision}
-                priceMinMove={priceMinMove}
-                intraday={intraday}
-                formingCandle={activeFormingCandle}
-                polledCandles={activePolledCandles}
-                pollSequence={activePollSequence}
-                market={market}
-                livePrice={activeLiveQuote?.last ?? activeFormingCandle?.close ?? null}
-                height={480}
-              />
-            </div>
+              </>}
+              notice={indicator.error && !settings && <p role="alert" className="px-2 py-1 text-xs text-terminal-red">
+                {indicator.error} {!saved && <button type="button" className="underline" onClick={indicator.retry}>Retry settings</button>}
+              </p>}
+              updating={updating}
+              candles={data.candles}
+              series={indicatorSeries?.series ?? null}
+              overlays={overlays}
+              advancedIndicators={saved ? { smc: saved.smc, mlma: saved.mlma } : undefined}
+              showRsi={showRsi}
+              showMacd={showMacd}
+              instrumentId={instrumentId}
+              timeframe={displayedInterval}
+              symbol={symbol}
+              pricePrecision={pricePrecision}
+              priceMinMove={priceMinMove}
+              intraday={intraday}
+              formingCandle={activeFormingCandle}
+              polledCandles={activePolledCandles}
+              pollSequence={activePollSequence}
+              market={market}
+              livePrice={activeLiveQuote?.last ?? activeFormingCandle?.close ?? null}
+              height={480}
+            />
+            {settings && saved && indicator.data && <IndicatorSettingsDialog key={settings} kind={settings}
+              values={saved[settings]} fields={indicator.data.fields[settings]} error={indicator.error}
+              busy={indicator.busy} save={indicator.save} onClose={() => setSettings(null)} />}
           </section>
 
           <section className="tv-rating-overview">

@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from app.services.backtest import _risk_returns, run_trend_breakout_backtest
+from app.services.backtest import _risk_returns, _trade_streaks, run_trend_breakout_backtest
 from app.services.strategy_config import StrategyConfig
 
 
@@ -24,6 +24,24 @@ def test_intraday_crypto_ratios_sample_utc_day_closes():
     assert returns.tolist() == pytest.approx([0.05])
     assert annualization == 365.2425
     assert frequency == "daily"
+
+
+@pytest.mark.parametrize(
+    ("market", "exchange", "dates", "factor"),
+    [
+        ("crypto", "BINANCE", ["2025-07-02", "2025-07-03", "2025-07-05", "2025-07-06"], 365.2425),
+        ("global", "NASDAQ", ["2025-07-02", "2025-07-03", "2025-07-08", "2025-07-09"], 252),
+    ],
+)
+def test_daily_ratios_exclude_returns_across_missing_days_or_sessions(market, exchange, dates, factor):
+    curve = pd.Series([100, 110, 300, 330], index=pd.to_datetime(dates, utc=True))
+    returns, annualization, frequency = _risk_returns(curve, market, exchange, "1d")
+    assert returns.tolist() == pytest.approx([0.1, 0.1])
+    assert (annualization, frequency) == (factor, "daily")
+
+
+def test_break_even_trades_end_both_streaks():
+    assert _trade_streaks([1, 1, 0, 1, -1, -2, -3, 0, -1]) == (2, 3)
 
 
 def test_requested_window_uses_prior_candles_only_for_warmup():

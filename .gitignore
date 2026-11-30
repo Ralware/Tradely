@@ -7,6 +7,7 @@ __pycache__/
 .coverage*
 htmlcov/
 .venv/
+*.egg-info/
 
 # Secrets and local configuration must never be committed.
 .env
@@ -45,6 +46,32 @@ data/*.lock
 backups/
 *.sqlite3.bak
 *.json.gz
+*.db[0-9]*
+*.sqlite3.*
+*.s3db*
+*.sl3*
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+.netrc
+.npmrc
+.pypirc
+credentials.json
+local_backups/
+portable_backups/
+*.bak
+*.backup
+*.tmp
+*.part
+*.7z
+*.rar
+*.tar
+*.tgz
+*.gz
+*.xz
+*.bz2
 
 # Test runs, generated reports and one-off scripts are not source.
 .pytest-*/

@@ -1,6 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -99,6 +101,23 @@ class Settings(BaseSettings):
     maintenance_vacuum_min_free_bytes: int = 64 * 1024 * 1024
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @field_validator("tradingview_bridge_url")
+    @classmethod
+    def validate_bridge_origin(cls, value: str) -> str:
+        try:
+            url = urlsplit(value)
+            if (
+                url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"}
+                and url.netloc.isascii() and url.username is None and url.password is None
+                and url.path in {"", "/"} and not url.query and not url.fragment
+                and (url.port is None or url.port > 0)
+                and not any(character.isspace() for character in value)
+            ):
+                return value
+        except ValueError:
+            pass
+        raise ValueError("TradingView bridge must be a loopback HTTP origin")
 
     @property
     def database_file(self) -> Path:

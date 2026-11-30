@@ -48,6 +48,7 @@ _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "symbol", "market", "side", "quantity", "price", "trade_time", "currency",
     ),
     "catalogue_meta": ("key", "value", "updated_at"),
+    "indicator_preferences": ("key", "value"),
 }
 
 

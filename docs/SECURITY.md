@@ -1,6 +1,8 @@
 # Security
 
-Tradely is designed for a single owner on loopback. Keep application credentials in ignored local configuration and keep financial data, SQLite files, and backups outside Git. The bridge rejects non-loopback binds, validates host and origin, and serves read-only provider operations. Repository guards reject suspicious tracked credential patterns and prohibited storage artifacts.
+Tradely opens directly on loopback without sign-in. Processes running locally can call its API. The backend validates the connected peer, Host and exact browser Origin, rejects cross-site API requests, limits writes to 120 per minute and concurrent API requests to 32, and caps JSON request bodies at 256 KiB. The launchers disable forwarded peer headers and access logs. The bridge also binds to loopback and serves read-only provider operations.
+
+Keep provider credentials and financial files in ignored local storage. The repository guards check staged Git blobs and GitHub Actions checks each introduced revision, including intermediate commits. The checks report finding locations and categories. Review the historical exposure and follow the owner remediation procedure. [Overhaul report](OVERHAUL_REPORT.md#owner-required-security-remediation)
 
 The history audit confirmed that six portable backup versions and SQLite files are reachable from the public `main` history. Five backups contain transaction and watchlist rows. The audit also found a historical `.env` path and potential credential-pattern matches limited to four vendored TradingView paths. A pattern match alone does not establish exposure of a live credential. See the [audit report](FINAL_AUDIT_REPORT.md) for scan limits and repository-owner remediation.
 

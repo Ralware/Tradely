@@ -1,31 +1,151 @@
-"""Restrict browser and HTTP access to the local owner installation."""
+"""Browser isolation and request limits for the loopback application."""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
 import re
+import time
+from collections import deque
+from collections.abc import Callable
 
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-_LOCAL_AUTHORITY = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I)
+_LOCAL_AUTHORITY = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?", re.I)
+MAX_REQUEST_BYTES = 256 * 1024
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+_MAX_API_IN_FLIGHT = 32
+
+
+def _loopback(scope: Scope) -> bool:
+    client = scope.get("client")
+    if not client:
+        return False
+    try:
+        return ipaddress.ip_address(client[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def _allowed_browser_request(headers: Headers, authority: str, scheme: str, method: str, *, is_api: bool) -> bool:
+    origins = headers.getlist("origin")
+    origin = f"{scheme}://{authority.lower()}"
+    if origins and (len(origins) != 1 or origins[0].lower() != origin):
+        return False
+    source = headers.get("sec-fetch-site")
+    if source in {"cross-site", "same-site"}:
+        # Permit direct document navigation from an outside link, without
+        # allowing the referring site to open an API response.
+        return (
+            not is_api and method in {"GET", "HEAD"} and not origins
+            and headers.get("sec-fetch-mode") == "navigate" and headers.get("sec-fetch-dest") == "document"
+        )
+    return source in {None, "same-origin", "none"}
 
 
 class LocalAccessMiddleware:
-    def __init__(self, app: ASGIApp):
+    def __init__(self, app: ASGIApp, *, monotonic: Callable[[], float] = time.monotonic):
         self.app = app
+        self._monotonic = monotonic
+        self._mutations: deque[float] = deque()
+        self._in_flight = 0
+
+    def _write_rate_limited(self) -> bool:
+        now = self._monotonic()
+        while self._mutations and self._mutations[0] <= now - 60:
+            self._mutations.popleft()
+        if len(self._mutations) >= 120:
+            return True
+        self._mutations.append(now)
+        return False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            headers = Headers(scope=scope)
-            hosts = headers.getlist("host")
-            if len(hosts) != 1 or not _LOCAL_AUTHORITY.fullmatch(hosts[0]):
-                await JSONResponse({"detail": "Local host required"}, 400)(scope, receive, send)
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def reject(status: int, detail: str, extra: dict[str, str] | None = None) -> None:
+            headers = {"Cache-Control": "no-store", **(extra or {})}
+            await JSONResponse({"detail": detail}, status, headers)(scope, receive, send)
+
+        headers = Headers(scope=scope)
+        hosts = headers.getlist("host")
+        if (
+            not _loopback(scope) or len(hosts) != 1 or not _LOCAL_AUTHORITY.fullmatch(hosts[0])
+            or (hosts[0].rsplit(":", 1)[-1].isdigit() and int(hosts[0].rsplit(":", 1)[-1]) > 65535)
+        ):
+            await reject(400, "Loopback connection and local Host required")
+            return
+        method, path, scheme = scope["method"], scope["path"], scope["scheme"]
+        is_api = path == "/api" or path.startswith("/api/")
+        if not _allowed_browser_request(headers, hosts[0], scheme, method, is_api=is_api):
+            await reject(403, "Same-origin browser request required")
+            return
+        async def protected_send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                response_headers = MutableHeaders(scope=message)
+                if is_api:
+                    response_headers["Cache-Control"] = "no-store, no-transform"
+                response_headers["Cross-Origin-Resource-Policy"] = "same-origin"
+                response_headers["X-Content-Type-Options"] = "nosniff"
+                response_headers["X-Frame-Options"] = "DENY"
+                response_headers["Referrer-Policy"] = "no-referrer"
+            await send(message)
+
+        if not is_api:
+            await self.app(scope, receive, protected_send)
+            return
+        if self._in_flight >= _MAX_API_IN_FLIGHT:
+            await reject(429, "Too many concurrent API requests", {"Retry-After": "1"})
+            return
+        if method not in _SAFE_METHODS and self._write_rate_limited():
+            await reject(429, "Too many API write requests", {"Retry-After": "60"})
+            return
+        self._in_flight += 1
+        try:
+            lengths = headers.getlist("content-length")
+            if lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0])):
+                await reject(400, "Invalid Content-Length")
                 return
-            origins = headers.getlist("origin")
-            if origins:
-                scheme, _, authority = origins[0].partition("://")
-                if len(origins) != 1 or scheme not in {"http", "https"} or not _LOCAL_AUTHORITY.fullmatch(authority):
-                    await JSONResponse({"detail": "Local browser origin required"}, 403)(scope, receive, send)
+            if lengths and int(lengths[0]) > MAX_REQUEST_BYTES:
+                await reject(413, "Request body is too large")
+                return
+            if method not in _SAFE_METHODS:
+                body = bytearray()
+                try:
+                    async with asyncio.timeout(10):
+                        while True:
+                            message = await receive()
+                            if message["type"] == "http.disconnect":
+                                return
+                            chunk = message.get("body", b"")
+                            if len(body) + len(chunk) > MAX_REQUEST_BYTES:
+                                await reject(413, "Request body is too large")
+                                return
+                            body.extend(chunk)
+                            if not message.get("more_body"):
+                                break
+                except TimeoutError:
+                    await reject(408, "Request body timed out")
                     return
-            if scope["method"] not in {"GET", "HEAD", "OPTIONS"} and headers.get("sec-fetch-site") == "cross-site":
-                await JSONResponse({"detail": "Cross-site mutation refused"}, 403)(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
+                if body and headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+                    await reject(415, "JSON request body required")
+                    return
+                received = False
+
+                async def bounded_receive() -> Message:
+                    nonlocal received
+                    if received:
+                        return await receive()
+                    received = True
+                    return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+                await self.app(scope, bounded_receive, protected_send)
+            else:
+                await self.app(scope, receive, protected_send)
+        finally:
+            self._in_flight -= 1

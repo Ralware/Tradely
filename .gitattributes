@@ -1,5 +1,8 @@
 run.sh text eol=lf
 .githooks/* text eol=lf
+frontend/index.html text eol=lf
+frontend/dist/index.html text eol=lf
+requirements.txt text eol=lf
 
 *.gz binary
 *.sqlite3 binary

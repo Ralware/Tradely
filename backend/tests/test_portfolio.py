@@ -206,9 +206,27 @@ def test_position_view_rejects_streaming_observation_older_than_live_window():
 def test_usdt_position_view_refuses_delayed_or_stale_marks():
     account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
     delayed = quote("crypto:BINANCE:BTCUSDT", 110, freshness="delayed", quote_type="delayed")
-    stale = quote("crypto:BINANCE:BTCUSDT", 110, quote_time=(datetime.now(UTC) - timedelta(seconds=60)).isoformat())
-    assert position_view(account, delayed)["current_price"] is None
-    assert position_view(account, stale)["current_price"] is None
+    assert position_view(account, delayed, now=BASE)["current_price"] is None
+
+
+@pytest.mark.parametrize(("offset_us", "expected"), [(-1, 110), (0, None), (1, None)])
+def test_usdt_position_valuation_expires_at_exact_boundary(offset_us, expected):
+    account = build_ledger([row(1, "BUY", 1, 100)]).accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
+    now = BASE + timedelta(seconds=60, microseconds=offset_us)
+    mark = quote(account.instrument_id, 110, quote_time=BASE.isoformat())
+    assert position_view(account, mark, now=now)["current_price"] == expected
+
+
+def test_native_summary_aggregates_exact_marks_below_display_precision():
+    ledger = build_ledger([row(1, "BUY", 1, 100)])
+    account = ledger.accounts["crypto:BINANCE:BTCUSDT@LONG@USDT"]
+    mark = quote(account.instrument_id, 100, price_decimal="100.00000000000004", quote_time=BASE.isoformat())
+    position = position_view(account, mark, now=BASE)
+    assert position["unrealized_pnl"] == 0
+    assert position["unrealized_pnl_decimal"] == "0.00000000000004"
+    summary = performance_summary(ledger, [position])["markets"]["USDT"]
+    assert summary["net_profit_decimal"] == "0.00000000000004"
+    assert summary["pnl_over_lifetime_opening_notional_pct"] == pytest.approx(4e-14, abs=1e-16)
 
 
 def test_position_view_reports_unavailable_quote_without_inventing_a_price():

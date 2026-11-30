@@ -73,6 +73,9 @@ def test_route_layouts(page, site, width):
         link.click()
         expect(link).to_have_attribute("aria-current", "page")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.locator(
+            '#root select, #root datalist, #root input:is([type="date"], [type="time"], [type="datetime-local"], [type="color"])'
+        )).to_have_count(0)
 
 
 def test_analytics_switch_chart_and_refresh(page, site):
@@ -372,3 +375,176 @@ def test_hedged_algousdt_browser_updates_both_marks_through_sse(page, site, monk
                 assert page.request.delete(site + f"/api/portfolio/transactions/{transaction_id}").ok
             bridge.shutdown()
             thread.join(timeout=2)
+
+def test_luxalgo_toolbar_and_durable_indicator_preferences(page, site):
+    endpoint = site + "/api/indicator-preferences"
+    initial = page.request.get(endpoint).json()
+    for kind in ("smc", "mlma", "legacy"):
+        defaults = {field["key"]: field["default"] for field in initial["fields"][kind]}
+        if kind != "legacy":
+            defaults["enabled"] = True
+        assert page.request.post(endpoint + "/" + kind, data={"changes": defaults}).ok
+
+    def open_settings(title):
+        page.get_by_role("button", name=title + " settings").click()
+        return page.get_by_role("dialog", name=title + " Settings")
+
+    mlma = "Machine Learning Moving Average"
+    smc = "Smart Money Concepts"
+    analysis = site + "/analysis?instrument=crypto%3ABINANCE%3AALGOUSDT&interval=1d"
+    try:
+        page.goto(analysis)
+        toolbar = page.locator(".tv-price-chart header").get_by_role("button", pressed=True)
+        expect(toolbar).to_have_text(["SMC", "MLMA"])
+        buttons = page.locator(".tv-price-chart header").get_by_role("button")
+        assert buttons.evaluate_all(
+            "buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent.trim())"
+        ) == ["SMC", smc + " settings", "MLMA", mlma + " settings", "SMA", "EMA", "Bollinger", "RSI", "MACD"]
+        dialog = open_settings(mlma)
+        expect(page.get_by_role("button", name="MLMA", exact=True)).to_have_attribute("aria-pressed", "true")
+        dialog.get_by_label("Window", exact=True).fill("150")
+        dialog.get_by_label("Sigma", exact=True).fill("0.05")
+        dialog.get_by_role("button", name="Style", exact=True).click()
+        dialog.get_by_label("Bullish Moving Average", exact=True).fill("#123456")
+        dialog.get_by_role("button", name="Apply", exact=True).click()
+        expect(dialog).to_have_count(0)
+        dialog = open_settings(smc)
+        dialog.get_by_label("Swing Length", exact=True).fill("30")
+        dialog.get_by_label("Number of Internal Order Blocks", exact=True).fill("10")
+        dialog.get_by_label("Fair Value Gaps", exact=True).check()
+        dialog.get_by_role("button", name="Apply", exact=True).click()
+        expect(dialog).to_have_count(0)
+        page.reload()
+        page.get_by_role("navigation").get_by_role("link", name="Portfolio").click()
+        page.get_by_role("navigation").get_by_role("link", name="Analytics").click()
+
+        for target in (
+            "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT&interval=1d",
+            "/analysis?instrument=global%3ANASDAQ%3AMSFT&interval=1wk",
+        ):
+            page.goto(site + target)
+            dialog = open_settings(mlma)
+            expect(dialog.get_by_label("Window", exact=True)).to_have_value("150")
+            expect(dialog.get_by_label("Sigma", exact=True)).to_have_value("0.05")
+            dialog.get_by_role("button", name="Style", exact=True).click()
+            expect(dialog.get_by_label("Bullish Moving Average", exact=True)).to_have_value("#123456")
+            dialog.get_by_role("button", name="Cancel").click()
+
+        toggle = page.get_by_role("button", name="MLMA", exact=True)
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-pressed", "false")
+        page.evaluate("sessionStorage.clear()")
+        page.reload()
+        expect(toggle).to_have_attribute("aria-pressed", "false")
+        dialog = open_settings(mlma)
+        expect(dialog.get_by_label("Window", exact=True)).to_have_value("150")
+        dialog.get_by_role("button", name="Reset to Defaults").click()
+        dialog.get_by_role("button", name="Apply").click()
+        expect(dialog).to_have_count(0)
+        expect(toggle).to_have_attribute("aria-pressed", "false")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-pressed", "true")
+        dialog = open_settings(mlma)
+        expect(dialog.get_by_label("Window", exact=True)).to_have_value("100")
+        expect(dialog.get_by_label("Sigma", exact=True)).to_have_value("0.01")
+        dialog.get_by_role("button", name="Cancel").click()
+        dialog = open_settings(smc)
+        expect(dialog.get_by_label("Swing Length", exact=True)).to_have_value("30")
+        expect(dialog.get_by_label("Number of Internal Order Blocks", exact=True)).to_have_value("10")
+        expect(dialog.get_by_label("Fair Value Gaps", exact=True)).to_be_checked()
+    finally:
+        for kind, values in initial["values"].items():
+            assert page.request.post(endpoint + "/" + kind, data={"changes": values}).ok
+
+
+def test_indicator_settings_render_app_owned_pickers(page, site):
+    browser_dialogs = []
+    page.on("dialog", lambda dialog: (browser_dialogs.append(dialog.type), dialog.dismiss()))
+    page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3AALGOUSDT&interval=1d")
+    settings = page.get_by_role("button", name="Machine Learning Moving Average settings")
+    settings.click()
+    dialog = page.get_by_role("dialog", name="Machine Learning Moving Average Settings")
+    expect(dialog.locator('select, input[type="color"], [title]')).to_have_count(0)
+
+    source = dialog.get_by_role("combobox", name="Source")
+    source.focus()
+    source.press("Space")
+    options = dialog.get_by_role("listbox", name="Source")
+    expect(options).to_be_visible()
+    source.press("Escape")
+    expect(options).to_have_count(0)
+    expect(dialog).to_be_visible()
+    source.click()
+    options.get_by_role("option", name="High", exact=True).click()
+    expect(source).to_have_text("High")
+
+    dialog.get_by_role("button", name="Style", exact=True).click()
+    picker = dialog.get_by_role("button", name="Bullish Moving Average picker", exact=True)
+    picker.click()
+    sliders = dialog.get_by_role("group", name="Bullish Moving Average RGB controls")
+    red = sliders.get_by_role("slider", name="Red")
+    expect(red).to_be_focused()
+    red.press("End")
+    expect(dialog.get_by_role("textbox", name="Bullish Moving Average", exact=True)).to_have_value(
+        re.compile(r"^#ff[0-9a-f]{4}$")
+    )
+    red.press("Escape")
+    expect(sliders).to_have_count(0)
+    expect(picker).to_be_focused()
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(settings).to_be_focused()
+    assert not browser_dialogs
+
+
+def test_chart_header_shows_white_ohlc_and_enabled_indicator_values(page, site):
+    endpoint = site + "/api/indicator-preferences"
+    initial = page.request.get(endpoint).json()["values"]
+    try:
+        assert page.request.post(endpoint + "/legacy", data={"changes": {
+            "sma": False, "ema": False, "bollinger": False, "rsi": False, "macd": False,
+        }}).ok
+        assert page.request.post(endpoint + "/mlma", data={"changes": {
+            "enabled": False, "line": True, "upperLine": False, "lowerLine": False,
+        }}).ok
+        page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3AALGOUSDT&interval=1h")
+        chart = page.locator(".tv-price-chart")
+        header = chart.locator("header")
+        readout = header.get_by_role("group", name="Candle and indicator values")
+        expect(readout.locator("span")).to_have_text([re.compile(rf"^{label} [0-9]") for label in "OHLC"])
+        expect(chart.get_by_role("group", name="Candle and indicator values")).to_have_count(1)
+        heading = header.get_by_role("heading", name="Price Chart").bounding_box()
+        readout_box = readout.bounding_box()
+        controls = header.get_by_role("button", name="SMC", exact=True).bounding_box()
+        assert heading and readout_box and controls
+        assert heading["x"] < readout_box["x"] < controls["x"]
+
+        for name in ("Smart Money Concepts settings", "Machine Learning Moving Average settings"):
+            control = header.get_by_role("button", name=name)
+            expect(control).to_have_css("border-left-width", "0px")
+            expect(control.locator('svg[aria-hidden="true"]')).to_be_visible()
+
+        ohlc = readout.locator(":scope > div > span")
+        latest = ohlc.all_text_contents()
+        plot = chart.get_by_label("Price chart", exact=True).bounding_box()
+        assert plot
+        page.mouse.move(plot["x"] + plot["width"] * 0.35, plot["y"] + plot["height"] * 0.35)
+        expect(ohlc).not_to_have_text(latest)
+        page.mouse.move(5, 5)
+        expect(ohlc).to_have_text(latest)
+
+        header.get_by_role("button", name="MLMA", exact=True).click()
+        expect(readout.get_by_text(re.compile(r"^MLMA [0-9]"))).to_be_visible()
+        header.get_by_role("button", name="SMA", exact=True).click()
+        expect(readout.get_by_text(re.compile(r"^SMA 20 [0-9]"))).to_be_visible()
+        assert readout.locator("span").evaluate_all(
+            "nodes => nodes.every(node => getComputedStyle(node).color === 'rgb(255, 255, 255)')"
+        )
+        assert not any(word in readout.inner_text() for word in ("ALGOUSDT", "IST", "Vol", "EMA", "RSI", "MACD"))
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(readout).to_be_visible()
+        assert chart.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    finally:
+        for kind, values in initial.items():
+            assert page.request.post(endpoint + "/" + kind, data={"changes": values}).ok

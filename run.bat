@@ -35,7 +35,7 @@ rem ---------------------------------------------------------------------------
 where node >nul 2>&1
 if errorlevel 1 (
     echo [Tradely] ERROR: Node.js was not found on PATH.
-    echo [Tradely] Install Node.js 20 or newer from https://nodejs.org/ and run this file again.
+    echo [Tradely] Install Node.js 22.12 or newer from https://nodejs.org/ and run this file again.
     goto :fail
 )
 where npm >nul 2>&1
@@ -69,7 +69,7 @@ rem ---------------------------------------------------------------------------
 rem 4. Backend dependencies (pip installs only what is missing).
 rem ---------------------------------------------------------------------------
 echo [Tradely] Validating backend dependencies...
-"%VENV_PY%" -m pip install --disable-pip-version-check -q -r requirements.txt
+"%VENV_PY%" -m pip install --disable-pip-version-check -q --require-hashes -r requirements.txt
 if errorlevel 1 (
     echo [Tradely] ERROR: backend dependency installation failed. See the pip output above.
     goto :fail
@@ -147,18 +147,18 @@ if not exist "frontend\node_modules" (
 )
 
 rem ---------------------------------------------------------------------------
-rem 7. Start FastAPI on a clean port unless an API with forming-candle refresh is already up.
+rem 7. Start FastAPI on a clean port unless a compatible local API is already up.
 rem ---------------------------------------------------------------------------
 set "API_PORT=8001"
 set "API_ALREADY=0"
-powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/openapi.json' -TimeoutSec 3; $p = $o.paths.'/api/market/candles'.get.parameters; if ($p.name -contains 'refresh_latest') { exit 0 } } catch {}; exit 1" >nul 2>&1
+powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/api/health' -TimeoutSec 3; if ($o.application -eq 'Tradely' -and $o.access_policy -eq 'loopback') { exit 0 } } catch {}; exit 1" >nul 2>&1
 if not errorlevel 1 set "API_ALREADY=1"
 
 if "%API_ALREADY%"=="1" (
     echo [Tradely] Current FastAPI is already running on http://127.0.0.1:%API_PORT% - reusing it.
 ) else (
     echo [Tradely] Starting FastAPI on http://127.0.0.1:%API_PORT% ...
-    start "Tradely API" /d "%~dp0" cmd /k ""%VENV_PY%" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port %API_PORT% --reload"
+    start "Tradely API" /d "%~dp0" cmd /k ""%VENV_PY%" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --no-proxy-headers --no-access-log --port %API_PORT% --timeout-graceful-shutdown 8"
     call :wait_for "http://127.0.0.1:%API_PORT%/api/health" 40
     if errorlevel 1 (
         echo [Tradely] ERROR: FastAPI did not become ready on port %API_PORT%.
@@ -166,9 +166,9 @@ if "%API_ALREADY%"=="1" (
         echo [Tradely] A common cause is port %API_PORT% already being used by another program.
         goto :fail
     )
-    powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/openapi.json' -TimeoutSec 3; $p = $o.paths.'/api/market/candles'.get.parameters; if ($p.name -contains 'refresh_latest') { exit 0 } } catch {}; exit 1" >nul 2>&1
+    powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/api/health' -TimeoutSec 3; if ($o.application -eq 'Tradely' -and $o.access_policy -eq 'loopback') { exit 0 } } catch {}; exit 1" >nul 2>&1
     if errorlevel 1 (
-        echo [Tradely] ERROR: the API started without the forming-candle refresh endpoint.
+        echo [Tradely] ERROR: the API started with an incompatible access policy or port 8001 is occupied.
         goto :fail
     )
     echo [Tradely] FastAPI is ready.
@@ -177,6 +177,7 @@ if "%API_ALREADY%"=="1" (
 rem ---------------------------------------------------------------------------
 rem 8. Start the Vite dev server on 127.0.0.1:5173 unless it is already up.
 rem ---------------------------------------------------------------------------
+set "VITE_DEV_BACKEND=http://127.0.0.1:%API_PORT%"
 set "UI_ALREADY=0"
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:5173/' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1" >nul 2>&1
 if not errorlevel 1 set "UI_ALREADY=1"

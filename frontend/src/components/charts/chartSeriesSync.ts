@@ -27,17 +27,19 @@ export interface VolumeSeriesLike {
 export interface ChartSyncState {
   key: string;
   candles: ReconciledCandle[];
+  trendColors?: ReadonlyMap<number, string>;
 }
 
 export function candlePoint(
   candle: ReconciledCandle,
   colors: CandlePointColors,
+  override?: string,
 ): CandlestickData<UTCTimestamp> {
-  const color = candle.close > candle.open
+  const color = override ?? (candle.close > candle.open
     ? colors.up
     : candle.close < candle.open
       ? colors.down
-      : colors.neutral;
+      : colors.neutral);
   return {
     time: candle.time as UTCTimestamp,
     open: candle.open,
@@ -115,37 +117,34 @@ export function syncChartSeries(params: {
   candleSeries: CandleSeriesLike;
   volumeSeries: VolumeSeriesLike;
   colors: CandlePointColors;
+  trendColors?: ReadonlyMap<number, string>;
 }): ChartSyncState {
-  const { key, candles, previous, candleSeries, volumeSeries, colors } = params;
+  const { key, candles, previous, candleSeries, volumeSeries, colors, trendColors } = params;
+  const sameColors = previous?.candles.every(bar => previous.trendColors?.get(bar.time) === trendColors?.get(bar.time)) ?? false;
   // Identical payloads (the common poll case) must not touch the chart.
   if (
     previous
+    && sameColors
     && previous.key === key
     && previous.candles.length === candles.length
     && previous.candles.every((candle, index) => sameCandle(candle, candles[index]))
   ) {
     return previous;
   }
-  const candleData = candles.map((candle) => candlePoint(candle, colors));
-  const volumeData = candles.flatMap((candle) => {
-    const point = volumePoint(candle, colors);
-    return point ? [point] : [];
-  });
-
-  if (canUpdateNewest(previous, key, candles)) {
-    candleSeries.update(candleData[candleData.length - 1]);
-    const lastVolume = volumeData[volumeData.length - 1];
-    if (lastVolume) {
-      volumeSeries.update(lastVolume);
-    } else {
-      volumeSeries.setData(volumeData);
-    }
+  if (sameColors && canUpdateNewest(previous, key, candles)) {
+    const newest = candles[candles.length - 1];
+    candleSeries.update(candlePoint(newest, colors, trendColors?.get(newest.time)));
+    const volume = volumePoint(newest, colors);
+    if (volume) volumeSeries.update(volume);
   } else {
-    candleSeries.setData(candleData);
-    volumeSeries.setData(volumeData);
+    candleSeries.setData(candles.map(candle => candlePoint(candle, colors, trendColors?.get(candle.time))));
+    volumeSeries.setData(candles.flatMap(candle => {
+      const point = volumePoint(candle, colors);
+      return point ? [point] : [];
+    }));
   }
 
-  return { key, candles };
+  return { key, candles, trendColors };
 }
 
 export interface LogicalRange {

@@ -24,6 +24,7 @@ import pandas as pd
 from app.core.config import Settings
 from app.core.database import Database
 from app.core.models import WatchlistItem
+from app.services.analytics_pages import snapshot_page
 from app.services.analytics_precompute import (
     INDICATOR_VERSION,
     RATING_DEPENDENCY,
@@ -205,6 +206,13 @@ def benchmark_compute_and_reads(db: Database, periods: int) -> dict[str, Any]:
     payload = read()
     assert payload is not None and len(payload["analysis"]["candles"]) == periods
     encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
+
+    def page_bytes(section, fields):
+        page = snapshot_page(payload, section=section, offset=0, limit=500, indicators=fields)
+        return json.dumps(page, separators=(",", ":"), allow_nan=False).encode()
+
+    candles_page = page_bytes("candles", [])
+    indicator_page = page_bytes("indicators", ["sma_20", "rsi_14"])
     return {
         "candles": periods,
         "publish_snapshot_ms": publish_ms,
@@ -213,6 +221,10 @@ def benchmark_compute_and_reads(db: Database, periods: int) -> dict[str, Any]:
         "rating_ms": timed(lambda: build_technical_summary(frame), repeats=3),
         "json_bytes": len(encoded),
         "gzip_bytes": len(gzip.compress(encoded, compresslevel=3)),
+        "paged_candles_json_bytes": len(candles_page),
+        "two_indicators_json_bytes": len(indicator_page),
+        "paged_combined_gzip_bytes": sum(len(gzip.compress(part, compresslevel=3))
+                                         for part in (candles_page, indicator_page)),
         "market_provider_calls": market.calls,
     }
 

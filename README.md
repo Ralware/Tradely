@@ -85,22 +85,21 @@ From Command Prompt or PowerShell in the project directory:
 
 The launcher prepares the Python environment, installs required dependencies, builds the vendored TradingView library when needed and starts the local bridge, backend and frontend. It can reuse compatible running services.
 
-Open **http://localhost:5173**. On Windows, FastAPI listens on port **8001** by default.
+Open **http://localhost:5173**. Tradely opens directly on this computer. FastAPI listens on port **8001**.
 
 ### Linux / macOS
 
 ```bash
 chmod +x run.sh
-VITE_DEV_BACKEND=http://127.0.0.1:8000 ./run.sh
+./run.sh
 ```
 
-Open **http://localhost:5173**. The shell launcher currently starts FastAPI on port **8000**, whereas the Vite proxy defaults to port 8001. The environment override above aligns the proxy with the shell launcher without modifying source files.
+Open **http://localhost:5173**. The shell launcher uses the same backend port as Windows.
 
 | Service | Address |
 | --- | --- |
 | React development UI | `http://localhost:5173` |
-| FastAPI on Windows | `http://127.0.0.1:8001` |
-| FastAPI on Linux/macOS | `http://127.0.0.1:8000` |
+| FastAPI | `http://127.0.0.1:8001` |
 | TradingView bridge | `http://127.0.0.1:8010` |
 
 FastAPI interactive documentation is available at `/docs` on the corresponding backend address; `/api/health` is the application health endpoint.
@@ -112,7 +111,7 @@ Run these commands from the repository root. On Windows, use `py -3.12 -m venv .
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes -r requirements.txt
 # Create .env only if it does not already exist.
 [ -f .env ] || cp .env.example .env
 
@@ -135,7 +134,7 @@ node tradingview-bridge/server.mjs
 
 ```bash
 # Terminal 2 — FastAPI (matches Vite's default proxy)
-python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8001
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8001 --no-proxy-headers --no-access-log
 ```
 
 ```bash
@@ -304,6 +303,8 @@ Schema 12 adds direction and action to the existing ledger and backfills histori
 
 ## Technical analysis and backtesting
 
+Analytics includes LuxAlgo's MLMA and Smart Money Concepts with configurable overlays and SQLite-backed preferences. See the [indicator implementation and licensing report](docs/ANALYTICS_INDICATORS.md).
+
 The Python analytics engine calculates trend, momentum, volatility and volume indicators, including SMA, EMA, RSI, ATR, ADX, MACD, Bollinger Bands, Donchian Channels, relative volume, OBV, session VWAP (where applicable), MFI, CMF, CCI and Stochastic RSI. Technical ratings use the repository's local calculation implementation and provenance metadata rather than claiming that every result is a live TradingView Screener rating.
 
 See the [technical rating source audit](backend/docs/TECHNICAL_RATING_SOURCE_AUDIT.md) for the implementation's documented reference versions and caveats.
@@ -337,7 +338,7 @@ The default database is `data/tradely.sqlite3`. SQLite uses WAL, schema versioni
 | News | `news_articles`, `news_article_symbols`, `news_symbol_cache` |
 | Browser | IndexedDB and in-memory snapshots |
 
-Portable backups include essential instruments, aliases, catalogue metadata, watchlist entries and ledger records. Regenerable market bars, quotes, analytics and news caches are excluded. The backup format uses compressed JSON and checksums, with local retention and verification.
+Portable backups include essential instruments, aliases, catalogue metadata, watchlist entries, ledger records and Analytics indicator preferences when present. The archive uses compressed JSON and checksums, with local retention and verification.
 
 **Financial backups are private and must never be committed to Git.** Default destinations are `data/local_backups/` and its `secondary/` subdirectory (the legacy `BACKUP_GIT_DIR` setting now points to a local, Git-ignored mirror). Compression and checksums are not encryption. Protect backup copies with appropriate file permissions or encrypted storage, and retain an independent private copy for disk-failure recovery.
 
@@ -417,6 +418,7 @@ The main API is under `/api`. The following groups summarise implemented routes;
 | DELETE | `/api/watchlist/instruments/{instrument_id}` | Remove watchlist instrument |
 | GET | `/api/analytics/precomputed/index` | Snapshot manifest |
 | GET | `/api/analytics/precomputed/{instrument_id}/{interval}` | Prepared snapshot |
+| GET | `/api/analytics/precomputed/{instrument_id}/{interval}/page` | Revision-pinned candle or indicator page |
 | GET | `/api/analytics/on-demand/{instrument_id}/{interval}` | Cached or computed snapshot |
 | POST | `/api/analytics/precompute/refresh` | Queue refresh jobs |
 | GET | `/api/analytics/precompute/status` | Worker/job status |
@@ -451,9 +453,9 @@ The main API is under `/api`. The following groups summarise implemented routes;
 From the repository root, in the active virtual environment:
 
 ```bash
-python -m pip install -e ".[dev]"
-python -m pytest -q
-ruff check backend scripts
+uv sync --locked --extra dev
+uv run --no-sync pytest --basetemp=.pytest-backend --cov
+uv run --no-sync ruff check backend scripts
 ```
 
 ### Frontend
@@ -472,9 +474,9 @@ cd ..
 Build the frontend first. The browser tests use a disposable local backend and database, separate from the owner's live data.
 
 ```bash
-python -m pip install -e ".[dev,browser]"
-python -m playwright install chromium
-python -m pytest frontend/tests/browser -q
+uv sync --locked --extra dev --extra browser
+uv run --no-sync playwright install chromium
+uv run --no-sync pytest frontend/tests/browser --basetemp=.pytest-browser
 ```
 
 ### Repository guards and CI
@@ -484,7 +486,7 @@ python scripts/check_secrets.py
 python scripts/check_backup_limits.py
 ```
 
-[GitHub Actions CI](.github/workflows/ci.yml) runs on pushes to `main`, pull requests, and manual dispatch. It checks secret and backup tracking, Linux and Windows backend tests, frontend types and builds, browser journeys, TradingView bridge tests, and dependency audits. The badge reports the latest hosted result.
+GitHub Actions checks the index and introduced revisions, runs the backend matrix on Linux, Windows, and macOS, and verifies coverage, frontend build artifacts, browser journeys, bridge tests, and dependency audits. The README badge shows the latest hosted run. [CI workflow](.github/workflows/ci.yml)
 
 See the [user guide](docs/USER_GUIDE.md) for interrupted transaction recovery and the [implementation checklist](docs/IMPLEMENTATION_CHECKLIST.md) for the status of the broader engineering work.
 
@@ -494,7 +496,7 @@ Performance benchmark scripts are available in [`backend/benchmarks/`](backend/b
 
 | Symptom | Check |
 | --- | --- |
-| UI opens but API requests fail | Verify backend health and align `VITE_DEV_BACKEND` with the actual port (8001 on Windows; 8000 in `run.sh`). |
+| UI opens but API requests fail | Verify backend health on port 8001 and check that any custom `VITE_DEV_BACKEND` points to the same loopback API. |
 | Bridge unavailable | Check `http://127.0.0.1:8010/health`, Node.js dependencies and the vendored library build. |
 | Transaction rejected | Verify market session, instrument currency, provider timestamp, no-delay metadata and quote freshness. Do not bypass validation. |
 | Analytics slow on first load | Check provider status and analytics jobs. An uncached instrument/timeframe may require synchronous retrieval and calculation. |
@@ -504,7 +506,7 @@ Performance benchmark scripts are available in [`backend/benchmarks/`](backend/b
 
 ## Security and limitations
 
-- Tradely is intended for a private local installation, not an authenticated multi-user or internet-facing service. Keep the backend and bridge on loopback. Host/origin checks are not a substitute for authentication on a public deployment.
+- Tradely opens without a sign-in on loopback. Local software with access to the listener can call the API. Keep the frontend, backend, and bridge on loopback.
 - Do not commit `.env`, session credentials, SQLite files, compressed financial backups or temporary user-data exports. Removing a tracked file from the current tree does not erase previous Git history; inspect history separately if private data may have been committed.
 - The unofficial TradingView API may change or stop functioning. Real-time data, historical coverage, symbol support and corporate-action adjustment quality depend on upstream sources and entitlements.
 - Yahoo Finance news is informational and may be incomplete or delayed.

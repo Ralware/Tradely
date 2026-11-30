@@ -296,7 +296,7 @@ def restore_backup(
                 _restore_watchlist(connection, rows, overwrite=overwrite, stats=stats[table])
             elif table == "holding_transactions":
                 _restore_transactions(connection, rows, overwrite=overwrite, stats=stats[table])
-            elif table == "catalogue_meta":
+            elif table in {"catalogue_meta", "indicator_preferences"}:
                 _restore_key_value(
                     connection, table, rows, overwrite=overwrite, stats=stats[table]
                 )

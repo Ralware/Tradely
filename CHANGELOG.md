@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keep local access sign-in-free while validating browser origin, bounding JSON request bodies and limiting API traffic.
+- Render indicator dropdowns, RGB pickers, checkboxes and tooltips with Tradely's styles.
+- Use one backend quote-expiry rule for live valuation and transaction references, and aggregate native-currency P&L from exact decimal marks.
+- Reserve bridge capacity for quotes and remove disconnected clients from the direct quote and history wait queues.
+- Share a browser memory budget across analytics, candle and prepared-snapshot caches. Add a paginated prepared-analytics API.
+- Skip daily backtest returns across missing sessions and report volatility, payoff ratio, recovery factor and streaks.
+- Lock Python dependencies, scan introduced Git revisions, and verify the generated frontend build in CI.
+
 - Allow independent Long and Short positions on the same instrument and route closes by direction and lifecycle.
 - Stream eligible Portfolio observations through a shared TradingView WebSocket and value rows, detail, and summary from the shared price.
 

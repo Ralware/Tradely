@@ -261,9 +261,13 @@ def run_trend_breakout_backtest(
     returns, annualization, return_frequency = _risk_returns(risk_equity, market, exchange, interval)
     returns = returns.to_numpy(dtype=float)
     enough_returns = len(returns) >= 30 and (curve > 0).all()
+    annualized_volatility = (
+        float(np.sqrt(annualization) * returns.std(ddof=1))
+        if annualization is not None and enough_returns else None
+    )
     sharpe = None
-    if annualization is not None and enough_returns and returns.std(ddof=1) > 0:
-        sharpe = float(np.sqrt(annualization) * returns.mean() / returns.std(ddof=1))
+    if annualization is not None and annualized_volatility:
+        sharpe = float(annualization * returns.mean() / annualized_volatility)
     # Downside deviation is measured against a zero daily target across the
     # full return series; using only negative observations understates risk.
     downside = np.minimum(returns, 0.0)
@@ -277,6 +281,12 @@ def run_trend_breakout_backtest(
     cagr = ((equity / initial_capital) ** (365.2425 / elapsed_days) - 1
             if elapsed_days >= 365 and equity > 0 else None)
     max_drawdown = float(drawdown.min()) if not drawdown.empty else None
+    drawdown_amount = float((running_max - curve).max())
+    below_peak = drawdown.lt(0)
+    drawdown_bars = int(below_peak.groupby((~below_peak).cumsum()).sum().max())
+    mean_winner = float(np.mean(winners)) if winners else None
+    mean_loser = float(np.mean(losers)) if losers else None
+    consecutive_wins, consecutive_losses = _trade_streaks(pnls)
     first_open = float(ohlc[first_bar, 0])
     final_close = float(ohlc[-1, 3])
     benchmark_return = (final_close * (1 - entry_cost_fraction)
@@ -352,11 +362,17 @@ def run_trend_breakout_backtest(
         "net_return_pct": (equity / initial_capital - 1) * 100,
         "trade_count": len(trades),
         "win_rate_pct": (len(winners) / len(trades) * 100) if trades else None,
-        "average_winning_trade": float(np.mean(winners)) if winners else None,
-        "average_losing_trade": float(np.mean(losers)) if losers else None,
+        "average_winning_trade": mean_winner,
+        "average_losing_trade": mean_loser,
+        "payoff_ratio": mean_winner / abs(mean_loser) if mean_winner is not None and mean_loser else None,
         "profit_factor": gross_profit / gross_loss if gross_loss else (None if not gross_profit else "infinite"),
         "expectancy_per_trade": float(np.mean(pnls)) if pnls else None,
         "max_drawdown_pct": (float(drawdown.min()) * 100) if not drawdown.empty else None,
+        "max_drawdown_bars": drawdown_bars,
+        "recovery_factor": (equity - initial_capital) / drawdown_amount if drawdown_amount > 0 else None,
+        "max_consecutive_wins": consecutive_wins,
+        "max_consecutive_losses": consecutive_losses,
+        "annualized_volatility_pct": annualized_volatility * 100 if annualized_volatility is not None else None,
         "sharpe_daily_annualized": sharpe,
         "sortino_daily_annualized": sortino,
         "cost_bps_per_side": cost_bps_per_side,
@@ -372,6 +388,16 @@ def run_trend_breakout_backtest(
     }
 
 
+def _trade_streaks(pnls: list[float]) -> tuple[int, int]:
+    wins = losses = best_wins = best_losses = 0
+    for pnl in pnls:
+        wins = wins + 1 if pnl > 0 else 0
+        losses = losses + 1 if pnl < 0 else 0
+        best_wins = max(best_wins, wins)
+        best_losses = max(best_losses, losses)
+    return best_wins, best_losses
+
+
 def _risk_returns(
     equity: pd.Series, market: str, exchange: str | None, interval: str,
 ) -> tuple[pd.Series, float | None, str]:
@@ -383,10 +409,19 @@ def _risk_returns(
             "1mo": ("monthly", 12.0),
         }[interval]
         return equity.pct_change(fill_method=None).dropna(), factor, frequency
-    if interval == "1d":
-        return equity.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
-
     opens = pd.to_datetime(equity.index, utc=True)
+    if interval == "1d":
+        labels = opens.normalize().tz_localize(None)
+        daily = pd.Series(equity.to_numpy(), index=labels).groupby(level=0).last()
+        if market == "crypto":
+            daily = daily.asfreq("D")
+        else:
+            schedule = regular_session_schedule(market, exchange)
+            if schedule is None:
+                return pd.Series(dtype=float), None, "daily"
+            daily = daily.reindex(schedule.loc[labels.min():labels.max()].index)
+        return daily.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
+
     duration = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
     if market == "crypto":
         dates = opens.normalize()

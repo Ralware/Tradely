@@ -104,6 +104,15 @@ function snapshotKey(instrumentId: string, interval: string): string {
 const lastValidated = new Map<string, number>();
 const inFlight = new Map<string, Promise<PreparedSnapshot>>();
 
+function markValidated(key: string): void {
+  lastValidated.delete(key);
+  lastValidated.set(key, Date.now());
+  if (lastValidated.size > 160) {
+    const oldest = lastValidated.keys().next().value;
+    if (oldest !== undefined) lastValidated.delete(oldest);
+  }
+}
+
 export interface LoadAnalyticsSnapshotOptions {
   signal?: AbortSignal;
   onCached?: (snapshot: PreparedSnapshot) => void;
@@ -144,7 +153,7 @@ export async function loadAnalyticsSnapshot(
     options.onCached?.(local);
     if (!options.forceRefresh) {
       if (isSnapshotFresh(local) && !options.refreshLatest) {
-        lastValidated.set(key, Date.now());
+        markValidated(key);
         cacheEvent('hit', { kind: 'snapshot', key, fresh: true });
         return local;
       }
@@ -192,7 +201,7 @@ export async function loadAnalyticsSnapshot(
           // The on-demand API has already published the validated bundle to local SQLite.
           console.warn('[CACHE] browser snapshot write failed; keeping validated backend result', error);
         }
-        lastValidated.set(key, Date.now());
+        markValidated(key);
         cacheEvent('store', { kind: 'snapshot', key });
         return remote;
       })

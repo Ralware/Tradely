@@ -72,7 +72,7 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
       onBlur={() => setOpen(false)}
       onKeyDown={event => {
         if (event.key === 'Tab') { setOpen(false); return; }
-        if (event.key === 'Escape') { event.preventDefault(); setOpen(false); return; }
+        if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); return; }
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           if (open) choose(active); else { setActive(selected); setOpen(true); }
@@ -99,6 +99,6 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
         className={cn('flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5', index === active && 'bg-terminal-hover', option.value === value && 'text-terminal-accent')}>
         {option.label}{option.value === value ? <Icon name="check" size={12} /> : null}
       </div>)}
-    </div>, document.body)}
+    </div>, trigger.current?.closest('dialog[open]') ?? document.body)}
   </div>;
 }

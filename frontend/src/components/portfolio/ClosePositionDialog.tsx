@@ -9,6 +9,7 @@ import { newIdempotencyKey } from '../../utils/transaction';
 import { isTransactionQuote } from '../../utils/quoteQuality';
 import { directionLabel, directionOf, positionIdentity, positionLabels } from '../../utils/positionTerminology';
 import { Button } from '../common/Button';
+import { inputError } from '../common/Field';
 import { Notice } from '../common/States';
 
 const PREVIEW_DEBOUNCE_MS = 350;
@@ -183,7 +184,7 @@ export function ClosePositionDialog({
           <p className="mt-1 text-xs text-terminal-muted">Available: {formatNumber(available, 8)} · {position.currency}</p></div>
         <button type="button" aria-label="Close dialog" onClick={onClose} disabled={saving} className="rounded px-2 py-1 text-sm text-terminal-muted hover:text-terminal-text">×</button>
       </div>
-      <form onInvalid={event => { event.preventDefault(); if (event.target instanceof HTMLInputElement) setError(event.target.validationMessage); }} onSubmit={submit} className="space-y-3">
+      <form onInvalid={event => { event.preventDefault(); if (event.target instanceof HTMLInputElement) setError(inputError(event.target)); }} onSubmit={submit} className="space-y-3">
         <div>
           <span className="mb-1.5 block text-xs font-medium text-terminal-muted">{positionLabels.size} to close</span>
           <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Close quantity percentage">

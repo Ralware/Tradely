@@ -4,4 +4,6 @@ Portfolio holdings are replayed in transaction order using FIFO lots. Fees are a
 
 The Portfolio forms send decimal strings for amounts, fees, and custom close quantities. The ledger preserves those values and uses direction-specific FIFO. Provider observations can still originate as binary floating-point values, and compatibility display fields remain numeric. The metadata tick fix applies to chart and display calculations.
 
-Portfolio performance keeps INR, USD, and USDT results separate. USD normalization depends on eligible FX observations and can be incomplete. The existing ledger records manual exposure and has no order execution path.
+Portfolio performance keeps INR, USD, and USDT results separate. Position responses include exact decimal text fields for the current mark, valuation and P&L. Native-currency totals aggregate exact unrealized values before formatting the compatibility fields. A missing eligible mark makes net P&L unavailable for that currency. The compatibility field `net_profit_pct` is also available as `pnl_over_lifetime_opening_notional_pct`. The denominator is the gross lifetime opening notional for that currency.
+
+The combined profit factor shown in Portfolio divides the sum of winning closed-trade percentage returns by the absolute sum of losing closed-trade percentage returns. It does not convert currencies. Cash-flow-based investment returns and historical currency conversions remain open. The ledger records manual exposures.

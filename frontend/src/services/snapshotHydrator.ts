@@ -24,9 +24,6 @@ let lastSyncAt = 0;
 let generation = 0;
 let visibilityBound = false;
 
-/** Fingerprint last synchronized for each identity. Unchanged entries are
- * skipped entirely on later polls, including their IndexedDB reads. */
-const lastSynced = new Map<string, string>();
 /** In-flight downloads keyed by identity, so two pollers share one request. */
 const downloadInFlight = new Map<string, Promise<PreparedSnapshot>>();
 
@@ -57,7 +54,7 @@ async function runPool<T>(
 }
 
 function download(item: SnapshotManifestItem): Promise<PreparedSnapshot> {
-  const key = identityKey(item.instrument_id, item.interval);
+  const key = identityKey(item.instrument_id, item.interval) + '\u0000' + (item.snapshot_id ?? item.fingerprint);
   const pending = downloadInFlight.get(key);
   if (pending) return pending;
   let request: Promise<PreparedSnapshot>;
@@ -111,17 +108,9 @@ async function synchronize(force: boolean): Promise<void> {
     const pending: SnapshotManifestItem[] = [];
 
     for (const item of items) {
-      const key = identityKey(item.instrument_id, item.interval);
-      if (item.status !== 'READY' || !item.fingerprint) {
-        completed += 1;
-        continue;
-      }
-      // Already synchronized this exact fingerprint and still in memory.
-      if (
-        !force
-        && lastSynced.get(key) === (item.snapshot_id ?? item.fingerprint)
-        && snapshotStore.getSnapshot(item.instrument_id, item.interval)
-      ) {
+      const cached = snapshotStore.getSnapshot(item.instrument_id, item.interval);
+      if (item.status !== 'READY' || !item.fingerprint
+        || (!force && cached && (cached.snapshot_id ?? cached.fingerprint) === (item.snapshot_id ?? item.fingerprint))) {
         completed += 1;
         continue;
       }
@@ -149,8 +138,8 @@ async function synchronize(force: boolean): Promise<void> {
     }
 
     await runPool(pending, 2, async (item, index) => {
-      const key = identityKey(item.instrument_id, item.interval);
       try {
+        if (currentGeneration !== generation) return;
         const local = locals[index];
         if (
           local
@@ -163,7 +152,6 @@ async function synchronize(force: boolean): Promise<void> {
           && local.payload.provenance?.instrument_id === item.instrument_id
         ) {
           snapshotStore.setSnapshot(item.instrument_id, item.interval, local.payload);
-          lastSynced.set(key, item.snapshot_id ?? item.fingerprint!);
           return;
         }
         if (item.status === 'READY' && item.fingerprint) {
@@ -178,7 +166,6 @@ async function synchronize(force: boolean): Promise<void> {
           };
           if (currentGeneration !== generation) return;
           snapshotStore.setSnapshot(item.instrument_id, item.interval, payload);
-          lastSynced.set(key, item.snapshot_id ?? item.fingerprint);
           await snapshotDatabase.put(bundle);
         }
       } catch (error) {
@@ -278,7 +265,6 @@ export const snapshotHydrator = {
     started = undefined;
     syncing = undefined;
     lastSyncAt = 0;
-    lastSynced.clear();
     downloadInFlight.clear();
   },
 };

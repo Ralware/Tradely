@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import gzip
-import importlib.util
 import json
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -357,35 +358,71 @@ def test_duplicate_candle_report_distinguishes_variants(tmp_path):
     assert report["overlapping_variant_groups"] == 1
 
 
-# Git guard -----------------------------------------------------------------
-def _load_guard():
-    import sys
-
-    path = Path(__file__).resolve().parents[2] / "scripts" / "check_backup_limits.py"
-    spec = importlib.util.spec_from_file_location("check_backup_limits", path)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def test_git_guard_rejects_financial_backups_and_forbidden_paths(tmp_path):
-    guard = _load_guard()
-    assert guard.forbidden_reason(".env") is not None
-    assert guard.forbidden_reason(".env.example") is None
-    assert guard.forbidden_reason("data/tradely.sqlite3-wal") is not None
-    assert guard.forbidden_reason("node_modules/pkg/index.js") is not None
-    assert guard.forbidden_reason("backups/portable/ok.json.gz") is not None
-    assert guard.forbidden_reason("exports/ledger.json.gz") is not None
-    assert guard.forbidden_reason("backend/tmp_bench.py") is not None
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    forbidden = [
+        ".env", "nested/.ENV.LIVE", "data/tradely.sqlite3-wal", "nested/Alternate.DB3.bak",
+        "nested/node_modules/pkg/index.js", "backups/portable/ok.json.gz",
+        "exports/ledger.json.gz", "backend/tmp_bench.py", "nested/backup.part",
+    ]
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for name in (*forbidden, ".env.example", "nested/.env.example"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    for name in forbidden:
+        (tmp_path / name).unlink()
+    result = subprocess.run(
+        [sys.executable, scripts / "check_backup_limits.py", "--root", tmp_path, "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert not report["ok"]
+    assert {entry["path"] for entry in report["forbidden"]} == set(forbidden)
 
-    backup = tmp_path / "backups" / "portable" / "ledger.json.gz"
-    backup.parent.mkdir(parents=True)
-    backup.write_bytes(b"financial backup")
-    report = guard.check(tmp_path, ["backups/portable/ledger.json.gz"])
-    assert not report.ok
-    assert any("financial backup" in error for error in report.errors)
+
+def test_secret_guard_checks_staged_and_intermediate_blobs_without_echoing_values(tmp_path):
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    token = "gh" + "p_" + "A" * 36
+    provider_session = "r" * 32
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "user.email=fixture@example.org", "-c", "user.name=Fixture", *args],
+            cwd=tmp_path, text=True,
+        ).strip()
+
+    source = tmp_path / "notes.txt"
+    source.write_text("starting point", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "initial")
+    base = git("rev-parse", "HEAD")
+    source.write_text(
+        f"example comment plus staged token {token}\nTRADINGVIEW_SESSION={provider_session}\n",
+        encoding="utf-8",
+    )
+    disguised = tmp_path / "sample.dat"
+    disguised.write_bytes(b"SQLite format 3\0fixture")
+    git("add", ".")
+    source.write_text("safe working copy", encoding="utf-8")
+    command = [sys.executable, scripts / "check_secrets.py", "--root", tmp_path]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "GitHub token" in result.stdout and "SQLite database signature" in result.stdout
+    assert "credential assignment" in result.stdout
+    assert token not in result.stdout + result.stderr
+    assert provider_session not in result.stdout + result.stderr
+    git("commit", "-qm", "intermediate")
+    disguised.unlink()
+    git("add", "-A")
+    git("commit", "-qm", "clean tip")
+    assert subprocess.run(command, capture_output=True, check=False).returncode == 0
+    history = subprocess.run([*command, "--range", f"{base}..HEAD"], capture_output=True, text=True, check=False)
+    assert history.returncode == 1
+    assert token not in history.stdout + history.stderr
 
 def test_distinct_keyed_and_identical_legacy_rows_survive_repeated_restore(tmp_path):
     from app.backup.restore import restore_backup

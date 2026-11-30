@@ -1,5 +1,10 @@
+import { IndicatorPrimitive } from '../../indicators/primitive';
+import { createSmcCalculator, supportsGapTimeframe } from '../../indicators/smc';
+import { createMlmaCalculator } from '../../indicators/mlma';
+import { preferencesPath, type Settings } from '../../indicators/preferences';
+import { apiRequest } from '../../services/api';
 import tokens from '../../styles/tokens.json';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CandlestickSeries,
   ColorType,
@@ -27,7 +32,7 @@ import {
   type ChartSyncState,
 } from './chartSeriesSync';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
-import { formatNumber } from '../../utils/format';
+import { cn, formatNumber } from '../../utils/format';
 import { EmptyState } from '../common/States';
 
 export interface OverlayToggles {
@@ -37,9 +42,14 @@ export interface OverlayToggles {
 }
 
 interface PriceChartProps {
+  chartSummary: string;
+  controls: ReactNode;
+  notice?: ReactNode;
+  updating?: boolean;
   candles: Candle[];
   series: IndicatorSeriesRow[] | null;
   overlays: OverlayToggles;
+  advancedIndicators?: { smc: Settings; mlma: Settings };
   showRsi: boolean;
   showMacd: boolean;
   intraday?: boolean;
@@ -214,21 +224,6 @@ function istTimeLabel(time: Time): string {
   return date ? `${IST_STAMP_FORMAT.format(date)} IST` : '';
 }
 
-function candleStamp(timestamp: string): string {
-  const seconds = parseTimestampToEpochSeconds(timestamp);
-  if (seconds === null) return timestamp;
-  return `${IST_STAMP_FORMAT.format(new Date(seconds * 1000))} IST`;
-}
-
-function indicatorValueAt(series: IndicatorSeriesRow[] | null, field: string, timestamp: string | null): number | null {
-  if (!series || series.length === 0) return null;
-  const targetTime = timestamp === null ? null : toSeconds(timestamp);
-  const row = timestamp
-    ? series.find((item) => toSeconds(item.timestamp) === targetTime)
-    : series[series.length - 1];
-  return numeric(row?.[field]);
-}
-
 function indicatorDigits(field: string, priceDigits: number): number {
   if (field === 'rsi_14') return 1;
   if (field === 'macd' || field === 'macd_signal' || field === 'macd_hist') return 6;
@@ -236,9 +231,14 @@ function indicatorDigits(field: string, priceDigits: number): number {
 }
 
 export function PriceChart({
+  chartSummary,
+  controls,
+  notice,
+  updating = false,
   candles,
   series,
   overlays,
+  advancedIndicators,
   showRsi,
   showMacd,
   intraday = false,
@@ -255,6 +255,7 @@ export function PriceChart({
   height = 380,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const primitive = useRef<IndicatorPrimitive | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
@@ -270,8 +271,7 @@ export function PriceChart({
   identityRef.current = instrumentId || symbol;
   const timeframeRef = useRef(timeframe);
   timeframeRef.current = timeframe;
-  // Hover time is kept in React state so the HTML legend re-renders on
-  // crosshair movement; the values themselves always come from `candles`.
+  // Keep the header readout in sync with the crosshair and live candle.
   const [hoveredTime, setHoveredTime] = useState<UTCTimestamp | null>(null);
   const chartIdentity = `${instrumentId || symbol}\u0000${timeframe}`;
   const [cachedLiveState, setCachedLiveState] = useState<{
@@ -305,6 +305,44 @@ export function PriceChart({
     pollSequence,
   }), [candles, polledCandles, formingCandle, cachedLive, timeframe, market, pollSequence]);
   const chartCandles = reconciled.candles;
+  const smc = advancedIndicators?.smc;
+  const mlma = advancedIndicators?.mlma;
+  const smcCalculator = useMemo(() => smc?.enabled ? createSmcCalculator(smc, timeframe, market) : null,
+    [smc, timeframe, market, chartIdentity]);
+  const smcResult = useMemo(() => smcCalculator?.(chartCandles) ?? null, [chartCandles, smcCalculator]);
+  const settingsKey = mlma?.enabled ? [mlma.window, mlma.forecast, mlma.sigma].join(':') : '';
+  const [kernel, setKernel] = useState<{ key: string; values: number[] } | null>(null);
+  const [kernelError, setKernelError] = useState<string | null>(null);
+  useEffect(() => {
+    setKernelError(null);
+    if (!settingsKey) return;
+    const [window, forecast, sigma] = settingsKey.split(':').map(Number);
+    const controller = new AbortController();
+    void apiRequest<{ weights: number[] }>(preferencesPath + '/mlma/weights', {
+      query: { window, forecast, sigma }, signal: controller.signal,
+    }).then(result => {
+      if (!controller.signal.aborted) setKernel({ key: settingsKey, values: result.weights });
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) setKernelError(error.message);
+    });
+    return () => controller.abort();
+  }, [settingsKey]);
+  const mlmaWindow = Number(mlma?.window);
+  const mlmaSource = String(mlma?.source);
+  const mlmaFactor = Number(mlma?.factor);
+  const calculate = useMemo(() => settingsKey && kernel?.key === settingsKey
+    ? createMlmaCalculator({ window: mlmaWindow, source: mlmaSource, factor: mlmaFactor }, kernel.values)
+    : null, [settingsKey, kernel, mlmaWindow, mlmaSource, mlmaFactor]);
+  const mlmaPoints = useMemo(() => calculate?.(chartCandles) ?? [], [calculate, chartCandles]);
+  const indicatorsByTime = useMemo(() => {
+    const rows = new Map<number, IndicatorSeriesRow>();
+    for (const row of series ?? []) {
+      const time = toSeconds(row.timestamp);
+      if (time !== null) rows.set(time, row);
+    }
+    return rows;
+  }, [series]);
+
 
   // Persist only the live tail. The next mount restores the forming bar until
   // the first poll/snapshot arrives; finalized history always comes from data.
@@ -441,6 +479,9 @@ export function PriceChart({
     volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
     chartRef.current = chart;
+    const indicatorPrimitive = new IndicatorPrimitive();
+    candleSeries.attachPrimitive(indicatorPrimitive);
+    primitive.current = indicatorPrimitive;
     candleSeriesRef.current = candleSeries;
     volumeSeriesRef.current = volumeSeries;
 
@@ -480,6 +521,8 @@ export function PriceChart({
       }
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(persistVisibleRange);
       chart.unsubscribeCrosshairMove(handleCrosshair);
+      candleSeries.detachPrimitive(indicatorPrimitive);
+      primitive.current = null;
       chart.remove();
       chartRef.current = null;
       chartSyncRef.current = null;
@@ -567,6 +610,7 @@ export function PriceChart({
       candleSeries,
       volumeSeries,
       colors: CHART_POINT_COLORS,
+      trendColors: smcResult?.colors,
     });
 
     // A routine refresh appends bars at the same logical indices, so keep the
@@ -634,7 +678,12 @@ export function PriceChart({
       }
     };
     timeRangeAnimationRef.current = requestAnimationFrame(animateRange);
-  }, [chartCandles, instrumentId, timeframe, symbol]);
+  }, [chartCandles, instrumentId, timeframe, symbol, smcResult]);
+
+  useEffect(() => {
+    primitive.current?.set(chartCandles, mlmaPoints, smcResult?.drawings ?? [], mlma ?? {});
+  }, [chartCandles, mlmaPoints, smcResult, mlma]);
+
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -766,61 +815,75 @@ export function PriceChart({
     });
   }, [intraday]);
 
-  const tone =
-    displayCandle === null
-      ? 'text-terminal-muted'
-      : displayCandle.close > displayCandle.open
-        ? 'text-terminal-green'
-          : displayCandle.close < displayCandle.open
-            ? 'text-terminal-red'
-            : 'text-terminal-muted';
   const activeIndicatorLines = [
     ...overlayGroups.flatMap((group) => overlays[group.key] ? group.lines : []),
-    ...(showRsi ? [{ field: 'rsi_14', title: 'RSI 14', color: '#b9a8ff' }] : []),
+    ...(showRsi ? [{ field: 'rsi_14', title: 'RSI 14' }] : []),
     ...(showMacd ? [
-      { field: 'macd', title: 'MACD', color: CHART_COLORS.accent },
-      { field: 'macd_signal', title: 'Signal', color: '#f2c76e' },
-      { field: 'macd_hist', title: 'Histogram', color: CHART_COLORS.sell },
+      { field: 'macd', title: 'MACD' },
+      { field: 'macd_signal', title: 'Signal' },
+      { field: 'macd_hist', title: 'Histogram' },
     ] : []),
   ];
-  const indicatorTimestamp = displayCandle?.timestamp ?? null;
+  const indicatorRow = displayCandle ? indicatorsByTime.get(displayCandle.time) : undefined;
+  const indicatorValues = activeIndicatorLines.flatMap(({ field, title }) => {
+    const value = numeric(indicatorRow?.[field]);
+    return value === null ? [] : [{ field, title, value, digits: indicatorDigits(field, digits) }];
+  });
+  const mlmaPoint = displayCandle && mlma?.enabled
+    ? mlmaPoints.find(point => point.time === displayCandle.time)
+    : undefined;
+  if (mlmaPoint && mlma) {
+    const values = [
+      { enabled: mlma.line, field: 'mlma', title: 'MLMA', value: mlmaPoint.value },
+      { enabled: mlma.upperLine, field: 'mlma_upper', title: 'MLMA Upper', value: mlmaPoint.upper },
+      { enabled: mlma.lowerLine, field: 'mlma_lower', title: 'MLMA Lower', value: mlmaPoint.lower },
+    ];
+    for (const { enabled, field, title, value } of values) {
+      if (enabled && value !== null && Number.isFinite(value)) {
+        indicatorValues.push({ field, title, value, digits });
+      }
+    }
+  }
 
   return (
-    <div className="relative" style={{ height }}>
-      <div ref={containerRef} className="h-full w-full" aria-label="Price chart" />
-      {displayCandle ? (
-        <div
-          className="pointer-events-none absolute left-2 top-1.5 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-0.5 text-2xs"
-          aria-live="off"
-        >
-          <span className="font-semibold text-terminal-text">{symbol || '—'}</span>
-          <span className="uppercase tracking-wide text-terminal-muted">{timeframe}</span>
-          <span className="text-terminal-muted">{candleStamp(displayCandle.timestamp)}</span>
-          <span className={tone}>O {formatNumber(displayCandle.open, digits)}</span>
-          <span className={tone}>H {formatNumber(displayCandle.high, digits)}</span>
-          <span className={tone}>L {formatNumber(displayCandle.low, digits)}</span>
-          <span className={tone}>C {formatNumber(displayCandle.close, digits)}</span>
-          <span className="text-terminal-muted">
-            Vol {formatNumber(displayCandle.volume, 0)}
-          </span>
-          {activeIndicatorLines.map((line) => (
-            <span key={line.field} style={{ color: line.color }}>
+    <>
+      <header className="grid items-center gap-x-3 gap-y-1.5 border-b border-terminal-border px-3 py-1.5 sm:grid-cols-[max-content_minmax(0,1fr)] lg:grid-cols-[minmax(max-content,1fr)_minmax(0,2fr)_minmax(max-content,1fr)]">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-xs font-semibold text-terminal-text">Price Chart</h2>
+          <span className="text-2xs text-terminal-muted">{chartSummary}</span>
+        </div>
+        <div role="group" aria-label="Candle and indicator values"
+          className="order-last flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-white sm:col-span-2 lg:order-none lg:col-span-1 lg:justify-center">
+          {displayCandle && (
+            <div className="num flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="whitespace-nowrap">O {formatNumber(displayCandle.open, digits)}</span>
+              <span className="whitespace-nowrap">H {formatNumber(displayCandle.high, digits)}</span>
+              <span className="whitespace-nowrap">L {formatNumber(displayCandle.low, digits)}</span>
+              <span className="whitespace-nowrap">C {formatNumber(displayCandle.close, digits)}</span>
+            </div>
+          )}
+          {indicatorValues.map(line => (
+            <span key={line.field} className="whitespace-nowrap">
               <span className="font-medium">{line.title}</span>{' '}
-              <span className="num">
-                {formatNumber(
-                  indicatorValueAt(series, line.field, indicatorTimestamp),
-                  indicatorDigits(line.field, digits),
-                )}
-              </span>
+              <span className="num">{formatNumber(line.value, line.digits)}</span>
             </span>
           ))}
         </div>
-      ) : null}
-      {candles.length === 0 ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-terminal-bg/80">
-          <EmptyState title="No candles available" icon="chart" />
+        <div className="flex flex-wrap items-center gap-1 sm:justify-self-end">{controls}</div>
+      </header>
+      <div className={cn('px-1.5 py-1.5 transition-opacity duration-300', updating ? 'opacity-80' : 'opacity-100')}>
+        {notice}
+        <div className="relative" style={{ height }}>
+          <div ref={containerRef} className="h-full w-full" aria-label="Price chart" />
+          {smc?.enabled && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe) && <p className="text-xs text-terminal-muted">SMC FVG is unavailable with this chart and gap timeframe combination.</p>}
+          {kernelError && <p role="alert" className="text-xs text-terminal-red">MLMA: {kernelError}</p>}
+          {candles.length === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center bg-terminal-bg/80">
+              <EmptyState title="No candles available" icon="chart" />
+            </div>
+          )}
         </div>
-      ) : null}
-    </div>
+      </div>
+    </>
   );
 }

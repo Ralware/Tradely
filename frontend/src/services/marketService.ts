@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
 import { cacheEvent } from './cacheDiagnostics';
 import type {
   CandlesResponse,
@@ -29,23 +30,34 @@ function abortError(): DOMException {
   return new DOMException('The operation was aborted.', 'AbortError');
 }
 
-function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  const abortSignal = signal;
-  if (abortSignal.aborted) return Promise.reject(abortError());
-  return new Promise<T>((resolve, reject) => {
-    function cleanup(): void {
-      abortSignal.removeEventListener('abort', onAbort);
+interface CandleRequest {
+  promise: Promise<CandlesResponse>;
+  controller: AbortController;
+  consumers: number;
+}
+
+function subscribe(request: CandleRequest, signal?: AbortSignal): Promise<CandlesResponse> {
+  request.consumers += 1;
+  return new Promise<CandlesResponse>((resolve, reject) => {
+    let active = true;
+    function release() {
+      if (!active) return false;
+      active = false;
+      request.consumers -= 1;
+      signal?.removeEventListener('abort', onAbort);
+      return true;
     }
     function onAbort(): void {
-      cleanup();
+      if (!release()) return;
+      if (request.consumers === 0) request.controller.abort();
       reject(abortError());
     }
-    abortSignal.addEventListener('abort', onAbort, { once: true });
-    promise.then(
-      (value) => { cleanup(); resolve(value); },
-      (error) => { cleanup(); reject(error); },
+    signal?.addEventListener('abort', onAbort, { once: true });
+    request.promise.then(
+      (value) => { if (release()) resolve(value); },
+      (error) => { if (release()) reject(error); },
     );
+    if (signal?.aborted) onAbort();
   });
 }
 
@@ -55,8 +67,8 @@ interface CandleCacheEntry {
 }
 
 const candleCache = new Map<string, CandleCacheEntry>();
-const candleInFlight = new Map<string, Promise<CandlesResponse>>();
-let candleGeneration = 0;
+const candleInFlight = new Map<string, CandleRequest>();
+const budgetKey = (key: string) => 'candles:' + key;
 
 function candleKey(query: CandleQuery): string {
   return JSON.stringify([
@@ -134,24 +146,30 @@ export const marketService = {
     const interval = requestQuery.interval ?? '1d';
     const cached = candleCache.get(key);
     if (!options.force && cached && Date.now() - cached.fetchedAt < candleTtl(interval)) {
+      analyticsMemory.touch(budgetKey(key));
       cacheEvent('hit', { kind: 'candles', key });
       return Promise.resolve(cached.data);
     }
     const pending = candleInFlight.get(key);
-    if (pending) {
+    if (pending && !pending.controller.signal.aborted) {
       cacheEvent('dedupe', { kind: 'candles', key });
-      return withAbort(pending, signal);
+      return subscribe(pending, signal);
     }
 
-    const generation = candleGeneration;
     cacheEvent('request', { kind: 'candles', key, force: Boolean(options.force) });
-    let request: Promise<CandlesResponse>;
-    request = apiRequest<CandlesResponse>('/api/market/candles', {
+    const controller = new AbortController();
+    const promise = apiRequest<CandlesResponse>('/api/market/candles', {
       query: normalizeQuery(requestQuery),
       timeoutMs: options.timeoutMs ?? LONG_TIMEOUT,
-      signal,
+      signal: controller.signal,
     }).then((data) => {
-      if (generation === candleGeneration) {
+      if (!controller.signal.aborted && candleInFlight.get(key) === request) {
+        const current = candleCache.get(key);
+        if (current && Date.parse(data.last_candle_at) < Date.parse(current.data.last_candle_at)) return current.data;
+        if (!analyticsMemory.reserve(budgetKey(key), {
+          bytes: estimateAnalyticsBytes(data) + 64,
+          evict: () => { candleCache.delete(key); },
+        })) return data;
         candleCache.set(key, { data, fetchedAt: Date.now() });
         cacheEvent('store', { kind: 'candles', key });
       }
@@ -159,20 +177,29 @@ export const marketService = {
     }).finally(() => {
       if (candleInFlight.get(key) === request) candleInFlight.delete(key);
     });
+    const request = { promise, controller, consumers: 0 };
     candleInFlight.set(key, request);
-    return request;
+    return subscribe(request, signal);
   },
 
   getCachedCandles(query: CandleQuery): CandlesResponse | null {
-    return candleCache.get(candleKey(query))?.data ?? null;
+    const key = candleKey(query);
+    const result = candleCache.get(key);
+    if (result) analyticsMemory.touch(budgetKey(key));
+    return result?.data ?? null;
   },
 
   invalidateCandles(query?: CandleQuery): void {
     if (query) {
-      candleCache.delete(candleKey(query));
+      const key = candleKey(query);
+      analyticsMemory.remove(budgetKey(key));
+      candleCache.delete(key);
+      candleInFlight.get(key)?.controller.abort();
+      candleInFlight.delete(key);
       return;
     }
-    candleGeneration += 1;
+    for (const key of candleCache.keys()) analyticsMemory.remove(budgetKey(key));
+    for (const pending of candleInFlight.values()) pending.controller.abort();
     candleCache.clear();
     candleInFlight.clear();
     cacheEvent('invalidate', { kind: 'candles' });

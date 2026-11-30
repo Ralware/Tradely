@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from git_index import changed_entries, entries, git_output, objects
 
 MIB = 1024 * 1024
 MAX_TOTAL_BACKUP_BYTES = 100 * MIB
@@ -67,63 +69,43 @@ class Report:
         }
 
 
-def _git(root: Path, *args: str) -> str:
-    completed = subprocess.run(
-        ["git", *args],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-    return completed.stdout.decode("utf-8", "surrogateescape")
-
-
-def tracked_files(root: Path) -> list[str]:
-    output = _git(root, "ls-files", "-z")
-    return [item for item in output.split("\0") if item]
-
-
 def forbidden_reason(path: str) -> str | None:
-    normalized = path.replace("\\", "/")
-    name = normalized.rsplit("/", 1)[-1]
-    if normalized in {".env"} or (
-        normalized.startswith(".env.") and normalized != ".env.example"
-    ):
+    normalized = path.replace("\\", "/").casefold()
+    *parents, name = normalized.split("/")
+    if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
         return "environment file may contain secrets"
-    if normalized.startswith("backups/") or normalized.endswith(".json.gz"):
+    if name.endswith((".pem", ".key", ".pfx", ".p12", ".jks")) or name in {
+        ".npmrc", ".pypirc", ".netrc", "credentials.json", "id_rsa", "id_ed25519",
+    }:
+        return "credential or private key file"
+    if {"backups", "local_backups", "portable_backups"} & set(parents) or name.endswith(".json.gz"):
         return "financial backup must never be committed"
-    if normalized.startswith(("node_modules/", ".work/", ".manus/")) or any(
-        part.startswith(".pytest-") for part in normalized.split("/")[:-1]
+    if {"node_modules", ".work", ".manus", ".venv", "__pycache__"} & set(parents) or any(
+        part.startswith((".pytest-", ".pytest_cache")) for part in parents
     ):
         return "generated dependency/work directory"
-    if "/node_modules/" in normalized:
-        return "generated dependency directory"
-    if normalized.lower().endswith(tuple(
-        extension + journal
-        for extension in (".db", ".sqlite", ".sqlite3")
-        for journal in ("", "-wal", "-shm", "-journal")
-    )):
+    if re.search(r"\.(?:db\d*|sqlite\d*|s3db|sl3|db3)(?:$|[.\-])", name):
         return "SQLite database or journal file"
-    if normalized.endswith((".zip", ".bundle")):
+    if name.endswith((".zip", ".bundle", ".7z", ".rar", ".tar", ".tgz", ".gz", ".xz", ".bz2")):
         return "archive or bundle"
-    if normalized.rsplit("/", 1)[-1].startswith("tmp_") and normalized.endswith(".py"):
+    if name.startswith("tmp_") and name.endswith(".py"):
         return "generated one-off script"
-    if normalized.startswith("research/") and normalized.endswith((".csv", ".jsonl")):
+    if "research" in parents and name.endswith((".csv", ".jsonl")):
         return "large research dataset"
-    if name.startswith(".") and name.endswith(".tmp"):
-        return "partial backup write"
+    if name.endswith((".tmp", ".bak", ".backup", "~", ".swp", ".part")):
+        return "temporary or backup artifact"
     return None
 
 
-def check(root: Path, files: Iterable[str] | None = None) -> Report:
+def check(root: Path, files: Iterable[str] | None = None, *, revisions: str | None = None) -> Report:
     report = Report()
-    paths = list(files) if files is not None else tracked_files(root)
-    for path in paths:
+    allowed = None if files is None else set(files)
+    source = changed_entries(root, revisions) if revisions else entries(root)
+    staged = [(path, oid) for path, mode, oid in source
+              if mode != "160000" and (allowed is None or path in allowed)]
+    sizes = objects(root, (oid for _, oid in staged), content=False)
+    for (path, _), size in zip(staged, sizes, strict=True):
         normalized = path.replace("\\", "/")
-        full_path = root / normalized
-        try:
-            size = full_path.stat().st_size
-        except OSError:
-            size = 0
         if normalized.startswith(BACKUP_PREFIX) and normalized.endswith(BACKUP_SUFFIX):
             report.backup_files.append((normalized, size))
             if size > MAX_SINGLE_BACKUP_BYTES:
@@ -189,8 +171,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Accepted for hook compatibility; the Git index is always checked.",
     )
+    parser.add_argument("--history", action="store_true", help="List prohibited paths in reachable history.")
+    parser.add_argument("--range", dest="revisions", help="Scan paths and sizes introduced by every commit in a Git range.")
     args = parser.parse_args(argv)
-    report = check(Path(args.root).resolve())
+    root = Path(args.root).resolve()
+    if args.history:
+        paths = git_output(root, "log", "--all", "--name-only", "--format=", "-z")
+        findings = {
+            (path, reason) for path in paths.decode("utf-8", "surrogateescape").split("\0")
+            if (reason := forbidden_reason(path))
+        }
+        grouped: dict[str, int] = {}
+        for path, reason in sorted(findings):
+            grouped[reason] = grouped.get(reason, 0) + 1
+            if not reason.startswith("generated"):
+                print(f"[backup-guard] HISTORY {path!a}: {reason}")
+        print(json.dumps(grouped, sort_keys=True))
+        return int(bool(findings))
+    report = check(root, revisions=args.revisions)
     if args.json:
         print(json.dumps(report.as_dict(), indent=2))
     else:

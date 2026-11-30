@@ -1,3 +1,4 @@
+import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
 import { apiRequest } from './api';
 import { cacheEvent } from './cacheDiagnostics';
 import type {
@@ -39,8 +40,6 @@ export interface PrefetchResult {
 export type PrefetchProgress = (result: PrefetchResult) => void;
 
 const LONG_TIMEOUT = 120_000;
-const MAX_CACHED_RESPONSES = 60;
-const MAX_MARKET_CACHE_BYTES = 96 * 1024 * 1024;
 const TIMEFRAME_PREFETCH_CONCURRENCY = 2;
 
 interface CacheEntry {
@@ -51,14 +50,13 @@ interface CacheEntry {
   expiresAt: number;
   /** Entries are served while a background refresh runs until this timestamp. */
   staleUntil: number;
-  sizeBytes: number;
 }
 
 const marketDataCache = new Map<string, CacheEntry>();
 const inFlightResponses = new Map<string, Promise<MarketDataResponse>>();
 const cacheAliases = new Map<string, string>();
-const cacheGenerations = new Map<string, number>();
-let marketCacheBytes = 0;
+const activeRequests = new Map<string, { generation: number; count: number }>();
+const budgetKey = (key: string) => 'analysis:' + key;
 
 type MarketDataResponse = {
   source: string;
@@ -151,20 +149,9 @@ function removeCacheEntry(key: string): void {
   const entry = marketDataCache.get(key);
   if (!entry) return;
   marketDataCache.delete(key);
-  marketCacheBytes = Math.max(0, marketCacheBytes - entry.sizeBytes);
+  analyticsMemory.remove(budgetKey(key));
   if (cacheAliases.get(entry.baseKey) === key) {
     cacheAliases.delete(entry.baseKey);
-  }
-}
-
-function evictIfNeeded(): void {
-  while (
-    marketDataCache.size > MAX_CACHED_RESPONSES
-    || marketCacheBytes > MAX_MARKET_CACHE_BYTES
-  ) {
-    const oldestKey = marketDataCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    removeCacheEntry(oldestKey);
   }
 }
 
@@ -174,20 +161,6 @@ function responseTimestamp(data: MarketDataResponse): number | null {
   if (!value) return null;
   const parsed = Date.parse(String(value));
   return Number.isNaN(parsed) ? null : parsed;
-}
-
-function estimateSizeBytes(data: MarketDataResponse): number {
-  try {
-    // JSON strings are UTF-16 in JS; x2 is a conservative in-memory estimate.
-    return JSON.stringify(data).length * 2;
-  } catch {
-    return 0;
-  }
-}
-
-function promoteCacheEntry(key: string, entry: CacheEntry): void {
-  marketDataCache.delete(key);
-  marketDataCache.set(key, entry);
 }
 
 function lookupCachedEntry(
@@ -218,7 +191,7 @@ function peekCachedResponse<T extends MarketDataResponse>(
     return null;
   }
   // A cache hit is promoted to most-recently-used without issuing a request.
-  promoteCacheEntry(cached.key, cached.entry);
+  analyticsMemory.touch(budgetKey(cached.key));
   return cached.entry.data as T;
 }
 
@@ -237,7 +210,7 @@ function inFlightKeyFor(
   query: AnalysisQuery,
   forceRefresh: boolean,
 ): string {
-  const generation = cacheGenerations.get(canonicalIdentity(query)) ?? 0;
+  const generation = activeRequests.get(canonicalIdentity(query))?.generation ?? 0;
   return JSON.stringify([baseKey, generation, forceRefresh ? 'force' : 'normal']);
 }
 
@@ -249,7 +222,6 @@ function sharedRequest<T extends MarketDataResponse>(
   request: () => Promise<T>,
 ): Promise<T> {
   const instrumentId = canonicalIdentity(query);
-  const generation = cacheGenerations.get(instrumentId) ?? 0;
   const inFlightKey = inFlightKeyFor(baseKey, query, forceRefresh);
   const inFlight = inFlightResponses.get(inFlightKey);
   if (inFlight) {
@@ -257,9 +229,13 @@ function sharedRequest<T extends MarketDataResponse>(
     return inFlight as Promise<T>;
   }
 
+  const active = activeRequests.get(instrumentId) ?? { generation: 0, count: 0 };
+  const generation = active.generation;
+  active.count += 1;
+  activeRequests.set(instrumentId, active);
   cacheEvent('request', { kind, key: baseKey, forceRefresh });
   const pending = request().then((data) => {
-    if ((cacheGenerations.get(instrumentId) ?? 0) !== generation) {
+    if (active.generation !== generation) {
       // The instrument was invalidated while this response was in flight.
       return data;
     }
@@ -289,11 +265,13 @@ function sharedRequest<T extends MarketDataResponse>(
       fingerprint,
     ]);
     const previousVariant = cacheAliases.get(baseKey);
+    if (!analyticsMemory.reserve(budgetKey(variantKey), {
+      bytes: estimateAnalyticsBytes(data),
+      evict: () => removeCacheEntry(variantKey),
+    })) return data;
     if (previousVariant && previousVariant !== variantKey) {
       removeCacheEntry(previousVariant);
     }
-    removeCacheEntry(variantKey);
-    const sizeBytes = estimateSizeBytes(data);
     const ttl = cacheTtlForInterval(query.interval ?? '1d');
     const now = Date.now();
     marketDataCache.set(variantKey, {
@@ -302,24 +280,19 @@ function sharedRequest<T extends MarketDataResponse>(
       data,
       expiresAt: now + ttl.freshMs,
       staleUntil: now + ttl.freshMs + ttl.staleMs,
-      sizeBytes,
     });
-    marketCacheBytes += sizeBytes;
     cacheAliases.set(baseKey, variantKey);
-    evictIfNeeded();
     cacheEvent('store', { kind, key: baseKey });
     return data;
   });
 
   inFlightResponses.set(inFlightKey, pending as Promise<MarketDataResponse>);
-  void pending.then(
-    () => {
-      if (inFlightResponses.get(inFlightKey) === pending) inFlightResponses.delete(inFlightKey);
-    },
-    () => {
-      if (inFlightResponses.get(inFlightKey) === pending) inFlightResponses.delete(inFlightKey);
-    },
-  );
+  const cleanup = () => {
+    if (inFlightResponses.get(inFlightKey) === pending) inFlightResponses.delete(inFlightKey);
+    active.count -= 1;
+    if (active.count === 0) activeRequests.delete(instrumentId);
+  };
+  void pending.then(cleanup, cleanup);
   return pending;
 }
 
@@ -340,7 +313,7 @@ function cachedResponse<T extends MarketDataResponse>(
       if (signal?.aborted) {
         return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
       }
-      promoteCacheEntry(cached.key, cached.entry);
+      analyticsMemory.touch(budgetKey(cached.key));
       cacheEvent('hit', { kind, key: baseKey });
       return Promise.resolve(cached.entry.data as T);
     }
@@ -378,7 +351,8 @@ function cachedResponse<T extends MarketDataResponse>(
 }
 
 function clearCachedInstrument(instrumentId: string): void {
-  cacheGenerations.set(instrumentId, (cacheGenerations.get(instrumentId) ?? 0) + 1);
+  const active = activeRequests.get(instrumentId);
+  if (active) active.generation += 1;
   for (const [key, value] of marketDataCache) {
     if (value.instrumentId === instrumentId) removeCacheEntry(key);
   }

@@ -4,10 +4,12 @@ import json
 import logging
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from decimal import Decimal, InvalidOperation
+from typing import Any, TypeVar
 from urllib.error import URLError
 from urllib.request import Request as UrlRequest
 from urllib.request import urlopen
@@ -29,9 +31,19 @@ from app.core.trading_rules import (
 from app.providers.base import get_adjustment_status
 
 CRYPTO_STALE_SECONDS = 300
-CRYPTO_LIVE_SECONDS = 60
+LIVE_VALUATION_SECONDS = 60
+MAX_QUOTE_CLOCK_SKEW = timedelta(seconds=5)
 EQUITY_STALE_HOURS = 168
 HISTORICAL_QUOTE_AFTER = timedelta(minutes=10)
+MAX_QUOTE_CACHE_ENTRIES = 1024
+_CacheValue = TypeVar("_CacheValue")
+
+
+def _remember(cache: OrderedDict[str, _CacheValue], key: str, value: _CacheValue) -> None:
+    cache[key] = value
+    cache.move_to_end(key)
+    if len(cache) > MAX_QUOTE_CACHE_ENTRIES:
+        cache.popitem(last=False)
 
 
 class QuoteError(RuntimeError):
@@ -59,7 +71,7 @@ def _iso_from_unix(value: Any) -> str | None:
         return None
     try:
         return datetime.fromtimestamp(float(value), tz=UTC).isoformat()
-    except (TypeError, ValueError, OSError):
+    except (TypeError, ValueError, OSError, OverflowError):
         return None
 
 
@@ -96,7 +108,59 @@ def _parse_time(value: Any) -> datetime | None:
             return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:
+        return None
+
+
+def observation_time(quote: dict[str, Any]) -> datetime | None:
+    return _parse_time(quote.get("quote_time"))
+
+
+def live_quote_price(
+    quote: dict[str, Any] | None,
+    instrument: dict[str, Any],
+    *,
+    now: datetime,
+    max_age_seconds: int = LIVE_VALUATION_SECONDS,
+) -> tuple[Decimal | None, str | None]:
+    """Validate both live valuation marks and transaction reference prices."""
+    if not quote or quote.get("price") is None:
+        return None, "Market price unavailable"
+    if not instrument.get("instrument_id") or quote.get("instrument_id") != instrument["instrument_id"]:
+        return None, "Quote identity does not match the selected instrument"
+    for field, label in (("provider_symbol", "Provider quote symbol"), ("exchange", "Quote exchange")):
+        if quote.get(field) and quote[field] != instrument.get(field):
+            return None, f"{label} does not match the selected instrument"
+    expected_currency = str(instrument.get("currency") or "").upper()
+    if expected_currency not in {"INR", "USD", "USDT"} or str(quote.get("currency") or "").upper() != expected_currency:
+        return None, f"Quote currency does not match native {expected_currency}"
+    if quote.get("market_status") not in {"open", "24/7", "24/7 market"}:
+        return None, "Market is closed or outside its current session"
+    if quote.get("is_tradable") is False:
+        return None, "Provider marks this instrument as not tradable"
+    session = str(quote.get("provider_session") or "").strip().lower()
+    if session in {"out_of_session", "closed", "close", "pre", "post", "pre_market", "post_market"}:
+        return None, "Provider reports a closed or extended session"
+    if not verified_no_delay(quote) or "delay" in str(quote.get("update_mode") or "").lower():
+        return None, "Provider delay status cannot be verified as real-time"
+    observed = observation_time(quote)
+    if (
+        quote.get("freshness") != "live" or quote.get("quote_type") != "real_time"
+        or observed is None
+        or not -MAX_QUOTE_CLOCK_SKEW <= now - observed < timedelta(seconds=min(max_age_seconds, LIVE_VALUATION_SECONDS))
+    ):
+        return None, "A fresh, verified real-time provider observation is required"
+    try:
+        display = Decimal(str(quote["price"]))
+        exact = quote.get("price_decimal")
+        price = display if exact in (None, "") else Decimal(str(exact))
+        if display.is_finite() and display > 0 and price.is_finite() and price > 0:
+            return price, None
+    except (InvalidOperation, ValueError):
+        pass
+    return None, "Provider quote price must be finite and positive"
 
 
 def _as_float(value: Any) -> float | None:
@@ -117,17 +181,22 @@ def _present_quote(raw: dict[str, Any], now: datetime | None = None) -> dict[str
     quote = dict(raw)
     quote_type = quote.get("quote_type") or "unavailable"
     price = _as_float(quote.get("price"))
-    quote_time = _parse_time(quote.get("quote_time"))
+    quote_time = observation_time(quote)
     age_seconds = (now - quote_time).total_seconds() if quote_time else None
 
-    if price is None:
+    if price is None or price <= 0:
         freshness = "unavailable"
         quote_type = "unavailable"
+        price = None
     elif quote_type == "real_time":
         if age_seconds is None or age_seconds > CRYPTO_STALE_SECONDS:
             freshness = "stale"
             quote_type = "stale"
-        elif age_seconds <= CRYPTO_LIVE_SECONDS:
+        elif age_seconds < -MAX_QUOTE_CLOCK_SKEW.total_seconds():
+            freshness = "unavailable"
+            quote_type = "unavailable"
+            price = None
+        elif age_seconds < LIVE_VALUATION_SECONDS and verified_no_delay(quote) and "delay" not in str(quote.get("update_mode") or "").lower():
             freshness = "live"
         else:
             freshness = "delayed"
@@ -143,7 +212,9 @@ def _present_quote(raw: dict[str, Any], now: datetime | None = None) -> dict[str
             freshness = "eod"
         else:
             freshness = "delayed"
-    elif quote_type in {"cached", "stale"}:
+    elif quote_type == "stale":
+        freshness = "stale"
+    elif quote_type == "cached":
         max_age = CRYPTO_STALE_SECONDS if quote.get("market") == "crypto" else EQUITY_STALE_HOURS * 3600
         if age_seconds is not None and age_seconds > max_age:
             freshness = "stale"
@@ -240,10 +311,10 @@ class QuoteService:
         self.settings = settings
         self.market_service = market_service
         self.db = db
-        self._cache: dict[str, _CacheEntry] = {}
-        self._failures: dict[str, _FailureState] = {}
+        self._cache: OrderedDict[str, _CacheEntry] = OrderedDict()
+        self._failures: OrderedDict[str, _FailureState] = OrderedDict()
         self._inflight: dict[str, Future[dict[str, Any]]] = {}
-        self._rules: dict[str, tuple[float, TradingRules]] = {}
+        self._rules: OrderedDict[str, tuple[float, TradingRules]] = OrderedDict()
         self._lock = threading.RLock()
 
     # ------------------------------------------------------------------
@@ -284,11 +355,13 @@ class QuoteService:
                 if entry and not force and (
                     active_fresh or (not active and entry.expires_at > now_monotonic)
                 ):
+                    self._cache.move_to_end(instrument_id)
                     output[instrument_id] = _present_quote(entry.quote)
                     continue
                 if failure and now_monotonic < failure.retry_at and (
                     failure.rate_limited or not force
                 ):
+                    self._failures.move_to_end(instrument_id)
                     output[instrument_id] = self._fallback(payload, failure.message)
                     continue
                 pending = self._inflight.get(instrument_id)
@@ -317,12 +390,13 @@ class QuoteService:
 
     def ingest_live_quote(self, instrument: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any] | None:
         payload = _instrument_payload(instrument)
+        evaluated_at = datetime.now(UTC)
         try:
-            quote = _present_quote(self._quote_from_tradingview(payload, raw))
+            quote = _present_quote(self._quote_from_tradingview(payload, raw), evaluated_at)
         except QuoteInvalidInstrument:
             return None
         observed = _parse_time(quote["quote_time"])
-        if not observed or observed > datetime.now(UTC) + timedelta(seconds=5) or quote["price"] <= 0:
+        if not observed or observed - evaluated_at > MAX_QUOTE_CLOCK_SKEW or quote["price"] is None:
             return None
         if quote["currency"] != payload["currency"]:
             return None
@@ -339,7 +413,7 @@ class QuoteService:
             ):
                 return _present_quote(previous.quote)
             now = time.monotonic()
-            self._cache[key] = _CacheEntry(quote, now + self._ttl(payload["market"]), now)
+            _remember(self._cache, key, _CacheEntry(quote, now + self._ttl(payload["market"]), now))
         return quote
 
     def _fetch_batch(self, due: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -436,6 +510,7 @@ class QuoteService:
             "provider": "Binance public Spot REST",
             "provider_exchange": "Binance",
             "price": price,
+            "price_decimal": str(trade["p"]),
             "previous_close": opening,
             "day_change": change,
             "day_change_pct": change * 100 / opening if change is not None else None,
@@ -497,6 +572,7 @@ class QuoteService:
         with self._lock:
             cached = self._rules.get(instrument_id)
             if cached and cached[0] > now_monotonic:
+                self._rules.move_to_end(instrument_id)
                 return cached[1]
         try:
             info = self.market_service.symbol_info(payload["provider_symbol"])
@@ -504,10 +580,10 @@ class QuoteService:
         except Exception:
             return default_trading_rules(payload)
         with self._lock:
-            self._rules[instrument_id] = (
+            _remember(self._rules, instrument_id, (
                 now_monotonic + max(60, self.settings.market_cache_seconds),
                 rules,
-            )
+            ))
         return rules
 
     def historical_quote_for(
@@ -620,11 +696,11 @@ class QuoteService:
             if existing:
                 old_time = _parse_time(existing.quote.get("quote_time"))
                 new_time = _parse_time(quote.get("quote_time"))
-                if old_time and new_time and new_time < old_time:
+                if old_time and (new_time is None or new_time < old_time):
                     return _present_quote(existing.quote)
-            self._cache[payload["instrument_id"]] = _CacheEntry(
+            _remember(self._cache, payload["instrument_id"], _CacheEntry(
                 quote=quote, expires_at=time.monotonic() + max(1, ttl), stored_at=time.monotonic()
-            )
+            ))
             self._failures.pop(payload["instrument_id"], None)
         try:
             self.db.save_quote_snapshot(payload["instrument_id"], quote)
@@ -648,12 +724,12 @@ class QuoteService:
             )
             if rate_limited:
                 delay = max(delay, 60)
-            self._failures[instrument_id] = _FailureState(
+            _remember(self._failures, instrument_id, _FailureState(
                 failures=failures,
                 retry_at=time.monotonic() + delay,
                 message=message,
                 rate_limited=rate_limited,
-            )
+            ))
 
     def _fallback(self, payload: dict[str, Any], error: str) -> dict[str, Any]:
         raw: dict[str, Any] | None = None

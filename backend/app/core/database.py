@@ -25,7 +25,7 @@ from app.core.models import (
 )
 from app.services.portfolio import Ledger, build_ledger
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 # Persisted accounting values are duplicated as canonical decimal strings. The
 # original REAL columns remain in place for backwards compatibility, but every
 # new read/write of quantity, price, fees and notional uses the exact text form.
@@ -294,6 +294,7 @@ class Database:
                 """
             )
             self._migrate(connection)
+            connection.execute("CREATE TABLE IF NOT EXISTS indicator_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             connection.execute("CREATE TABLE IF NOT EXISTS portfolio_revision "
                                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL)")
             connection.execute("INSERT OR IGNORE INTO portfolio_revision VALUES(1,0)")
@@ -1542,20 +1543,21 @@ class Database:
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=UTC)
             return parsed.astimezone(UTC)
-        except ValueError:
+        except (ValueError, OverflowError):
             return None
 
     def save_quote_snapshot(self, instrument_id: str, quote: dict[str, Any]) -> None:
         quote_time = quote.get("quote_time")
         retrieved_at = quote.get("retrieved_at") or _utc_now_iso()
         with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
                 "SELECT quote_time FROM quote_snapshots WHERE instrument_id=?", (instrument_id,)
             ).fetchone()
             if existing:
                 old = self._timestamp_value(existing["quote_time"])
                 new = self._timestamp_value(quote_time)
-                if old and new and new < old:
+                if old and (new is None or new < old):
                     return
             connection.execute(
                 """INSERT INTO quote_snapshots(instrument_id, quote_json, quote_time, retrieved_at)

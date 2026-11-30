@@ -27,3 +27,32 @@ test("expires queued work and reclaims the slot after an upstream failure", asyn
   await running;
   assert.equal(await replacement, "recovered");
 });
+
+test("reserves a slot for quotes while history is queued", async () => {
+  const submit = createRequestQueue({ concurrency: 2, maxWaiting: 2, waitMs: 1000, reservedSlots: 1 });
+  let release;
+  const historyGate = new Promise((resolve) => { release = resolve; });
+  const runningHistory = submit(() => historyGate);
+  const pendingHistory = submit(() => "history");
+  assert.deepEqual(submit.stats(), { active: 1, waiting: 1, normal_capacity: 1 });
+  assert.equal(await submit(() => "quote", { urgent: true }), "quote");
+  assert.equal(submit.stats().waiting, 1);
+  release();
+  await runningHistory;
+  assert.equal(await pendingHistory, "history");
+});
+
+test("removes a disconnected client from the wait queue", async () => {
+  const submit = createRequestQueue({ concurrency: 1, maxWaiting: 1, waitMs: 1000 });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const running = submit(() => gate);
+  const caller = new AbortController();
+  const cancelled = submit(() => assert.fail("disconnected job was started"), { signal: caller.signal });
+  caller.abort();
+  await assert.rejects(cancelled, { code: "CLIENT_CLOSED" });
+  const remaining = submit(() => "other client");
+  release();
+  await running;
+  assert.equal(await remaining, "other client");
+});

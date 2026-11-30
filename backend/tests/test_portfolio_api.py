@@ -9,7 +9,7 @@ import pytest
 from app.core.database import Database
 from app.core.models import HoldingTransaction, TradingRules
 from app.main import app
-from fastapi.testclient import TestClient
+from conftest import loopback_client
 
 
 class FakeQuoteService:
@@ -88,7 +88,7 @@ def api(tmp_path):
     db = Database(tmp_path / "portfolio-test.sqlite3")
     quotes = FakeQuoteService()
     app.state.db, app.state.quote_service = db, quotes
-    client = TestClient(app, base_url="http://127.0.0.1")
+    client = loopback_client(app)
     try:
         yield SimpleNamespace(client=client, db=db, quotes=quotes)
     finally:

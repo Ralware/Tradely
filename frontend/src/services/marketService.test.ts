@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe('marketService.getCandles', () => {
-  it('passes the abort signal and poll timeout through to the request', async () => {
+  it('passes an abort signal and the poll timeout through to the shared request', async () => {
     const controller = new AbortController();
     await marketService.getCandles(
       { instrumentId: 'crypto:BINANCE:BTCUSDT', interval: '1m', days: 7, refreshLatest: true },
@@ -44,7 +44,7 @@ describe('marketService.getCandles', () => {
     expect(mocks.apiRequest).toHaveBeenCalledWith(
       '/api/market/candles',
       expect.objectContaining({
-        signal: controller.signal,
+        signal: expect.any(AbortSignal),
         timeoutMs: 8_000,
       }),
     );
@@ -79,5 +79,22 @@ describe('marketService.getCandles', () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mocks.apiRequest.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it('keeps the shared request running until its last subscriber leaves', async () => {
+    let complete!: (value: CandlesResponse) => void;
+    mocks.apiRequest.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+    const firstSignal = new AbortController();
+    const secondSignal = new AbortController();
+    const query = { instrumentId: 'crypto:BINANCE:BTCUSDT', interval: '1m' };
+    const first = marketService.getCandles(query, firstSignal.signal);
+    const second = marketService.getCandles(query, secondSignal.signal);
+    firstSignal.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.apiRequest.mock.calls[0][1].signal.aborted).toBe(false);
+    complete(response);
+    await expect(second).resolves.toBe(response);
   });
 });

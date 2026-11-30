@@ -12,86 +12,108 @@ Run ``python scripts/check_secrets.py`` from the repository root.
 from __future__ import annotations
 
 import argparse
+import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-MAX_BYTES = 2 * 1024 * 1024
-# Vendored third-party source contains credential *field names*, not values.
-SKIP_PREFIXES = ("TradingView-API/", "tradingview-bridge/node_modules/")
-SKIP_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz",
-    ".woff", ".woff2", ".ttf", ".eot", ".mp4", ".sqlite3", ".pyc",
-}
+from check_backup_limits import MAX_ANY_FILE_BYTES
+from git_index import changed_entries, entries, objects
+
 PLACEHOLDERS = (
     "example", "placeholder", "changeme", "change-me", "your-", "your_",
     "dummy", "sample", "redacted", "not-a-real", "xxxx", "<", "${",
 )
 
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
-    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b")),
+    ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----")),
+    ("AWS access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{60,})\b")),
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("OpenAI key", re.compile(r"\bsk-[A-Za-z0-9]{32,}\b")),
+    ("OpenAI key", re.compile(r"\bsk-(?:(?:proj|svcacct)-)?[A-Za-z0-9_-]{32,}\b")),
+    ("Google API key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}\b")),
     ("Stripe key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b")),
     (
         "credential assignment",
         re.compile(
-            r"(?i)\b(?:api[_-]?key|secret|client[_-]?secret|access[_-]?token|"
-            r"auth[_-]?token|password|passwd)\b\s*[:=]\s*[\"']?([A-Za-z0-9_\-./+=]{16,})"
+            r"(?i)\b(?:[\w-]+[_-])?(?:api[_-]?key|secret|client[_-]?secret|access[_-]?token|"
+            r"auth[_-]?token|password|passwd|tradingview[_-](?:session|signature))"
+            r"\b[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9_\-./+=]{16,})"
         ),
     ),
 )
 
 
-def _git(root: Path, *args: str) -> str:
-    completed = subprocess.run(
-        ["git", *args],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-    return completed.stdout.decode("utf-8", "surrogateescape")
-
-
-def tracked_files(root: Path) -> list[str]:
-    return [item for item in _git(root, "ls-files", "-z").split("\0") if item]
-
-
 def _is_placeholder(value: str) -> bool:
     lowered = value.lower()
-    return any(marker in lowered for marker in PLACEHOLDERS)
+    return lowered.startswith(PLACEHOLDERS)
+
+
+def is_secret(path: str, line: str, match: re.Match[str]) -> bool:
+    if not match.lastindex:
+        return True
+    value = match.group(1)
+    if _is_placeholder(value):
+        return False
+    if (value == "unauthorized_user_token"
+            and path.startswith("TradingView-API/TradingView-API-main/")
+            and path.endswith(("/client/client.ts", "/client/client.js"))):
+        return False  # Upstream's public anonymous-access sentinel.
+    if Path(path).suffix in {".py", ".js", ".ts", ".mjs", ".tsx"}:
+        quoted = line[match.start(1) - 1] in {"'", '"'}
+        if not quoted and re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", value):
+            return False  # Source expression referring to another variable.
+    return True
 
 
 def scan_text(path: str, text: str) -> list[str]:
     findings: list[str] = []
     for line_number, line in enumerate(text.splitlines(), 1):
         for label, pattern in PATTERNS:
-            match = pattern.search(line)
-            if match is None:
-                continue
-            captured = match.group(1) if match.lastindex else match.group(0)
-            if _is_placeholder(captured) or _is_placeholder(line):
-                continue
-            findings.append(f"{path}:{line_number}: possible {label}")
+            if any(is_secret(path, line, match) for match in pattern.finditer(line)):
+                findings.append(f"{path!a}:{line_number}: possible {label}")
     return findings
 
 
-def scan(root: Path) -> list[str]:
-    findings: list[str] = []
-    for relative in tracked_files(root):
-        path = root / relative
-        if relative.replace("\\", "/").startswith(SKIP_PREFIXES):
-            continue
-        if path.suffix.lower() in SKIP_SUFFIXES or not path.is_file():
-            continue
+def financial_content(data: bytes) -> str | None:
+    if data.startswith(b"SQLite format 3\0"):
+        return "SQLite database signature"
+    if data.startswith((b"\x1f\x8b", b"PK\x03\x04", b"7z\xbc\xaf\x27\x1c")):
+        return "compressed archive signature"
+    prefix = data[:4096].decode("utf-8-sig", errors="replace").splitlines()
+    if prefix:
+        columns = {field.strip(' "').lower() for field in re.split("[,;\t]", prefix[0])}
+        if {"instrument_id", "quantity", "price"} <= columns and {"side", "intent", "trade_time"} & columns:
+            return "financial ledger export columns"
+    if data.lstrip().startswith(b"{") and b'"watchlist"' in data and (
+        b'"transactions"' in data or b'"holding_transactions"' in data
+    ):
         try:
-            if path.stat().st_size > MAX_BYTES:
-                continue
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            package = json.loads(data)
+        except (ValueError, UnicodeError, RecursionError):
+            return None
+        if isinstance(package, dict):
+            tables = package.get("data", package.get("tables", package))
+            if isinstance(tables, dict) and "watchlist" in tables and (
+                "transactions" in tables or "holding_transactions" in tables
+            ):
+                return "financial backup structure"
+    return None
+
+
+def scan(root: Path, revisions: str | None = None) -> list[str]:
+    findings: list[str] = []
+    source = changed_entries(root, revisions) if revisions else entries(root)
+    staged = [(path, oid) for path, mode, oid in source if mode != "160000"]
+    sizes = objects(root, (oid for _, oid in staged), content=False)
+    eligible = [(path, oid) for (path, oid), size in zip(staged, sizes, strict=True) if size <= MAX_ANY_FILE_BYTES]
+    blobs = objects(root, (oid for _, oid in eligible), content=True)
+    for (relative, _), blob in zip(eligible, blobs, strict=True):
+        if reason := financial_content(blob):
+            findings.append(f"{relative!a}: {reason}")
+        try:
+            text = blob.decode("utf-8-sig")
+        except UnicodeDecodeError:
             continue
         findings.extend(scan_text(relative, text))
     return findings
@@ -100,13 +122,14 @@ def scan(root: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="Repository root.")
+    parser.add_argument("--range", dest="revisions", help="Scan content introduced by every commit in a Git range.")
     parser.add_argument(
         "--staged",
         action="store_true",
-        help="Accepted for hook compatibility; tracked files are always scanned.",
+        help="Accepted for hook compatibility; Git index blobs are always scanned.",
     )
     args = parser.parse_args(argv)
-    findings = scan(Path(args.root).resolve())
+    findings = scan(Path(args.root).resolve(), args.revisions)
     for finding in findings:
         print(f"[secret-guard] {finding}")
     if findings:

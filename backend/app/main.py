@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +19,7 @@ from app.core.database import Database
 from app.core.local_access import LocalAccessMiddleware
 from app.instruments.resolver import InstrumentResolver
 from app.services.analytics_precompute import AnalyticsPrecompute
+from app.services.chart_indicators import router as indicator_router
 from app.services.database_maintenance import checkpoint, optimize_database
 from app.services.market import MarketService
 from app.services.news import NewsService
@@ -84,8 +86,17 @@ app.state.analytics_precompute = AnalyticsPrecompute(app.state.db, app.state.mar
 app.state.news_service = NewsService(app.state.db, app.state.instrument_resolver, settings)
 app.state.backup_manager = BackupManager(app.state.db, settings)
 app.include_router(router)
+app.include_router(indicator_router)
 app.include_router(news_router)
 app.include_router(backup_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_, error: RequestValidationError) -> JSONResponse:
+    # FastAPI's default response echoes submitted values, including ledger data.
+    detail = [{"loc": item["loc"], "type": item["type"]} for item in error.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)
+
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets", check_dir=False), name="assets")

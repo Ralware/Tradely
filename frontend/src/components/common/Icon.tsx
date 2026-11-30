@@ -22,6 +22,7 @@ export type IconName =
   | 'chevronUp'
   | 'sort'
   | 'more'
+  | 'settings'
   | 'calendar'
   | 'trendingUp'
   | 'link'
@@ -84,6 +85,14 @@ const icons: Record<IconName, ReactNode> = {
   chevronUp: <path d="m18 15-6-6-6 6" />,
   sort: <path d="M8 9l4-4 4 4M8 15l4 4 4-4" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
+  settings: (
+    <>
+      <path d="M4 6h4m4 0h8M4 12h10m4 0h2M4 18h2m4 0h10" />
+      <circle cx="10" cy="6" r="2" />
+      <circle cx="16" cy="12" r="2" />
+      <circle cx="8" cy="18" r="2" />
+    </>
+  ),
   calendar: <path d="M4 6h16v14H4V6Zm0 4h16M8 3v4m8-4v4" />,
   trendingUp: <path d="M3 17l6-6 4 4 7-7M21 8v5h-5" />,
   link: (

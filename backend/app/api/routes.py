@@ -36,11 +36,12 @@ from app.instruments.resolver import (
     InstrumentUnavailableError,
 )
 from app.providers.base import ProviderError, get_adjustment_status
+from app.services.analytics_pages import Section, snapshot_page
 from app.services.backtest import run_trend_breakout_backtest, warmup_calendar_days
 from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
 from app.services.portfolio import detail_view, performance_summary, position_view
-from app.services.quotes import verified_no_delay
+from app.services.quotes import LIVE_VALUATION_SECONDS, live_quote_price, observation_time
 from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 from app.services.technicals import build_technical_summary as build_conventional_summary
 from app.services.transaction_confirmation import (
@@ -203,7 +204,7 @@ def _cached_tv_rating_snapshot(
 @router.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "application": "Tradely", "mode": "private-single-user", "ai": False,
-            "paper_trading": False, "order_execution": False,
+            "paper_trading": False, "order_execution": False, "access_policy": "loopback",
             "timestamp": datetime.now(UTC).isoformat()}
 
 
@@ -258,6 +259,35 @@ def precomputed_snapshot(request: Request, instrument_id: str, interval: str) ->
     if payload is None:
         raise HTTPException(status_code=404, detail={"status": "MISSING", "instrument_id": instrument_id, "interval": interval})
     return payload
+
+
+@router.get("/analytics/precomputed/{instrument_id}/{interval}/page")
+def precomputed_snapshot_page(
+    request: Request,
+    instrument_id: str,
+    interval: str,
+    section: Section = "candles",
+    snapshot_id: str | None = Query(None, pattern=r"^[a-f0-9]{32}$"),
+    offset: int = Query(0, ge=0, le=1_000_000),
+    limit: int = Query(500, ge=1, le=1_000),
+    indicator: list[str] = Query(default=[], max_length=32),
+) -> dict[str, Any]:
+    """Page backwards through one revision, returning each page chronologically."""
+    if offset and snapshot_id is None:
+        raise HTTPException(status_code=422, detail="snapshot_id is required for subsequent pages")
+    if indicator and section != "indicators":
+        raise HTTPException(status_code=422, detail="Indicator selection requires section=indicators")
+    if any(not re.fullmatch(r"[A-Za-z0-9_]{1,64}", name) for name in indicator):
+        raise HTTPException(status_code=422, detail="Invalid indicator field")
+    payload = request.app.state.analytics_precompute.get_snapshot(instrument_id, interval)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Prepared analytics snapshot is unavailable")
+    if snapshot_id is not None and payload["snapshot_id"] != snapshot_id:
+        raise HTTPException(status_code=409, detail="Snapshot revision changed. Restart pagination.")
+    try:
+        return snapshot_page(payload, section=section, offset=offset, limit=limit, indicators=indicator)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/analytics/precompute/refresh")
@@ -940,7 +970,7 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     return result
 
 # ----------------------------------------------------------------------
-# Instrument identity — one centralized resolver for the whole application
+# Instrument identity â€” one centralized resolver for the whole application
 # ----------------------------------------------------------------------
 @router.get("/instruments/search")
 def search_instruments(
@@ -1098,27 +1128,22 @@ def _instrument_for_quote(
 
 def _quote_payload(
     instrument: dict[str, Any], quote: dict[str, Any], max_age: int = 30,
+    *, now: datetime | None = None,
 ) -> dict[str, Any]:
-    observed = _quote_datetime(quote)
-    try:
-        _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
-        reason = None
-    except HTTPException as exc:
-        reason = str(exc.detail)
-    try:
-        _usable_transaction_quote(quote, instrument, max_age_seconds=60)
-        valuation_reason = None
-    except HTTPException as exc:
-        valuation_reason = str(exc.detail)
+    now = now or datetime.now(UTC)
+    observed = observation_time(quote)
+    transaction_age = min(max(1, max_age), LIVE_VALUATION_SECONDS)
+    _, reason = live_quote_price(quote, instrument, now=now, max_age_seconds=transaction_age)
+    _, valuation_reason = live_quote_price(quote, instrument, now=now)
     return {
+        **quote,
         "price_type": "last",
         "valuation_eligible": valuation_reason is None,
         "transaction_eligible": reason is None,
-        "valuation_expires_at": (observed + timedelta(seconds=60)).isoformat() if observed else None,
-        "transaction_expires_at": (observed + timedelta(seconds=max(1, max_age))).isoformat() if observed else None,
+        "valuation_expires_at": (observed + timedelta(seconds=LIVE_VALUATION_SECONDS)).isoformat() if observed else None,
+        "transaction_expires_at": (observed + timedelta(seconds=transaction_age)).isoformat() if observed else None,
         "valuation_unavailable_reason": valuation_reason,
         "transaction_unavailable_reason": reason,
-        **quote,
         "instrument_id": quote.get("instrument_id") or instrument.get("instrument_id"),
         "symbol": quote.get("symbol") or instrument.get("symbol"),
         "name": instrument.get("name") or quote.get("name"),
@@ -1281,11 +1306,13 @@ def _portfolio_views(request: Request, *, force_quotes: bool = False) -> tuple[A
     quotes = request.app.state.quote_service.quotes_for(
         list(instruments.values()), force=force_quotes, active=True
     )
+    now = datetime.now(UTC)
+    max_age = request.app.state.settings.portfolio_execution_max_quote_age_seconds
     quote_map = {
-        key: _quote_payload(instruments[key], quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds)
+        key: _quote_payload(instruments[key], quote, max_age, now=now)
         for quote in quotes if (key := quote.get("instrument_id")) in instruments
     }
-    positions = [position_view(account, quote_map.get(account.instrument_id)) for account in open_accounts]
+    positions = [position_view(account, quote_map.get(account.instrument_id), now=now) for account in open_accounts]
     summary = performance_summary(ledger, positions)
     summary["ledger_revision"] = revision
     return ledger, positions, summary, transactions
@@ -1403,7 +1430,7 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
     if current_revision != revision:
         raise _preview_conflict("preview_changed")
 
-    quote_time = _quote_datetime(quote)
+    quote_time = observation_time(quote)
     executed_at = datetime.now(UTC)
     intent = transaction.intent
     try:
@@ -1458,65 +1485,19 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
         rules=rules, calculation=calculation, duplicate=duplicate,
     )
 
-def _quote_datetime(quote: dict[str, Any]) -> datetime | None:
-    value = quote.get("quote_time")
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
 def _usable_transaction_quote(
     quote: dict[str, Any],
     instrument: dict[str, Any],
     *,
     max_age_seconds: int = 30,
-) -> None:
-    if not quote or quote.get("price") is None:
-        raise HTTPException(status_code=422, detail=(
-            "A usable current market-reference quote is required before recording this transaction. "
-            f"{quote.get('error') if quote else 'Quote unavailable'}"
-        ))
-    if quote.get("instrument_id") != instrument.get("instrument_id"):
-        raise HTTPException(status_code=422, detail="Quote identity does not match the selected instrument")
-    if quote.get("provider_symbol") and quote.get("provider_symbol") != instrument.get("provider_symbol"):
-        raise HTTPException(status_code=422, detail="Provider quote symbol does not match the selected instrument")
-    expected_currency = str(instrument.get("currency") or "").upper()
-    quote_currency = str(quote.get("currency") or "").upper()
-    if expected_currency not in {"INR", "USD", "USDT"} or quote_currency != expected_currency:
-        raise HTTPException(status_code=422, detail="Provider quote currency does not match verified instrument currency")
-    freshness = str(quote.get("freshness") or "").lower()
-    quote_type = str(quote.get("quote_type") or "").lower()
-    if quote.get("market_status") not in {"open", "24/7", "24/7 market"}:
-        raise HTTPException(status_code=422, detail="Market is closed or outside its current session; no transaction was recorded.")
-    if quote.get("is_tradable") is False:
-        raise HTTPException(status_code=422, detail="Provider marks this instrument as not tradable; no transaction was recorded.")
-    session = str(quote.get("provider_session") or "").strip().lower()
-    if session in {"out_of_session", "closed", "close", "pre_market", "post_market"}:
-        raise HTTPException(status_code=422, detail="Provider reports a closed or extended session; no transaction was recorded.")
-    delay = quote.get("delay_seconds")
-    update_mode = str(quote.get("update_mode") or "").strip().lower()
-    if not verified_no_delay(quote):
-        raise HTTPException(status_code=422, detail="Provider delay status cannot be verified; no transaction was recorded.")
-    try:
-        if (delay is not None and float(delay) > 0) or "delay" in update_mode:
-            raise HTTPException(status_code=422, detail="Delayed quotes cannot be used for transaction recording.")
-        price = Decimal(str(quote.get("price")))
-        if not price.is_finite() or price <= 0:
-            raise HTTPException(status_code=422, detail="Provider quote price must be finite and positive.")
-    except (TypeError, ValueError, ArithmeticError) as exc:
-        if isinstance(exc, HTTPException):
-            raise
-        raise HTTPException(status_code=422, detail="Provider quote price or delay metadata is invalid.") from exc
-    quote_time = _quote_datetime(quote)
-    age = (datetime.now(UTC) - quote_time).total_seconds() if quote_time else None
-    if freshness != "live" or quote_type != "real_time" or age is None or age < -5 or age > max_age_seconds:
-        raise HTTPException(status_code=422, detail="A fresh, verified real-time provider observation is required; no transaction was recorded.")
+    now: datetime | None = None,
+) -> Decimal:
+    price, reason = live_quote_price(
+        quote, instrument, now=now or datetime.now(UTC), max_age_seconds=max_age_seconds,
+    )
+    if price is None:
+        raise HTTPException(status_code=422, detail=reason)
+    return price
 
 
 def _prepare_amount_transaction(
@@ -1554,7 +1535,7 @@ def _prepare_amount_transaction(
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Unable to obtain a current provider quote: {exc}") from exc
     max_age = int(getattr(request.app.state.settings, "portfolio_execution_max_quote_age_seconds", 30))
-    _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
+    reference_price = _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
     intent = payload.intent
     evaluated_at = datetime.now(UTC)
     long_available, short_available = db.available_balances(
@@ -1562,7 +1543,6 @@ def _prepare_amount_transaction(
     )
     direction, action = payload.direction, payload.action
     available = (long_available if direction == "LONG" else short_available) if action == "CLOSE" else None
-    reference_price = Decimal(str(quote.get("price_decimal") or quote["price"]))
     if payload.lifecycle_id is not None:
         _, ledger, _ = db.ledger_snapshot()
         account = ledger.accounts.get(position_key(instrument["instrument_id"], direction, native_currency))
@@ -1828,7 +1808,9 @@ def portfolio_position_detail(
         raise HTTPException(status_code=404, detail=f"No ledger history for {instrument_id}")
 
     quote = request.app.state.quote_service.quote_for(account.__dict__, force=force, active=True)
-    detail = detail_view(account, _quote_payload(account.__dict__, quote, request.app.state.settings.portfolio_execution_max_quote_age_seconds))
+    now = datetime.now(UTC)
+    max_age = request.app.state.settings.portfolio_execution_max_quote_age_seconds
+    detail = detail_view(account, _quote_payload(vars(account), quote, max_age, now=now), now=now)
     candles: list[dict[str, Any]] = []
     candle_source: str | None = None
     candle_error: str | None = None

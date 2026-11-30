@@ -58,6 +58,8 @@ ESSENTIAL_TABLES: tuple[TableSpec, ...] = (
         decimal_columns=("quantity", "price", "fees", "amount", "actual_amount"),
         description="Buy/sell/short ledger history with exact financial values.",
     ),
+    TableSpec(name="indicator_preferences", order_by="key", natural_key=("key",), id_column=None,
+              required=False, description="Global Analytics indicator preferences."),
     TableSpec(
         name="catalogue_meta",
         order_by="key",

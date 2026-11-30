@@ -22,7 +22,7 @@ fi
 # The React frontend needs Node.js and npm.
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   echo "[Tradely] Node.js and npm are required for the React frontend." >&2
-  echo "[Tradely] Install Node.js 20 or newer from https://nodejs.org/ and try again." >&2
+  echo "[Tradely] Install Node.js 22.12 or newer from https://nodejs.org/ and try again." >&2
   exit 1
 fi
 
@@ -40,7 +40,7 @@ if [ ! -x "$VENV_PY" ]; then
 fi
 
 echo "[Tradely] Validating backend dependencies..."
-"$VENV_PY" -m pip install --disable-pip-version-check -q -r requirements.txt
+"$VENV_PY" -m pip install --disable-pip-version-check -q --require-hashes -r requirements.txt
 
 if [ ! -f .env ]; then cp .env.example .env; fi
 
@@ -68,9 +68,11 @@ fi
 cleanup() {
   if [ -n "${API_PID:-}" ]; then
     kill "$API_PID" 2>/dev/null || true
+    wait "$API_PID" 2>/dev/null || true
   fi
   if [ -n "${BRIDGE_PID:-}" ]; then
     kill "$BRIDGE_PID" 2>/dev/null || true
+    wait "$BRIDGE_PID" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
@@ -97,23 +99,29 @@ else
   echo "[Tradely] TradingView bridge is ready."
 fi
 
-echo "[Tradely] Starting FastAPI on http://127.0.0.1:8000 ..."
-"$VENV_PY" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload &
-API_PID=$!
+api_ready() {
+  curl -fsS --max-time 2 http://127.0.0.1:8001/api/health 2>/dev/null | grep -q '"access_policy":"loopback"'
+}
 
-for _ in $(seq 1 40); do
-  if curl -fsS http://127.0.0.1:8000/api/health >/dev/null 2>&1; then
-    break
+if api_ready; then
+  echo "[Tradely] FastAPI is already running on http://127.0.0.1:8001 - reusing it."
+else
+  echo "[Tradely] Starting FastAPI on http://127.0.0.1:8001 ..."
+  "$VENV_PY" -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --no-proxy-headers --no-access-log --port 8001 --timeout-graceful-shutdown 8 &
+  API_PID=$!
+  for _ in $(seq 1 40); do
+    if api_ready || ! kill -0 "$API_PID" 2>/dev/null; then
+      break
+    fi
+    sleep 0.75
+  done
+  if ! api_ready; then
+    echo "[Tradely] FastAPI did not become ready on port 8001." >&2
+    exit 1
   fi
-  sleep 0.75
-done
-
-if ! curl -fsS http://127.0.0.1:8000/api/health >/dev/null 2>&1; then
-  echo "[Tradely] FastAPI did not become ready on port 8000." >&2
-  exit 1
 fi
 
-echo "[Tradely] FastAPI is ready."
+export VITE_DEV_BACKEND=http://127.0.0.1:8001
 echo "[Tradely] Starting Vite on http://localhost:5173 ..."
 echo "[Tradely] Press Ctrl+C to stop the bridge, API and UI."
 cd frontend

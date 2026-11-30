@@ -1,9 +1,9 @@
 import numpy as np
 import pandas as pd
 from app.main import app
-from fastapi.testclient import TestClient
+from conftest import loopback_client
 
-client = TestClient(app, base_url="http://127.0.0.1")
+client = loopback_client(app)
 
 
 def test_health_reports_private_no_ai_no_paper_trading():
@@ -27,6 +27,33 @@ def test_precomputed_get_is_persistence_only(monkeypatch):
     response = client.get(f"/api/analytics/precomputed/{identity}/1d")
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_precomputed_page_pins_revision_and_projects_indicator_fields(monkeypatch):
+    revision = "a" * 32
+    rows = [
+        {"timestamp": f"2026-11-{day:02d}T00:00:00+00:00", "open": day, "sma_20": day + 1, "rsi_14": 50}
+        for day in range(1, 6)
+    ]
+    payload = {
+        "snapshot_id": revision, "fingerprint": "fixture", "schema_version": 3, "interval": "1d",
+        "analysis": {"candles": rows}, "indicator_series": {"series": rows},
+    }
+    monkeypatch.setattr(app.state.analytics_precompute, "get_snapshot", lambda *_: payload)
+    url = "/api/analytics/precomputed/crypto:BINANCE:BTCUSDT/1d/page"
+    first = client.get(url, params={"limit": 2}).json()
+    assert first["next_offset"] == 2 and first["total_count"] == 5
+    assert first["rows"] == rows[-2:]
+    second = client.get(url, params={
+        "snapshot_id": revision, "offset": 2, "limit": 2, "section": "indicators", "indicator": "sma_20",
+    }).json()
+    assert second["rows"] == [
+        {"timestamp": row["timestamp"], "sma_20": row["sma_20"]} for row in rows[1:3]
+    ]
+    assert second["next_offset"] == 4
+    assert client.get(url, params={"snapshot_id": "b" * 32, "offset": 2}).status_code == 409
+    assert client.get(url, params={"offset": 2}).status_code == 422
+    assert client.get(url, params={"section": "indicators", "indicator": "open"}).status_code == 422
 
 
 def test_on_demand_analytics_uses_canonical_identity_and_returns_persisted_bundle(monkeypatch):

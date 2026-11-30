@@ -1,4 +1,4 @@
-import type { PreparedSnapshot } from './snapshotStore';
+import { isOlderSnapshot, type PreparedSnapshot } from './snapshotStore';
 
 const DB_NAME = 'tradely-prepared-analytics';
 const DB_VERSION = 2;
@@ -133,7 +133,10 @@ async function removeKeys(keys: SnapshotKey[]): Promise<void> {
 
 async function writeBundles(items: StoredBundle[]): Promise<void> {
   const deduped = new Map<string, StoredBundle>();
-  for (const item of items) deduped.set(`${item.instrumentId}\u0000${item.interval}`, item);
+  for (const item of items) {
+    const id = `${item.instrumentId}\u0000${item.interval}`;
+    if (!isOlderSnapshot(item.payload, deduped.get(id)?.payload)) deduped.set(id, item);
+  }
   const bundles = [...deduped.values()].map((bundle) => ({ bundle, bytes: measure(bundle) }));
   if (bundles.length === 0) return;
   const db = await openDatabase();
@@ -141,16 +144,19 @@ async function writeBundles(items: StoredBundle[]): Promise<void> {
     const tx = db.transaction([STORE, META], 'readwrite');
     const store = tx.objectStore(STORE);
     const meta = tx.objectStore(META);
+    let remaining = bundles.length;
     for (const { bundle, bytes } of bundles) {
-      if (bytes > MAX_BYTES) {
-        store.delete([bundle.instrumentId, bundle.interval]);
-        meta.delete([bundle.instrumentId, bundle.interval]);
-        continue;
-      }
-      store.put(bundle);
-      meta.put({ instrumentId: bundle.instrumentId, interval: bundle.interval, bytes, accessed: Date.now() });
+      const prior = store.get([bundle.instrumentId, bundle.interval]);
+      prior.onsuccess = () => {
+        const previous = prior.result as StoredBundle | undefined;
+        if (bytes <= MAX_BYTES && (!validBundle(previous) || previous.schemaVersion !== bundle.schemaVersion
+          || !isOlderSnapshot(bundle.payload, previous.payload))) {
+          store.put(bundle);
+          meta.put({ instrumentId: bundle.instrumentId, interval: bundle.interval, bytes, accessed: Date.now() });
+        }
+        if (--remaining === 0) pruneTransaction(tx, MAX_BUNDLES, MAX_BYTES);
+      };
     }
-    pruneTransaction(tx, MAX_BUNDLES, MAX_BYTES);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Snapshot bundle transaction failed'));
     tx.onabort = () => reject(tx.error ?? new Error('Snapshot bundle transaction aborted'));

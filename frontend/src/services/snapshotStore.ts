@@ -1,3 +1,5 @@
+import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
+
 export type PreparedSnapshot = Record<string, any> & {
   instrument?: { instrument_id?: string };
   interval: string;
@@ -23,6 +25,8 @@ const manifests = new Map<string, SnapshotManifestItem>();
 const listeners = new Map<string, Set<Listener>>();
 const manifestListeners = new Set<Listener>();
 const key = (instrumentId: string, interval: string) => `${instrumentId}\u0000${interval}`;
+const budgetKey = (id: string) => `snapshot:${id}`;
+const MAX_MANIFEST_ITEMS = 1500;
 
 function notify(id: string, interval: string): void {
   listeners.get(key(id, interval))?.forEach((listener) => listener());
@@ -43,32 +47,50 @@ function generatedTime(snapshot: PreparedSnapshot | undefined): number {
     : Number.NaN;
 }
 
+function olderRevision(observed: number, generated: number, previousObserved: number, previousGenerated: number): boolean {
+  if (Number.isFinite(previousObserved)) {
+    if (!Number.isFinite(observed) || observed < previousObserved) return true;
+    if (observed > previousObserved) return false;
+  }
+  return Number.isFinite(previousGenerated) && (!Number.isFinite(generated) || generated < previousGenerated);
+}
+
+export function isOlderSnapshot(snapshot: PreparedSnapshot, existing?: PreparedSnapshot): boolean {
+  return olderRevision(snapshotTime(snapshot), generatedTime(snapshot), snapshotTime(existing), generatedTime(existing));
+}
+
+function saveManifest(id: string, item: SnapshotManifestItem): void {
+  manifests.delete(id);
+  manifests.set(id, item);
+  if (manifests.size > MAX_MANIFEST_ITEMS) {
+    const oldest = manifests.keys().next().value;
+    if (oldest !== undefined) manifests.delete(oldest);
+  }
+}
+
 export const snapshotStore = {
   getSnapshot(instrumentId: string, interval: string): PreparedSnapshot | undefined {
-    return snapshots.get(key(instrumentId, interval));
+    const id = key(instrumentId, interval);
+    const snapshot = snapshots.get(id);
+    if (snapshot) analyticsMemory.touch(budgetKey(id));
+    return snapshot;
   },
   setSnapshot(instrumentId: string, interval: string, snapshot: PreparedSnapshot): void {
     const itemKey = key(instrumentId, interval);
     const existing = snapshots.get(itemKey);
     // A late/queued response must never roll the chart back to older candles.
-    const incomingTime = snapshotTime(snapshot);
-    const existingTime = snapshotTime(existing);
-    const incomingGenerated = generatedTime(snapshot);
-    const existingGenerated = generatedTime(existing);
-    if (
-      Number.isFinite(incomingTime)
-      && Number.isFinite(existingTime)
-      && (incomingTime < existingTime
-        || (incomingTime === existingTime
-          && Number.isFinite(incomingGenerated)
-          && Number.isFinite(existingGenerated)
-          && incomingGenerated < existingGenerated))
-    ) {
-      return;
-    }
-    snapshots.set(itemKey, snapshot);
+    if (existing === snapshot || isOlderSnapshot(snapshot, existing)) return;
     const previous = manifests.get(itemKey);
-    manifests.set(itemKey, {
+    if (previous?.status === 'READY'
+      && olderRevision(snapshotTime(snapshot), generatedTime(snapshot),
+        Date.parse(previous.latest_candle_at ?? ''), Date.parse(previous.generated_at ?? ''))) return;
+    if (!analyticsMemory.reserve(budgetKey(itemKey), {
+      bytes: estimateAnalyticsBytes(snapshot),
+      evict: () => snapshots.delete(itemKey),
+      pinned: () => listeners.has(itemKey),
+    })) return;
+    snapshots.set(itemKey, snapshot);
+    saveManifest(itemKey, {
       ...previous, instrument_id: instrumentId, interval, status: 'READY',
       snapshot_id: snapshot.snapshot_id, fingerprint: snapshot.fingerprint,
       generated_at: snapshot.generated_at,
@@ -83,7 +105,9 @@ export const snapshotStore = {
     if (current) this.setSnapshot(instrumentId, interval, { ...current, ...update });
   },
   invalidateSnapshot(instrumentId: string, interval: string): void {
-    snapshots.delete(key(instrumentId, interval));
+    const id = key(instrumentId, interval);
+    snapshots.delete(id);
+    analyticsMemory.remove(budgetKey(id));
     notify(instrumentId, interval);
   },
   getManifestItem(instrumentId: string, interval: string): SnapshotManifestItem | undefined {
@@ -93,7 +117,14 @@ export const snapshotStore = {
     return [...manifests.values()].filter((item) => !instrumentId || item.instrument_id === instrumentId);
   },
   setManifest(items: SnapshotManifestItem[]): void {
-    for (const item of items) manifests.set(key(item.instrument_id, item.interval), item);
+    for (const item of items) {
+      const id = key(item.instrument_id, item.interval);
+      const previous = manifests.get(id);
+      if (previous?.status === 'READY' && item.status === 'READY'
+        && olderRevision(Date.parse(item.latest_candle_at ?? ''), Date.parse(item.generated_at ?? ''),
+          Date.parse(previous.latest_candle_at ?? ''), Date.parse(previous.generated_at ?? ''))) continue;
+      saveManifest(id, item);
+    }
     manifestListeners.forEach((listener) => listener());
   },
   subscribe(instrumentId: string, interval: string, listener: Listener): () => void {
@@ -107,5 +138,11 @@ export const snapshotStore = {
     manifestListeners.add(listener);
     return () => manifestListeners.delete(listener);
   },
-  clear(): void { snapshots.clear(); manifests.clear(); listeners.forEach((bucket) => bucket.forEach((listener) => listener())); manifestListeners.forEach((listener) => listener()); },
+  clear(): void {
+    for (const id of snapshots.keys()) analyticsMemory.remove(budgetKey(id));
+    snapshots.clear();
+    manifests.clear();
+    listeners.forEach((bucket) => bucket.forEach((listener) => listener()));
+    manifestListeners.forEach((listener) => listener());
+  },
 };

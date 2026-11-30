@@ -8,6 +8,19 @@ import { cn } from '../../utils/format';
 
 const controlClasses = 'control';
 
+export function inputError(input: HTMLInputElement): string | null {
+  const { validity } = input;
+  if (validity.valid) return null;
+  if (validity.badInput) return 'Enter a number.';
+  if (validity.valueMissing) return 'Enter a value.';
+  if (validity.rangeUnderflow) return 'Enter a value of at least ' + input.min + '.';
+  if (validity.rangeOverflow) return 'Enter a value no greater than ' + input.max + '.';
+  if (validity.stepMismatch) return 'Enter a value in increments of ' + (input.step || '1') + '.';
+  if (validity.tooLong) return 'Use ' + input.maxLength + ' characters or fewer.';
+  if (validity.tooShort) return 'Use at least ' + input.minLength + ' characters.';
+  return 'Check the value and try again.';
+}
+
 interface FieldProps {
   label: string;
   htmlFor?: string;
@@ -50,8 +63,8 @@ export function Input({ label, hint, error, wrapperClassName, id, className, ...
   const message = error || validation;
   const control = <input id={inputId} className={cn(controlClasses, className)} {...rest}
     aria-invalid={Boolean(message)} aria-describedby={message || hint ? `${inputId}-message` : undefined}
-    onInvalid={event => { event.preventDefault(); setValidation(event.currentTarget.validationMessage); rest.onInvalid?.(event); }}
-    onChange={event => { if (validation) setValidation(event.currentTarget.validity.valid ? null : event.currentTarget.validationMessage); rest.onChange?.(event); }} />;
+    onInvalid={event => { event.preventDefault(); setValidation(inputError(event.currentTarget)); rest.onInvalid?.(event); }}
+    onChange={event => { if (validation) setValidation(inputError(event.currentTarget)); rest.onChange?.(event); }} />;
   if (!label) {
     return <>{control}{message ? <p id={`${inputId}-message`} role="alert" className="mt-1 text-2xs text-terminal-red">{message}</p> : null}</>;
   }

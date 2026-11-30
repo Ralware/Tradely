@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import http from "node:http";
+import { setMaxListeners } from "node:events";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const libraryPackage = require("../TradingView-API/TradingView-API-main/package.json");
+const MAX_BATCH_SYMBOLS = 100;
 
 // Load optional bridge settings from the repository-root .env. Values already
 // present in the process environment win, so shells and service managers can
@@ -82,6 +84,7 @@ function integerSetting(name, fallback, min, max) {
 const MAX_CONCURRENCY = integerSetting("TRADINGVIEW_BRIDGE_CONCURRENCY", 3, 1, 32);
 const withSlot = createRequestQueue({
   concurrency: MAX_CONCURRENCY,
+  reservedSlots: 1,
   maxWaiting: integerSetting("TRADINGVIEW_BRIDGE_MAX_WAITING", 48, 0, 512),
   waitMs: integerSetting("TRADINGVIEW_BRIDGE_QUEUE_TIMEOUT_MS", 10_000, 100, 120_000),
 });
@@ -224,11 +227,11 @@ function parseSymbols(value) {
     throw new BridgeError(400, "INVALID_SYMBOL", "symbols is required");
   }
   const unique = [...new Set(raw.map(parseSymbol))];
-  if (unique.length > 100) {
+  if (unique.length > MAX_BATCH_SYMBOLS) {
     throw new BridgeError(
       400,
       "INVALID_ARGUMENT",
-      "at most 100 symbols are allowed per request",
+      `at most ${MAX_BATCH_SYMBOLS} symbols are allowed per request`,
     );
   }
   return unique;
@@ -264,7 +267,7 @@ function cached(key, ttlMs, loader) {
 }
 
 // --- TradingView operations ------------------------------------------------
-async function candles(query) {
+async function candles(query, signal) {
   const symbol = parseSymbol(query.get("symbol"));
   const timeframe = String(query.get("timeframe") || "D")
     .trim()
@@ -316,7 +319,7 @@ async function candles(query) {
     maxCount ?? "",
     adjustment,
   );
-  const loadCandles = () =>
+  const loadCandles = (requestSignal) =>
     withSlot(() =>
       withUpstreamRetry(() => getCandles({
         symbol,
@@ -326,14 +329,15 @@ async function candles(query) {
         ...(to !== undefined ? { to } : {}),
         timeoutMs: CANDLE_TIMEOUT_MS,
         ...(credentials ? { credentials } : {}),
-      }), `candles ${symbol}`),
+      }), `candles ${symbol}`, requestSignal),
+      { signal: requestSignal },
     );
   const bypassCache = ["1", "true", "yes"].includes(
     String(query.get("bypass_cache") || "").toLowerCase(),
   );
   const result = bypassCache
-    ? await loadCandles()
-    : await cached(key, CANDLE_CACHE_MS, loadCandles);
+    ? await loadCandles(signal)
+    : await cached(key, CANDLE_CACHE_MS, () => loadCandles());
   const requested = from !== undefined ? maxCount : count;
   return {
     symbol,
@@ -353,14 +357,15 @@ async function candles(query) {
   };
 }
 
-async function quotes(symbols) {
+async function quotes(symbols, signal) {
   try {
     const data = await withSlot(() =>
       withUpstreamRetry(() => getQuotes({
         symbols,
         timeoutMs: QUOTE_TIMEOUT_MS,
         ...(credentials ? { credentials } : {}),
-      }), `quotes batch (${symbols.length})`),
+      }), `quotes batch (${symbols.length})`, signal),
+      { urgent: true, signal },
     );
     return {
       quotes: data,
@@ -371,9 +376,10 @@ async function quotes(symbols) {
       fetched_at: new Date().toISOString(),
     };
   } catch (batchError) {
-    if (batchError instanceof BridgeError) throw batchError;
+    if (signal.aborted || batchError instanceof BridgeError) throw batchError;
     // getQuotes rejects the whole batch if one symbol fails. Fall back to
     // independent requests so one bad listing cannot blank every quote.
+    setMaxListeners(MAX_BATCH_SYMBOLS, signal);
     const settled = await Promise.allSettled(
       symbols.map((symbol) =>
         withSlot(() =>
@@ -381,7 +387,8 @@ async function quotes(symbols) {
             symbol,
             timeoutMs: QUOTE_TIMEOUT_MS,
             ...(credentials ? { credentials } : {}),
-          }), `quote ${symbol}`),
+          }), `quote ${symbol}`, signal),
+          { urgent: true, signal },
         ),
       ),
     );
@@ -464,17 +471,18 @@ function errorMessage(error) {
 
 // Retry only transient TradingView transport/rate-limit failures. Invalid symbols
 // and other permanent errors should fail fast rather than being repeated.
-async function withUpstreamRetry(operation, label) {
+async function withUpstreamRetry(operation, label, signal) {
   const maxAttempts = 3;
   for (let attempt = 1; ; attempt += 1) {
+    signal?.throwIfAborted();
     try {
       return await operation();
     } catch (error) {
       const message = errorMessage(error);
       const transient = /timeout|timed out|econnreset|econnrefused|enetunreach|eai_again|socket|temporar|\b429\b|\b502\b|\b503\b|\b504\b/i.test(message);
-      if (!transient || attempt >= maxAttempts) throw error;
+      if (signal?.aborted || !transient || attempt >= maxAttempts) throw error;
       const delayMs = 300 * 2 ** (attempt - 1) + Math.floor(Math.random() * 150);
-      console.warn(`[tradely-bridge] ${label} transient failure (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms: ${message.slice(0, 240)}`);
+      console.warn(`[tradely-bridge] ${label.split(" ", 1)[0]} transient failure (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms`);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
@@ -490,7 +498,7 @@ function sendJson(response, status, payload) {
   response.end(body);
 }
 
-async function route(request, response) {
+async function route(request, response, signal) {
   const localAuthority = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/i;
   if (!localAuthority.test(request.headers.host ?? "")) {
     throw new BridgeError(400, "INVALID_HOST", "Local host required");
@@ -516,15 +524,16 @@ async function route(request, response) {
         version: libraryPackage.version,
         authenticated: Boolean(credentials),
         bind: `${HOST}:${PORT}`,
+        queue: withSlot.stats(),
         checked_at: new Date().toISOString(),
       };
     case "/candles":
-      return candles(url.searchParams);
+      return candles(url.searchParams, signal);
     case "/quotes/stream":
       streamQuotes(response, parseSymbols(url.searchParams.get("symbols")));
       return undefined;
     case "/quotes":
-      return quotes(parseSymbols(url.searchParams.get("symbols")));
+      return quotes(parseSymbols(url.searchParams.get("symbols")), signal);
     case "/symbol": {
       const symbol = parseSymbol(url.searchParams.get("symbol"));
       return {
@@ -546,12 +555,17 @@ async function route(request, response) {
 
 const server = http.createServer((request, response) => {
   const started = Date.now();
-  route(request, response)
+  const cancellation = new AbortController();
+  response.once("close", () => {
+    if (!response.writableEnded) cancellation.abort();
+  });
+  route(request, response, cancellation.signal)
     .then((payload) => {
-      if (!response.headersSent) sendJson(response, 200, payload);
+      if (!response.destroyed && !response.headersSent) sendJson(response, 200, payload);
 
     })
     .catch((error) => {
+      if (response.destroyed) return;
       const status = error instanceof BridgeError ? error.status : 502;
       const code = error instanceof BridgeError ? error.code : "UPSTREAM_ERROR";
       const message = errorMessage(error);
@@ -559,7 +573,7 @@ const server = http.createServer((request, response) => {
         error: { code, message, details: error?.details ?? null },
         source: "TradingView (unofficial)",
       });
-      console.error(`Bridge request failed ${status} ${code} ${Date.now() - started}ms: ${message.slice(0, 400)}`);
+      console.error(`Bridge request failed ${status} ${code} ${Date.now() - started}ms`);
     });
 });
 

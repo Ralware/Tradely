@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation, getcontext
 from typing import Any
 
 from app.core.models import HOLDING_QUANTITY_TOLERANCE, POSITION_OPERATIONS, position_key
-from app.services.quotes import verified_no_delay
+from app.services.quotes import live_quote_price
 
 getcontext().prec = 28
 
@@ -43,6 +43,10 @@ def _float(value: Decimal | None) -> float | None:
     if value is None:
         return None
     return float(value)
+
+
+def _exact(value: Decimal | None) -> str | None:
+    return format(value, "f") if value is not None else None
 
 
 def _round(value: Decimal, places: str = "0.000000000001") -> float:
@@ -377,59 +381,14 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
     return Ledger(accounts=accounts, transactions=rows, performance=performance)
 
 
-def _quote_price(account: Account, quote: dict[str, Any] | None) -> tuple[Decimal | None, str | None]:
-    if not quote:
-        return None, "No market quote is available"
-    if quote.get("instrument_id") != account.instrument_id:
-        return None, "Quote identity does not match the recorded instrument"
-    if quote.get("price") is None:
-        return None, quote.get("error") or "Market price unavailable"
-    quote_currency = str(quote.get("currency") or "").upper()
-    if quote_currency != account.currency:
-        return None, f"Quote currency {quote_currency or 'unknown'} does not match native {account.currency}"
-    if quote.get("freshness") != "live" or quote.get("quote_type") != "real_time":
-        return None, "A current real-time quote is required for live valuation"
-    if quote.get("market_status") not in {"open", "24/7", "24/7 market"}:
-        return None, "A current in-session quote is required for live valuation"
-    if quote.get("is_tradable") is False:
-        return None, "Provider marks this instrument as not tradable"
-    session = str(quote.get("provider_session") or "").lower()
-    if session in {"out_of_session", "closed", "close", "pre_market", "post_market"}:
-        return None, "Provider session is closed or extended"
-    delay = quote.get("delay_seconds")
-    update_mode = str(quote.get("update_mode") or "").strip().lower()
-    if not verified_no_delay(quote):
-        return None, "Provider delay status is unavailable"
-    try:
-        if (delay is not None and float(delay) > 0) or "delay" in update_mode:
-            return None, "Provider quote is delayed"
-    except (TypeError, ValueError):
-        return None, "Provider delay status is unavailable"
-    quote_time = quote.get("quote_time")
-    try:
-        parsed_time = datetime.fromisoformat(str(quote_time).replace("Z", "+00:00"))
-        if parsed_time.tzinfo is None:
-            parsed_time = parsed_time.replace(tzinfo=UTC)
-        age_seconds = (datetime.now(UTC) - parsed_time.astimezone(UTC)).total_seconds()
-    except (TypeError, ValueError):
-        return None, "Provider observation timestamp is unavailable"
-    if age_seconds < -5 or age_seconds > 60:
-        return None, "Provider observation is in the future or older than 60 seconds"
-    try:
-        price = _decimal(quote.get("price_decimal") or quote["price"])
-    except Exception:
-        return None, "Market price is invalid"
-    if not price.is_finite() or price <= 0:
-        return None, "Market price must be finite and positive"
-    return price, None
-
-
 def position_view(
     account: Account,
     quote: dict[str, Any] | None,
+    *,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     quantity = account.quantity
-    price, price_error = _quote_price(account, quote)
+    price, price_error = live_quote_price(quote, vars(account), now=now or datetime.now(UTC))
     market_value = price * abs(quantity) if price is not None else None
     unrealised = (
         (account.cost_basis - market_value if account.position_side == "SHORT"
@@ -468,9 +427,13 @@ def position_view(
         "cost_basis_decimal": format(account.cost_basis, "f"),
         "quantity_decimal": format(abs(quantity), "f"),
         "realised_pnl": _round(account.realised_pnl),
+        "realised_pnl_decimal": _exact(account.realised_pnl),
         "current_price": _round(price) if price is not None else None,
+        "current_price_decimal": _exact(price),
         "market_value": _round(market_value) if market_value is not None else None,
+        "market_value_decimal": _exact(market_value),
         "unrealized_pnl": _round(unrealised) if unrealised is not None else None,
+        "unrealized_pnl_decimal": _exact(unrealised),
         "return_pct": _round(return_pct, "0.00000001") if return_pct is not None else None,
         "day_change": quote.get("day_change") if quote else None,
         "day_change_pct": quote.get("day_change_pct") if quote else None,
@@ -495,12 +458,16 @@ def performance_summary(ledger: Ledger, positions: list[dict[str, Any]]) -> dict
         accounts = [a for a in ledger.accounts.values() if a.currency == currency]
         gross = sum((a.opening_notional for a in accounts), _ZERO)
         realised = sum((a.realised_pnl for a in accounts), _ZERO)
-        marks = [p["unrealized_pnl"] for p in positions if p["currency"] == currency]
-        net = None if None in marks else realised + sum(map(_decimal, marks))
+        marks = [p.get("unrealized_pnl_decimal", p["unrealized_pnl"]) for p in positions if p["currency"] == currency]
+        net = None if None in marks else realised + sum(map(_decimal, marks), _ZERO)
+        entry_notional_return = net * 100 / gross if net is not None and gross > 0 else None
         markets[currency] = {
             "opening_notional": float(gross), "realised_pnl": float(realised),
+            "opening_notional_decimal": _exact(gross), "realised_pnl_decimal": _exact(realised),
             "net_profit": _float(net),
-            "net_profit_pct": _float(net * 100 / gross) if net is not None and gross > 0 else None,
+            "net_profit_decimal": _exact(net),
+            "net_profit_pct": _float(entry_notional_return),
+            "pnl_over_lifetime_opening_notional_pct": _float(entry_notional_return),
         }
     return {**ledger.performance, "markets": markets}
 
@@ -508,8 +475,10 @@ def performance_summary(ledger: Ledger, positions: list[dict[str, Any]]) -> dict
 def detail_view(
     account: Account,
     quote: dict[str, Any] | None,
+    *,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
-    position = position_view(account, quote)
+    position = position_view(account, quote, now=now)
     purchase_history = [row for row in account.transactions if row["intent"] == "BUY"]
     sale_history = [row for row in account.transactions if row["intent"] == "SELL"]
     short_history = [
