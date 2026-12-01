@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/logo.svg" alt="Tradely logo" width="76" />
+  <img src="frontend/logo.png" alt="Tradely logo" width="76" />
 </p>
 
 <h1 align="center">Tradely</h1>
