@@ -134,20 +134,22 @@
 .comparison-card-heading { @apply flex flex-wrap items-baseline gap-x-2 gap-y-1; }
 .comparison-price { @apply flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1; }
 .comparison-price h3 { @apply text-sm font-semibold text-white; }
-.comparison-price span { @apply border-l border-terminal-borderStrong pl-2 text-xs text-terminal-muted [overflow-wrap:anywhere]; }
+.comparison-price span { @apply rounded bg-terminal-accent px-1.5 py-0.5 text-xs text-white [overflow-wrap:anywhere]; }
 .open-comparison-change { @apply ml-auto whitespace-nowrap text-sm font-semibold text-terminal-muted; }
 .comparison-card[data-direction="above"] .open-comparison-change { @apply text-terminal-accent; }
-.comparison-card[data-direction="below"] .open-comparison-change { @apply text-white; }
+.comparison-card[data-direction="below"] .comparison-price span { @apply bg-terminal-red; }
+.comparison-card[data-direction="below"] .open-comparison-change { @apply text-terminal-red; }
 .comparison-plot { @apply min-w-0 pb-6 text-xs text-terminal-muted; }
 .comparison-endpoints { @apply mb-2 flex justify-between gap-2 [overflow-wrap:anywhere]; }
 .comparison-endpoints span:last-child { @apply text-right; }
 .comparison-track { @apply relative h-1.5 rounded-full bg-terminal-borderStrong; }
 .comparison-fill { @apply absolute inset-y-0 rounded-full bg-terminal-accent; transition: left 180ms ease-out, width 180ms ease-out; }
-.comparison-card[data-direction="below"] .comparison-fill { @apply bg-white; }
+.comparison-card[data-direction="above"] .comparison-fill { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.comparison-card[data-direction="below"] .comparison-fill { @apply bg-terminal-red; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 @starting-style {
   .comparison-fill { left: var(--comparison-open); width: 0; }
 }
-.comparison-open-tick { @apply absolute top-1/2 h-3 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-white;
+.comparison-open-tick { @apply absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white;
   transition: left 180ms ease-out; }
 .comparison-open-label { @apply absolute left-1/2 top-full mt-2 max-w-full -translate-x-1/2 truncate;
   transition: left 180ms ease-out; }
