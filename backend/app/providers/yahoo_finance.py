@@ -219,10 +219,21 @@ class YahooFinanceProvider(MarketDataProvider):
         if price is None or not timestamp:
             raise ProviderError(f"Yahoo Finance supplied no timestamped regular-session quote for {symbol}")
         previous = metadata.get("regularMarketPreviousClose") or metadata.get("previousClose")
-        previous = float(previous) * scale if previous is not None else None
         exact_price = Decimal(str(price)) * Decimal(str(scale))
         price = float(exact_price)
         observed = pd.to_datetime(timestamp, unit="s", utc=True) if isinstance(timestamp, (int, float)) else pd.to_datetime(timestamp, utc=True)
+        if previous is None:
+            try:
+                daily = self._call(lambda: ticker.history(period="5d", interval="1d", auto_adjust=False, timeout=8))
+                zone = metadata.get("exchangeTimezoneName") or getattr(daily.index, "tz", None)
+                if zone and not daily.empty and "Close" in daily:
+                    dates = daily.index.tz_convert(zone) if daily.index.tz is not None else daily.index
+                    closes = daily.loc[dates.date < observed.tz_convert(zone).date(), "Close"].dropna().sort_index()
+                    if not closes.empty:
+                        previous = closes.iloc[-1]
+            except ProviderError:
+                pass  # Keep the timestamped quote available without a prior close.
+        previous = float(previous) * scale if previous is not None else None
         return {
             "provider": self.name, "provider_exchange": exchange, "currency": currency, "price": price,
             "price_decimal": str(exact_price), "quote_time": observed.isoformat(),

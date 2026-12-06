@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useSelectedInstrument } from "../contexts/SelectedInstrumentContext";
 import { AnalysisWorkspace } from "../components/analysis/AnalysisWorkspace";
 import { AnalysisWatchlist } from "../components/analysis/AnalysisWatchlist";
+import { MarketSyncStatus } from "../components/analysis/MarketSyncStatus";
 import { StockNewsPreview } from "../components/analysis/StockNewsPreview";
 import type { WatchlistItem } from "../types/api";
 import { instrumentPath } from "../utils/navigation";
@@ -84,6 +85,7 @@ export function AnalysisPage() {
             <StockNewsPreview instrumentId={selected.instrumentId} symbol={selected.symbol} />
           </div>
         ) : null}
+        <div className="mt-3 w-full"><MarketSyncStatus /></div>
       </div>
 
       {/* Desktop Fixed Right-Hand Watchlist Sidebar */}

@@ -5,8 +5,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
 import { apiRequest } from '../../services/api';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
-import { snapshotStore } from '../../services/snapshotStore';
-import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot } from '../../services/analyticsSnapshotLoader';
+import { snapshotStore, type PreparedSnapshot } from '../../services/snapshotStore';
+import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot, observeSnapshotDataset } from '../../services/analyticsSnapshotLoader';
 import { portfolioService } from '../../services/portfolioService';
 import { candlePollDelay, createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
 import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
@@ -17,7 +17,6 @@ import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { EmptyState, ErrorState, LoadingPanel, Notice } from '../common/States';
 import { PriceChart } from '../charts/PriceChart';
-import { MarketSyncStatus } from './MarketSyncStatus';
 import { PriceRangeDashboard, type RangeLevel } from './PriceRangeDashboard';
 import { isDatasetIdentity, samePolicy } from '../../services/datasetIdentity';
 import { ProvisionalRating } from './ProvisionalRating';
@@ -123,7 +122,7 @@ export function AnalysisWorkspace({
     if (instrumentId) setRangeOverlay({ identity: instrumentId, levels });
   }, [instrumentId]);
   const [polledState, setPolledState] = useState<PolledCandleState | null>(null);
-  const [, forceSnapshotRender] = useState(0);
+  const [displayed, setDisplayed] = useState<{ instrumentId: string; interval: string; snapshot: PreparedSnapshot }>();
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -138,13 +137,6 @@ export function AnalysisWorkspace({
     message: string | null;
     error: string | null;
   }>({ loading: false, message: null, error: null });
-
-  useEffect(() => {
-    if (!instrumentId) return undefined;
-    const select = () => forceSnapshotRender((value) => value + 1);
-    return snapshotStore.subscribe(instrumentId, interval, select);
-  }, [instrumentId, interval]);
-
 
   useEffect(() => {
     if (instrumentId) {
@@ -171,17 +163,23 @@ export function AnalysisWorkspace({
     };
   }, [instrumentId, interval]);
 
-  const snapshot = instrumentId ? snapshotStore.getSnapshot(instrumentId, interval) : undefined;
   const snapshotKey = instrumentId ? `${instrumentId}\u0000${interval}` : '';
-  const [validatedView, setValidatedView] = useState('');
-  const polledIdentity = polledState?.key === snapshotKey ? polledState?.datasetIdentity : undefined;
+  const requestedRef = useRef(snapshotKey);
+  requestedRef.current = snapshotKey;
+  const displayedChart = displayed?.instrumentId === instrumentId ? displayed : undefined;
+  const displayedInterval = displayedChart?.interval ?? interval;
+  const candleKey = `${instrumentId}\u0000${displayedInterval}`;
+  const activePolledState = polledState?.key === candleKey ? polledState : null;
+  const snapshot = displayedChart?.snapshot;
+  const polledIdentity = activePolledState?.datasetIdentity;
   const snapshotIdentity = snapshot?.provenance;
   const basisMismatch = isDatasetIdentity(polledIdentity) && isDatasetIdentity(snapshotIdentity)
     && (!samePolicy(snapshotIdentity, polledIdentity)
       || polledIdentity.action_basis_revision > snapshotIdentity.action_basis_revision
       || (polledIdentity.action_basis_revision === snapshotIdentity.action_basis_revision
         && polledIdentity.price_basis_status === 'pending'));
-  const usableSnapshot = validatedView === snapshotKey && !basisMismatch && isCompleteSnapshot(snapshot) ? snapshot : undefined;
+  const usableSnapshot = !basisMismatch && isCompleteSnapshot(snapshot) ? snapshot : undefined;
+  const transitioning = Boolean(displayedChart && displayedInterval !== interval);
   const snapshotLoading = loadState?.key === snapshotKey && loadState.status === 'loading';
   const snapshotError = loadState?.key === snapshotKey && loadState.status === 'error'
     ? loadState.error ?? 'Analytics could not be loaded.'
@@ -199,19 +197,19 @@ export function AnalysisWorkspace({
   const indicatorSeries = usableSnapshot?.indicator_series ?? null;
   const currency = selected.currency || (market === 'india' ? 'INR' : market === 'crypto' ? 'USDT' : 'USD');
   const quote = selected.quote;
-  const candleKey = `${instrumentId}\u0000${interval}`;
-  const activePolledState = polledState?.key === candleKey ? polledState : null;
   const oldPolledBasis = usableSnapshot && isDatasetIdentity(polledIdentity) && isDatasetIdentity(snapshotIdentity)
-    && polledIdentity.action_basis_revision < snapshotIdentity.action_basis_revision;
-  const comparison = polledState?.comparison?.instrument_id === instrumentId ? polledState?.comparison : undefined;
-  const activeFormingCandle = oldPolledBasis ? null : activePolledState?.formingCandle ?? null;
+    && (!samePolicy(polledIdentity, snapshotIdentity)
+      || polledIdentity.action_basis_revision !== snapshotIdentity.action_basis_revision);
+  const snapshotForming = usableSnapshot?.forming_candle;
+  const activeFormingCandle = oldPolledBasis ? null : activePolledState
+    ? activePolledState.formingCandle
+    : Date.parse(snapshotForming?.expected_close_at ?? '') > Date.now() ? snapshotForming : null;
   const activePolledCandles = useMemo(
     () => oldPolledBasis ? [] : activePolledState?.candles ?? [],
     [activePolledState, oldPolledBasis],
   );
   const activePollSequence = activePolledState?.sequence ?? 0;
   const activeLiveQuote = quote && !quote.isStale ? quote : null;
-  const displayedInterval = data?.interval ?? interval;
   const intraday = isIntradayInterval(displayedInterval);
   const manifest = instrumentId ? snapshotStore.getManifestItem(instrumentId, interval) : undefined;
   const updating = refreshing || (snapshotLoading && Boolean(usableSnapshot));
@@ -219,9 +217,11 @@ export function AnalysisWorkspace({
 
   useEffect(() => {
     if (!basisMismatch) return;
-    snapshotStore.invalidateSnapshot(instrumentId, interval);
-    setLoadAttempt((value) => value + 1);
-  }, [basisMismatch, instrumentId, interval]);
+    snapshotStore.invalidateSnapshot(instrumentId, displayedInterval);
+    invalidateSnapshotValidation(instrumentId, displayedInterval);
+    setDisplayed(undefined);
+    if (displayedInterval === interval) setLoadAttempt((value) => value + 1);
+  }, [basisMismatch, instrumentId, interval, displayedInterval]);
 
   // Provider candle data supplies the authoritative open, accumulated high/low,
   // close, and cumulative volume. One adaptive poll feeds both the confirmed
@@ -229,16 +229,19 @@ export function AnalysisWorkspace({
   // instrument/timeframe change and never starts a second loop.
   useEffect(() => {
     if (!instrumentId || !symbol || !exchange) return undefined;
-    const key = `${instrumentId}\u0000${interval}`;
+    const key = `${instrumentId}\u0000${displayedInterval}`;
     const viewer = crypto.randomUUID();
     const controller = createCandlePollController({
       key,
-      intervalMs: () => candlePollDelay(market, interval),
+      intervalMs: () => candlePollDelay(market, displayedInterval),
       shouldPoll: () => !document.hidden && navigator.onLine,
       fetch: (signal) => apiRequest('/api/market/live-candle', {
-        query: { instrument_id: instrumentId, interval, viewer, include_comparison: true }, signal, timeoutMs: 8_000,
+        query: { instrument_id: instrumentId, interval: displayedInterval, viewer }, signal, timeoutMs: 8_000,
       }),
-      onUpdate: (state) => setPolledState(state),
+      onUpdate: (state) => {
+        if (isDatasetIdentity(state.datasetIdentity)) observeSnapshotDataset(instrumentId, displayedInterval, state.datasetIdentity);
+        setPolledState(state);
+      },
       onContractMismatch: (message) => {
         if (import.meta.env.DEV) {
           console.warn(`[candle-poll] ${key}: ${message}`);
@@ -260,7 +263,7 @@ export function AnalysisWorkspace({
       void apiRequest('/api/market/live-subscription', { method: 'DELETE', query: { viewer }, timeoutMs: 3_000 })
         .catch(() => undefined);
     };
-  }, [instrumentId, symbol, market, exchange, interval]);
+  }, [instrumentId, symbol, market, exchange, displayedInterval]);
 
   useEffect(() => {
     if (!instrumentId) return undefined;
@@ -271,6 +274,11 @@ export function AnalysisWorkspace({
     let active = true;
     const forceRefresh = forceNextLoadRef.current;
     forceNextLoadRef.current = false;
+    function commit(snapshot: PreparedSnapshot) {
+      if (!active || requestedRef.current !== key) return;
+      snapshotStore.setSnapshot(identity, timeframe, snapshot);
+      setDisplayed((previous) => previous?.snapshot === snapshot ? previous : { instrumentId: identity, interval: timeframe, snapshot });
+    }
     async function load(): Promise<void> {
       setLoadState({ key, status: 'loading' });
       try {
@@ -279,19 +287,13 @@ export function AnalysisWorkspace({
           forceRefresh,
           refreshLatest: forceRefresh,
           reuseRecentlyValidated: true,
-          onCached: (cached) => {
-            if (active) {
-              snapshotStore.setSnapshot(identity, timeframe, cached);
-              setValidatedView(key);
-            }
-          },
+          onCached: commit,
         });
-        if (!active) return;
-        snapshotStore.setSnapshot(identity, timeframe, payload);
-        setValidatedView(key);
+        if (!active || requestedRef.current !== key) return;
+        commit(payload);
         setLoadState({ key, status: 'ready' });
       } catch (caught) {
-        if (!active || controller.signal.aborted) return;
+        if (!active || controller.signal.aborted || requestedRef.current !== key) return;
         setLoadState({
           key,
           status: 'error',
@@ -507,13 +509,16 @@ export function AnalysisWorkspace({
             </div>
           </div>
 
-          {snapshotError && usableSnapshot && <Notice tone="warning">{snapshotError}</Notice>}
+          {snapshotError && usableSnapshot && <div role="status" className="text-xs text-terminal-muted">
+            {snapshotError} <button type="button" className="underline" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</button>
+          </div>}
           {refreshError && <Notice tone="negative">{refreshError}</Notice>}
           {visibleWarnings.map((warning: string) => <Notice key={warning} tone="warning">{warning}</Notice>)}
           {data ? (
           <section className="panel-surface tv-price-chart">
             <PriceChart
               chartSummary={`${intervalLabel(displayedInterval)} · ${data.candles.length} Bars`}
+              pendingLabel={transitioning && !snapshotError ? `Preparing ${intervalLabel(interval)}…` : undefined}
               controls={<>
                 {(['smc', 'mlma'] as const).map(kind => <IndicatorPill
                   key={kind} kind={kind} active={saved?.[kind].enabled !== false}
@@ -553,12 +558,11 @@ export function AnalysisWorkspace({
               notice={indicator.error && !settings && <p role="alert" className="px-2 py-1 text-xs text-terminal-red">
                 {indicator.error} {!saved && <button type="button" className="underline" onClick={indicator.retry}>Retry settings</button>}
               </p>}
-              updating={updating}
+              updating={updating && !transitioning}
               candles={data.candles}
               rangeLevels={rangeOverlay?.identity === instrumentId ? rangeOverlay.levels : undefined}
               clockOffset={activePolledState?.clockOffset}
               marketStatus={activePolledState?.marketStatus}
-              exchangeTimezone={activePolledState?.exchangeTimezone}
               series={indicatorSeries?.series ?? null}
               overlays={overlays}
               advancedIndicators={saved ? { smc: saved.smc, mlma: saved.mlma } : undefined}
@@ -566,6 +570,9 @@ export function AnalysisWorkspace({
               showMacd={showMacd}
               instrumentId={instrumentId}
               timeframe={displayedInterval}
+              datasetScope={JSON.stringify([snapshotIdentity?.provider_id, snapshotIdentity?.provider_symbol,
+                snapshotIdentity?.adjustment_mode, snapshotIdentity?.session_policy, snapshotIdentity?.aggregation_version,
+                snapshotIdentity?.action_basis_revision, snapshotIdentity?.price_basis_status])}
               symbol={symbol}
               pricePrecision={pricePrecision}
               priceMinMove={priceMinMove}
@@ -590,11 +597,10 @@ export function AnalysisWorkspace({
               action={snapshotError ? <Button size="sm" icon="refresh" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button> : undefined}
             />
           )}
-          <PriceRangeDashboard key={instrumentId} comparison={comparison} digits={pricePrecision}
+          <PriceRangeDashboard key={instrumentId} instrumentId={instrumentId} market={market} currency={currency} digits={pricePrecision}
             onLevels={updateRangeLevels} quote={activeLiveQuote} />
         </>
       )}
-      <MarketSyncStatus />
 
       {data && <>
           <section className="tv-rating-overview">
@@ -623,7 +629,7 @@ export function AnalysisWorkspace({
                 <LoadingPanel label="Loading TradingView Technical Rating · Pine Script v6" rows={3} />
               )}
             </div>
-            <ProvisionalRating key={snapshotKey} instrumentId={instrumentId} interval={interval} />
+            <ProvisionalRating key={candleKey} instrumentId={instrumentId} interval={displayedInterval} />
           </section>
 
           {technicals ? (

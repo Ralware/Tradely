@@ -115,30 +115,47 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
-.open-comparison-track { height: 5px; background: #292c30; border-radius: 2px; }
-.open-comparison-fill { position: absolute; inset-block: 0; background: white; }
-.open-comparison-reference { position: absolute; top: -2px; bottom: -2px; width: 1px; background: #b1b6bd; }
-.open-comparison article { container-type: inline-size; }
-@container (max-width: 200px) { .comparison-open-label { left: 50% !important; } }
-.open-comparison article[data-direction="above"] .open-comparison-fill { @apply bg-terminal-accent; }
-.open-comparison article[data-direction="above"] .open-comparison-change { @apply text-terminal-accent; }
-.open-comparison article[data-direction="below"] .open-comparison-change { color: white; }
-.open-comparison article[data-direction="equal"] .open-comparison-change { @apply text-terminal-muted; }
-.comparison-overlay { @apply rounded border border-terminal-border px-1.5 py-0.5 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text; }
+.wave-track { position: relative; height: 9px; }
+.wave-track::before { content: ''; position: absolute; top: 4px; inset-inline: 0; height: 1.5px; background: #292c30; }
+.wave-segment { position: absolute; inset-block: 0; overflow: hidden; transition: left 150ms ease-out, width 150ms ease-out; }
+.wave-drawing { position: absolute; display: block; left: -20px; width: calc(100% + 20px); animation: wave-phase 2.1s linear infinite paused; }
+.wave-segment[data-active="true"] .wave-drawing { animation-play-state: running; }
+.wave-segment[data-motion="left"] .wave-drawing { animation-direction: reverse; }
+@keyframes wave-phase { from { transform: translateX(0); } to { transform: translateX(20px); } }
+.open-comparison { @apply w-full min-w-0 p-3; container-type: inline-size; }
+.comparison-heading { @apply mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1; }
+.comparison-heading h2 { @apply text-base font-semibold text-white; }
+.comparison-currency { @apply ml-auto flex flex-wrap gap-x-2 text-xs text-terminal-muted; }
+.comparison-cards { @apply grid gap-2.5; }
+@container (min-width: 48rem) {
+  .comparison-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.comparison-card { @apply grid min-w-0 grid-rows-[auto_1fr_auto] gap-3 rounded-lg border border-terminal-border p-3; }
+.comparison-card-heading { @apply flex flex-wrap items-baseline gap-x-2 gap-y-1; }
+.comparison-price { @apply flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1; }
+.comparison-price h3 { @apply text-sm font-semibold text-white; }
+.comparison-price span { @apply border-l border-terminal-borderStrong pl-2 text-xs text-terminal-muted [overflow-wrap:anywhere]; }
+.open-comparison-change { @apply ml-auto whitespace-nowrap text-sm font-semibold text-terminal-muted; }
+.comparison-card[data-direction="above"] .open-comparison-change { @apply text-terminal-accent; }
+.comparison-card[data-direction="below"] .open-comparison-change { @apply text-white; }
+.comparison-plot { @apply min-w-0 pb-6 text-xs text-terminal-muted; }
+.comparison-endpoints { @apply mb-2 flex justify-between gap-2 [overflow-wrap:anywhere]; }
+.comparison-endpoints span:last-child { @apply text-right; }
+.comparison-track { @apply relative h-1.5 rounded-full bg-terminal-borderStrong; }
+.comparison-fill { @apply absolute inset-y-0 rounded-full bg-terminal-accent; transition: left 180ms ease-out, width 180ms ease-out; }
+.comparison-card[data-direction="below"] .comparison-fill { @apply bg-white; }
+@starting-style {
+  .comparison-fill { left: var(--comparison-open); width: 0; }
+}
+.comparison-open-tick { @apply absolute top-1/2 h-3 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-white;
+  transition: left 180ms ease-out; }
+.comparison-open-label { @apply absolute left-1/2 top-full mt-2 max-w-full -translate-x-1/2 truncate;
+  transition: left 180ms ease-out; }
+.comparison-card-footer { @apply flex flex-wrap items-center gap-2 text-xs text-terminal-text; }
+.comparison-overlay { @apply ml-auto min-h-7 shrink-0 rounded border border-terminal-borderStrong bg-terminal-input px-2 text-xs text-terminal-text transition-colors hover:border-terminal-muted hover:bg-terminal-hover; }
 .comparison-overlay[aria-pressed="true"] { @apply border-terminal-accent text-terminal-accent; }
-
-.sync-wave { height: 8px; }
-.sync-wave::before, .sync-wave-straight { position: absolute; top: 3px; inset-inline: 0; height: 1.5px; }
-.sync-wave::before { content: ''; background: #292c30; }
-.sync-wave-fill { left: 0; transition: width 240ms ease; }
-.sync-wave-drawing { display: block; width: calc(100% + 20px); transition: opacity 220ms ease; }
-.sync-wave-fill[data-active="true"] .sync-wave-drawing { animation: sync-wave-phase 1.9s linear infinite; }
-.sync-wave-straight { background: white; opacity: 0; transition: opacity 220ms ease; }
-.sync-wave-fill[data-complete="true"] .sync-wave-drawing { opacity: 0; }
-.sync-wave-fill[data-complete="true"] .sync-wave-straight { opacity: 1; }
-@keyframes sync-wave-phase { to { transform: translateX(-20px); } }
+.chart-transition-cover { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-  .sync-wave-fill, .sync-wave-fill .sync-wave-drawing, .sync-wave-straight { animation: none !important; transition: none; }
-  .sync-wave-fill .sync-wave-drawing { opacity: 0; }
-  .sync-wave-fill .sync-wave-straight { opacity: 1; }
+  .wave-drawing { animation: none; }
+  .wave-segment, .comparison-fill, .comparison-open-tick, .comparison-open-label { transition: none; }
 }

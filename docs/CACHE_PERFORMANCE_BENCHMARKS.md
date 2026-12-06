@@ -57,3 +57,22 @@ The comparison journey measured elapsed time from injecting one shared Binance t
 | Opening a selected optional chart | 1,070.5 ms | 1,025.8 ms |
 | Animated wave renderer task time | 2.9 ms | 3.5 ms |
 | Reduced-motion wave renderer task time | 2.2 ms | 1.4 ms |
+
+## December 6 chart and range follow-up
+
+The Playwright chart fixture switched through six warm default periods against the same local provider fixtures. Measured switch time runs from selection to the first painted valid target. The revised Chromium and Edge runs both kept the chart visible and mounted. The final Edge run included browser recording.
+
+| Measurement | Baseline Chromium | Revised Chromium | Final Edge |
+| --- | ---: | ---: | ---: |
+| Median warm switch to valid target | 96.6 ms | 159.5 ms | 141.7 ms |
+| Total blank time | 233 ms | 0 ms | 0 ms |
+| Chart mounts and unmounts during the six switches | 6 / 6 | 0 / 0 | 0 / 0 |
+| Full series replacements on the existing chart | — | 6 | 6 |
+| Dataset validation calls | 6 | 0 | 0 |
+| Backend snapshot loads | 0 | 0 | 0 |
+| External Binance and Yahoo requests | — | — | 0 / 0 |
+| JS heap at sample | — | — | 13,019,556 bytes |
+
+The final Edge comparison journey measured 391.8 ms from injecting a shared trade to the new high appearing and 1,889.6 ms from selecting a cold optional period to its chart summary. These are individual fixture observations with browser polling and recording overhead. The warm-switch benchmark happened without a new candle observation and recorded zero incremental updates. Its heap measurement is a point sample.
+
+On the six-instrument SQLite fixture, median polling query time was 15.4 ms for the summary and 1,179.8 ms for the full diagnostics. Both returned the same 34 ready series and used zero provider calls. Active summary polling runs every 1.5 seconds. In the final Edge renderer sample, the Market Sync wave used 5.7 ms in the animated case and 6.8 ms with reduced motion over separate 2.2-second samples. Task timings at this scale vary between runs and exclude compositor and GPU work.

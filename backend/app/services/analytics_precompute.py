@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -115,6 +116,7 @@ class AnalyticsPrecompute:
         self._load_locks: dict[tuple[str, str], tuple[threading.Lock, int]] = {}
         self._load_locks_guard = threading.Lock()
         self._metrics_lock = threading.Lock()
+        self._provenance: OrderedDict[str, dict | None] = OrderedDict()
         self._metrics: dict[str, float] = {
             "enqueued": 0,
             "deduplicated": 0,
@@ -129,6 +131,42 @@ class AnalyticsPrecompute:
     def _record(self, name: str, amount: float = 1.0) -> None:
         with self._metrics_lock:
             self._metrics[name] = self._metrics.get(name, 0.0) + amount
+
+    @property
+    def scheduler_running(self) -> bool:
+        return any(thread.is_alive() for thread in self._threads)
+
+    @staticmethod
+    def snapshot_identity(instrument_id: str, interval: str, fingerprint: str, source: str,
+                          adjusted: str, dataset: dict) -> str:
+        parts = (instrument_id, interval, fingerprint, source, adjusted, dataset, INDICATOR_VERSION,
+                 RATING_DEPENDENCY, RATING_VERSION, SCHEMA_VERSION)
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:32]
+
+    def _remember_provenance(self, identity: str, value: dict | None) -> None:
+        with self._metrics_lock:
+            self._provenance[identity] = value
+            self._provenance.move_to_end(identity)
+            if len(self._provenance) > 256:
+                self._provenance.popitem(last=False)
+
+    def watchlist_snapshot_provenance(self, snapshot_ids: list[str]) -> dict[str, dict]:
+        with self._metrics_lock:
+            cached = {identity: self._provenance[identity] for identity in snapshot_ids if identity in self._provenance}
+        remaining = [identity for identity in snapshot_ids if identity not in cached]
+        if remaining:
+            placeholders = ",".join("?" for _ in remaining)
+            with closing(self.db.connect()) as conn:
+                for row in conn.execute(f"SELECT snapshot_id,payload,payload_checksum FROM market_analytics_snapshots "
+                                        f"WHERE snapshot_id IN ({placeholders})", remaining):
+                    identity = row["snapshot_id"]
+                    try:
+                        value = _decode(row["payload"], row["payload_checksum"]).get("provenance", {})
+                    except (OSError, ValueError, EOFError, TypeError):
+                        value = None
+                    self._remember_provenance(identity, value)
+                    cached[identity] = value
+        return {identity: provenance for identity, provenance in cached.items() if provenance}
 
     @contextmanager
     def _snapshot_load_lock(self, identity: tuple[str, str]) -> Iterator[None]:
@@ -588,9 +626,7 @@ class AnalyticsPrecompute:
                 "price_metadata": price_metadata,
                 "snapshot_generated_at": now, "data_freshness": "stale" if stale else "fresh"},
         }
-        identity_parts = (instrument_id, interval, fingerprint, source, adjusted, dataset, INDICATOR_VERSION,
-                          RATING_DEPENDENCY, RATING_VERSION, SCHEMA_VERSION)
-        identity = hashlib.sha256(json.dumps(identity_parts).encode()).hexdigest()[:32]
+        identity = self.snapshot_identity(instrument_id, interval, fingerprint, source, adjusted, dataset)
         payload["snapshot_id"] = identity
         blob, checksum = _encode(payload)
         write_started = time.perf_counter()
@@ -611,6 +647,7 @@ class AnalyticsPrecompute:
             )
             conn.commit()
         self._record("snapshot_writes")
+        self._remember_provenance(identity, payload["provenance"])
         self._record("snapshot_write_seconds", time.perf_counter() - write_started)
         self._prune_series_snapshots(instrument_id, interval)
 
@@ -809,7 +846,7 @@ class AnalyticsPrecompute:
             return True
 
     def manifest(
-        self, *, limit: int | None = None, offset: int = 0
+        self, *, limit: int | None = None, offset: int = 0, readiness: bool = False, watchlist: list[dict] | None = None,
     ) -> dict[str, Any]:
         """Return a cheap index without decoding historical analytics BLOBs.
 
@@ -820,7 +857,7 @@ class AnalyticsPrecompute:
         the watchlist grows.
         """
         started = time.perf_counter()
-        watchlist = self.db.get_watchlist()
+        watchlist = self.db.get_watchlist() if watchlist is None else watchlist
         identities: list[tuple[str, str]] = []
         seen: set[tuple[str, str]] = set()
         for instrument in watchlist:
@@ -849,7 +886,7 @@ class AnalyticsPrecompute:
                         SELECT snapshot_id,instrument_id,interval,ohlcv_fingerprint,
                                latest_candle_at,candle_count,generated_at,schema_version,
                                indicator_version,indicator_dependency_version,rating_version,
-                               adjustment_status,
+                               adjustment_status,provider_identity,
                                ROW_NUMBER() OVER (
                                    PARTITION BY instrument_id,interval
                                    ORDER BY generated_at DESC
@@ -910,6 +947,9 @@ class AnalyticsPrecompute:
                 "candle_count": snapshot["candle_count"] if snapshot else 0,
                 "generated_at": snapshot["generated_at"] if snapshot else None,
                 "last_error": job["last_error"] if job else None,
+                **({"provider_identity": snapshot["provider_identity"] if snapshot else None,
+                    "adjustment_status": snapshot["adjustment_status"] if snapshot else None,
+                    "job_status": job_status} if readiness else {}),
             })
         total = len(result)
         start = max(0, offset)
@@ -967,7 +1007,7 @@ class AnalyticsPrecompute:
             "jobs": counts,
             "last_error": self._last_error,
             "market_service_loads": self._market_service_loads,
-            "scheduler_running": any(thread.is_alive() for thread in self._threads),
+            "scheduler_running": self.scheduler_running,
             "metrics": metrics,
             "market": market_metrics,
         }

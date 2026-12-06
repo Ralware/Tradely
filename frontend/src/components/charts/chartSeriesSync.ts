@@ -29,6 +29,7 @@ export interface ChartSyncState {
   key: string;
   candles: ReconciledCandle[];
   trendColors?: ReadonlyMap<number, string>;
+  mutation?: 'update' | 'replace';
 }
 
 export function candlePoint(
@@ -121,7 +122,8 @@ export function syncChartSeries(params: {
   trendColors?: ReadonlyMap<number, string>;
 }): ChartSyncState {
   const { key, candles, previous, candleSeries, volumeSeries, colors, trendColors } = params;
-  const sameColors = previous?.candles.every(bar => previous.trendColors?.get(bar.time) === trendColors?.get(bar.time)) ?? false;
+  const sameColors = Boolean(previous?.key === key && (previous.trendColors === trendColors
+    || previous.candles.every(bar => previous.trendColors?.get(bar.time) === trendColors?.get(bar.time))));
   // Identical payloads (the common poll case) must not touch the chart.
   if (
     previous
@@ -132,7 +134,8 @@ export function syncChartSeries(params: {
   ) {
     return previous;
   }
-  if (sameColors && canUpdateNewest(previous, key, candles)) {
+  const incremental = sameColors && canUpdateNewest(previous, key, candles);
+  if (incremental) {
     const newest = candles[candles.length - 1];
     candleSeries.update(candlePoint(newest, colors, trendColors?.get(newest.time)));
     const volume = volumePoint(newest, colors);
@@ -145,7 +148,7 @@ export function syncChartSeries(params: {
     }));
   }
 
-  return { key, candles, trendColors };
+  return { key, candles, trendColors, mutation: incremental ? 'update' : 'replace' };
 }
 
 export interface LogicalRange {

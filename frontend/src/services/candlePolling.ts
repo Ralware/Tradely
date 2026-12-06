@@ -1,4 +1,4 @@
-import type { Candle, OpenComparison } from '../types/api';
+import type { Candle } from '../types/api';
 import type { DatasetIdentity } from './datasetIdentity';
 
 export interface CandlePollResponse {
@@ -7,10 +7,7 @@ export interface CandlePollResponse {
   forming_bar_excluded?: boolean;
   server_time?: string;
   market_status?: string;
-  exchange_timezone?: string;
   dataset_identity?: DatasetIdentity;
-  daily_revision?: number;
-  comparison?: OpenComparison;
 }
 
 export interface PolledCandleState {
@@ -23,10 +20,7 @@ export interface PolledCandleState {
   receivedAt: number;
   clockOffset?: number;
   marketStatus?: string;
-  exchangeTimezone?: string;
   datasetIdentity?: DatasetIdentity;
-  dailyRevision?: number;
-  comparison?: OpenComparison;
 }
 
 export interface CandlePollControllerOptions {
@@ -121,10 +115,7 @@ export function createCandlePollController(
         receivedAt,
         clockOffset: Number.isFinite(serverTime) ? serverTime - (sentAt + receivedAt) / 2 : undefined,
         marketStatus: response.market_status,
-        exchangeTimezone: response.exchange_timezone,
         datasetIdentity: response.dataset_identity,
-        dailyRevision: response.daily_revision,
-        comparison: response.comparison,
       });
     } catch (error) {
       if (

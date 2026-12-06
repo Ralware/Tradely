@@ -1,4 +1,14 @@
-# Startup and market data follow-up
+# Tradely post-implementation audit
+
+The December 6 follow-up started from commit `148f47e26613d92cec559922b71a991f3fab2f81`. The final Open Price Comparison reference specifies solid bars. The dashboard renders those bars beneath the chart and retains its own market observations across timeframe changes. The latest compatible quote can extend the high or low, and a previously observed extreme survives ordinary later quotes until an authoritative update can supersede it. See [Open Price Comparison](OPEN_PRICE_COMPARISON.md).
+
+The old synchronization component rendered a stationary line when its ready count reached the total. The Market Sync component now remains at the bottom of Analytics and retains its white waveform at completion. Collapsed status reads use a lightweight summary endpoint. Expanded diagnostics and controls remain available. See [Market Sync](SYNC_PROGRESS_COMPONENT.md).
+
+The old chart cleared its displayed dataset during a timeframe request. The registered chart instance now keeps the previous snapshot until the target is validated and renders the transition on the same mounted chart. Chart labels use the system clock’s local timezone for display. UTC timestamps, provider rules and exchange session boundaries continue to determine the observations and candle close time. See [Chart transitions](CHART_TRANSITION_ARCHITECTURE.md) and [Timeframe cache architecture](TIMEFRAME_CACHE_ARCHITECTURE.md).
+
+The Windows CI verifier raised a Unicode encoding exception when it wrote launcher output to a legacy-codepage stream. Its output now uses UTF-8 with a fallback for streams that cannot be reconfigured. The local Windows recovery test used an isolated dependency environment and a disposable database sentinel. See [Startup recovery](STARTUP_RECOVERY.md), [Performance](CACHE_PERFORMANCE_BENCHMARKS.md) and [Verification](FINAL_VERIFICATION_REPORT.md).
+
+## Earlier startup and market data follow-up
 
 The Windows dependency incident was reproduced in the real workspace. The bootstrap found an empty `websockets-17.4.dist-info` directory, moved the affected environment to `.venv-backup-20261206T090620Z-4c7eaa57` and installed the committed requirements into a Python 3.12.13 virtual environment. The locked WebSockets version is 16.1.1. A healthy Windows launch verified both environments and skipped both installs. On disposable copies, the Windows batch file and Git Bash launcher each installed from scratch, recovered from a missing WebSockets `RECORD` and completed a warm launch. The disposable database sentinel was identical afterward. See [Startup recovery](STARTUP_RECOVERY.md).
 

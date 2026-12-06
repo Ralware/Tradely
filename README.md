@@ -244,7 +244,7 @@ Adding an instrument to the watchlist queues its supported default timeframes. T
 
 ## Market data and freshness
 
-Crypto resolves to Binance Spot. Indian and international equities resolve to Yahoo Finance. Default watchlist synchronization runs with the backend, and prepared analytics and backtests share confirmed SQLite data. Below the main chart, Open Price Comparison shows each active daily, weekly and monthly open against the latest compatible price. The Market Sync waveform shows the ratio of verified ready series to required watchlist series. See [Open Price Comparison](docs/OPEN_PRICE_COMPARISON.md) and [Watchlist synchronization](docs/WATCHLIST_SYNCHRONIZATION.md).
+Crypto resolves to Binance Spot. Indian and international equities resolve to Yahoo Finance. Default watchlist synchronization runs with the backend, and prepared analytics and backtests share confirmed SQLite data. Below the main chart, Open Price Comparison shows the daily, weekly and monthly opening ticks and solid segments to the latest compatible price. Analytics keeps the existing chart visible while a target timeframe loads. The Market Sync waveform at the bottom shows the ratio of verified ready series to required watchlist series. See [Open Price Comparison](docs/OPEN_PRICE_COMPARISON.md), [Chart transitions](docs/CHART_TRANSITION_ARCHITECTURE.md) and [Watchlist synchronization](docs/WATCHLIST_SYNCHRONIZATION.md).
 
 - Binance streams carry cumulative OHLCV and explicit finality. REST reconciles missed history. No credentials are needed.
 - Yahoo Finance supplies delayed regular-session quotes and split-adjusted historical prices by default. Cash dividends and splits are recorded separately. Total-return candles use an explicit adjustment mode.

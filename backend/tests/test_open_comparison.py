@@ -102,3 +102,53 @@ def test_optional_live_lease_keeps_dependency_until_released(market):
     assert not stream._view_requires_interval(asset["instrument_id"], "5m")
     stream.release_view("browser-one")
     assert not stream._view_requires_interval(asset["instrument_id"], "45m")
+
+
+def test_verified_quote_extrema_survive_ordinary_quotes_until_provider_correction(market):
+    asset = market.repository.db.resolve_instrument("BTCUSDT", "crypto", exchange="BINANCE")
+    now = pd.Timestamp("2026-11-30T10:00Z")
+    day = now.normalize()
+    forming(market, asset, "1d", day, now, (100, 110, 90, 105))
+    quote = {"price": 120, "quote_time": (now + pd.Timedelta(seconds=1)).isoformat(),
+             "provider": asset.provider, "provider_symbol": asset.symbol, "currency": "USDT",
+             "provider_session": "market", "freshness": "live"}
+    compare = PriceRanges(market, SimpleNamespace(cached_quote=lambda _: quote))
+
+    def daily(seconds):
+        return compare.open_comparison(asset.model_dump(), now + pd.Timedelta(seconds=seconds))["periods"]["daily"]
+
+    assert daily(2)["high"] == 120
+    quote.update(price=80, quote_time=(now + pd.Timedelta(seconds=2)).isoformat())
+    assert daily(3)["low"] == 80 and daily(3)["high"] == 120
+    quote.update(price=103, quote_time=(now + pd.Timedelta(seconds=3)).isoformat())
+    assert (daily(4)["low"], daily(4)["high"]) == (80, 120)
+    forming(market, asset, "1d", day, now + pd.Timedelta(seconds=5), (100, 111, 89, 104))
+    assert (daily(6)["low"], daily(6)["high"]) == (89, 111)
+
+
+def test_watchlist_progress_rejects_noncanonical_series_and_reports_stale_cache(market, monkeypatch):
+    from app.api.routes import market_synchronization
+
+    db = market.repository.db
+    asset = db.resolve_instrument("AAPL", "global", exchange="NASDAQ")
+    db.add_watchlist(WatchlistItem(instrument_id=asset.instrument_id))
+    engine = AnalyticsPrecompute(db, market)
+    monkeypatch.setattr(market, "price_metadata", lambda *_: {})
+    index = pd.date_range("2026-06-01", periods=150, freq="D", tz="UTC")
+    frame = pd.DataFrame([[i, i + 2, i - 2, i + 1, 10] for i in range(100, 250)], columns=COLUMNS, index=index)
+    close_times = {stamp.isoformat(): (stamp + pd.Timedelta(hours=21)).isoformat() for stamp in index}
+    frame.attrs.update(close_times=close_times, adjustment_status="adjusted")
+    monkeypatch.setattr(market, "candles", lambda *_, **__: (frame, "Yahoo Finance"))
+    canonical = market.key(asset.symbol, asset.market, asset.exchange, "1d")
+    incompatible = market.key(asset.symbol, asset.market, asset.exchange, "1d", adjustment_mode="total_return")
+    alt_series = market.repository.series(incompatible)
+    market.repository.merge(alt_series["id"], frame, source="Yahoo Finance", coverage=(epoch(index[0]), epoch(index[-1])))
+    state = SimpleNamespace(db=db, market_service=market, analytics_precompute=engine)
+    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    engine._compute_and_publish(asset.instrument_id, "1d")
+    assert market_synchronization(request, summary=True)["progress"]["ready"] == 0
+    row = market.repository.series(canonical)
+    market.repository.merge(row["id"], frame, source="Yahoo Finance", coverage=(epoch(index[0]), epoch(index[-1])))
+    assert market_synchronization(request, summary=True)["progress"]["ready"] == 1
+    market.repository.record_actions(asset.instrument_id, {index[-1].isoformat(): {"stock_splits": 2}}, "America/New_York", True)
+    assert market_synchronization(request, summary=True)["progress"]["ready"] == 0

@@ -11,8 +11,18 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TextIO
 
 from bootstrap_environment import ROOT, discover_python, environment_python
+
+
+def write_log(stream: TextIO, message: str) -> None:
+    """Forward child logs even when a redirected stream has a legacy encoding."""
+    encoding = getattr(stream, "encoding", None)
+    if encoding:
+        message = message.encode(encoding, errors="backslashreplace").decode(encoding)
+    stream.write(message)
+    stream.flush()
 
 
 def free_ports() -> tuple[int, int]:
@@ -38,7 +48,8 @@ def verify(root: Path, launcher: str, python_version: str | None) -> None:
     financial_bytes = financial.read_bytes()
     environment = {**os.environ, "DATABASE_PATH": str(data / "startup.sqlite3"),
                    "BACKUP_ENABLED": "false", "BACKUP_AUTO_ENABLED": "false", "BACKUP_ON_STARTUP": "false",
-                   "BACKUP_ON_SHUTDOWN": "false", "MARKET_STREAM_ENABLED": "false"}
+                   "BACKUP_ON_SHUTDOWN": "false", "MARKET_STREAM_ENABLED": "false",
+                   "PYTHONIOENCODING": "utf-8:backslashreplace", "PYTHONUTF8": "1"}
     if python_version:
         if f"{sys.version_info.major}.{sys.version_info.minor}" != python_version:
             raise RuntimeError(f"Expected Python {python_version}, got {sys.version.split()[0]}")
@@ -50,7 +61,8 @@ def verify(root: Path, launcher: str, python_version: str | None) -> None:
         output = subprocess.run([*command, *arguments, "--api-port", str(api), "--frontend-port", str(ui)],
                                 cwd=root, env=environment, capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", timeout=900, check=False)
-        print(output.stdout + output.stderr, end="", flush=True)
+        write_log(sys.stdout, output.stdout)
+        write_log(sys.stderr, output.stderr)
         if output.returncode:
             raise RuntimeError(f"Launcher returned {output.returncode}")
         return output.stdout
@@ -81,6 +93,12 @@ def verify(root: Path, launcher: str, python_version: str | None) -> None:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if reconfigure := getattr(stream, "reconfigure", None):
+            try:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                pass  # write_log also handles non-reconfigurable streams.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", choices=("bat", "sh"), default="bat" if os.name == "nt" else "sh")
     parser.add_argument("--python-version", help="Require the invoking interpreter to have this major.minor version.")

@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Select } from '../common/Select';
 import { Icon } from '../common/Icon';
 import { WaveProgress } from '../ui/WaveProgress';
 import { apiRequest } from '../../services/api';
+import { portfolioService } from '../../services/portfolioService';
 
 interface MarketSeries {
   id: number;
@@ -15,6 +16,8 @@ interface MarketSeries {
   earliest_candle: number | null;
   candle_count: number;
   status?: string;
+  history_available?: boolean;
+  freshness?: string;
 }
 
 interface SyncStatus {
@@ -28,11 +31,15 @@ interface SyncStatus {
   stream: { connections: number; last_event_at: string | null };
 }
 
+type SyncSummary = Pick<SyncStatus, 'progress' | 'watchlist_count'>;
+
 const iso = (timestamp: number | null | undefined) => timestamp == null ? '—' : new Date(timestamp).toLocaleString();
 
 export function MarketSyncStatus() {
   const detailsId = useId();
-  const [visible, setVisible] = useState(!document.hidden);
+  const [summary, setSummary] = useState<SyncSummary | null>(null);
+  const refreshSummary = useRef<() => void>(() => undefined);
+  const refreshDetails = useRef<() => void>(() => undefined);
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -42,30 +49,71 @@ export function MarketSyncStatus() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let pending = false;
+    let dirty = false;
     const poll = async () => {
-      if (pending || document.hidden) return;
+      clearTimeout(timer);
+      if (controller.signal.aborted || document.hidden) return;
+      if (pending) { dirty = true; return; }
       pending = true;
+      let delay = 20_000;
       try {
-        const payload = await apiRequest<SyncStatus>('/api/market/synchronization', { signal: controller.signal });
-        if (!controller.signal.aborted) { setStatus(payload); setError(null); }
+        const next = await apiRequest<SyncSummary>('/api/market/synchronization', {
+          query: { summary: true }, signal: controller.signal, timeoutMs: 6_000,
+        });
+        if (!controller.signal.aborted) {
+          setSummary(next);
+          setError(null);
+          const { enabled, pending: waiting, running, total, ready } = next.progress;
+          if (enabled && ready < total && (waiting || running)) delay = 1500;
+        }
       } catch {
         if (!controller.signal.aborted) setError('Synchronization status unavailable');
       } finally {
         pending = false;
+        if (!controller.signal.aborted && !document.hidden) {
+          timer = setTimeout(poll, dirty ? 0 : delay);
+          dirty = false;
+        }
       }
     };
-    const visibility = () => {
-      setVisible(!document.hidden);
-      if (!document.hidden) void poll();
-    };
-    document.addEventListener('visibilitychange', visibility);
-    void poll();
-    const timer = window.setInterval(poll, expanded ? 5000 : 20_000);
+    const refresh = () => void poll();
+    refreshSummary.current = refresh;
+    const unsubscribe = portfolioService.subscribeWatchlist(refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
     return () => {
       controller.abort();
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibility);
+      clearTimeout(timer);
+      unsubscribe();
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const controller = new AbortController();
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden || controller.signal.aborted) return;
+      pending = true;
+      try {
+        const details = await apiRequest<SyncStatus>('/api/market/synchronization', { signal: controller.signal });
+        if (!controller.signal.aborted) setStatus(details);
+      } catch {
+        if (!controller.signal.aborted) setError('Synchronization details unavailable');
+      } finally {
+        pending = false;
+      }
+    };
+    refreshDetails.current = () => void refresh();
+    const timer = window.setInterval(refresh, 8000);
+    void refresh();
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      refreshDetails.current = () => undefined;
     };
   }, [expanded]);
 
@@ -81,7 +129,8 @@ export function MarketSyncStatus() {
           instrument_id: series.instrument_id, interval: allIntervals ? undefined : series.timeframe, rebuild, days,
         } : retryFailed ? { retry_failed: true } : undefined,
       });
-      setStatus(await apiRequest<SyncStatus>('/api/market/synchronization'));
+      refreshSummary.current();
+      refreshDetails.current();
     } catch {
       setError('Could not queue watchlist synchronization');
     } finally {
@@ -89,14 +138,14 @@ export function MarketSyncStatus() {
     }
   }
 
-  const progress = status?.progress;
+  const progress = summary?.progress;
   const ready = progress?.ready ?? 0;
   const total = progress?.total ?? 0;
   const percent = total ? ready / total * 100 : 0;
-  const phase = !status ? error ?? 'Loading status' : !total ? 'No watchlist instruments'
+  const phase = !summary ? error ?? 'Loading status' : !total ? 'No watchlist instruments'
     : ready === total ? 'Ready' : progress?.rate_limited ? 'Rate limited' : progress?.failed ? 'Retry needed'
       : !progress?.enabled ? 'Paused' : progress?.running ? 'Synchronizing' : 'Queued';
-  const active = visible && ['Synchronizing', 'Queued'].includes(phase);
+  const active = ['Ready', 'Synchronizing', 'Queued'].includes(phase);
   const selected = status?.series.find((row) => String(row.id) === selectionId);
   const requested = Number(historyDays);
   const validHistory = Number.isInteger(requested) && requested >= 1 && requested <= 3650;
@@ -178,7 +227,7 @@ export function MarketSyncStatus() {
                     <td className="whitespace-nowrap pr-2">{series.instrument_id.split(':').slice(1).join(':')}</td>
                     <td className="pr-2">{series.timeframe}</td>
                     <td className="pr-2" tabIndex={0} data-tooltip={series.last_error ?? series.provider_id}>
-                      {series.status}
+                      {series.status}{series.history_available && series.freshness === 'stale' ? ' · cached' : ''}
                     </td>
                     <td className="pr-2">{(series.candle_count ?? 0).toLocaleString()}</td>
                     <td className="whitespace-nowrap pr-2">{iso(series.earliest_candle)}</td>

@@ -155,6 +155,23 @@ def test_crypto_quote_success_and_ttl_deduplicates_calls():
     assert len(market.quote_calls) == 1
 
 
+def test_streaming_crypto_quote_gets_rolling_change_without_replacing_live_price():
+    market = FakeMarket({"BTCUSDT": provider_quote(price=100, previous_close=95)})
+    service = build_service(market=market)
+    observed = datetime.now(UTC).isoformat()
+    trade = {"price": 110, "quote_time": observed, "quote_type": "real_time"}
+    service.ingest_live_quote(CRYPTO, trade)
+    enriched = service.quote_for(CRYPTO, active=True)
+    assert enriched["price"] == 110
+    assert enriched["quote_time"] == observed
+    assert enriched["day_change"] == 15
+    next_trade = service.ingest_live_quote(CRYPTO, {**trade, "price": 90})
+    assert next_trade["day_change"] == -5
+    assert next_trade["day_change_pct"] == pytest.approx(-5 / 95 * 100)
+    assert service.quote_for(CRYPTO, active=True)["day_change"] == -5
+    assert len(market.quote_calls) == 1
+
+
 def test_quotes_for_deduplicates_instrument_identity():
     market = FakeMarket({"BTCUSDT": provider_quote()})
     service = build_service(market=market)
@@ -218,6 +235,8 @@ def test_indian_equity_quote_is_delayed_never_real_time():
             previous_close=2450.0,
         )
     })
+    market.quote_map["RELIANCE.NS"].pop("day_change")
+    market.quote_map["RELIANCE.NS"].pop("day_change_pct")
     service = build_service(market=market)
     quote = service.quote_for(INDIA)
     assert quote["price"] == 2500.0
@@ -225,6 +244,7 @@ def test_indian_equity_quote_is_delayed_never_real_time():
     assert quote["freshness"] == "delayed"
     assert quote["previous_close"] == 2450.0
     assert quote["day_change"] == 50.0
+    assert quote["day_change_pct"] == pytest.approx(50 / 2450 * 100)
     assert quote["delay_seconds"] == 900
     assert quote["currency"] == "INR"
 

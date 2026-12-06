@@ -204,6 +204,10 @@ export interface OpenPeriod {
   high: number | null;
   current_price: number | null;
   current_price_timestamp: string | null;
+  authoritative_at?: string | null;
+  low_timestamp?: string | null;
+  high_timestamp?: string | null;
+  action_basis_revision: number;
   open_timestamp: string | null;
   provider: string;
   provider_symbol: string;

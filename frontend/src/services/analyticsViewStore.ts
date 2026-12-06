@@ -6,6 +6,7 @@ export interface ChartOverlayToggles {
 }
 
 export interface VisibleLogicalRange {
+  following?: boolean;
   from: number;
   to: number;
 }
@@ -130,6 +131,7 @@ export const analyticsViewStore = {
       const current = state.ranges[key];
       if (
         current
+        && current.following === range.following
         && Math.abs(current.from - range.from) < 0.01
         && Math.abs(current.to - range.to) < 0.01
       ) {

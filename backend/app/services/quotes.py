@@ -251,6 +251,10 @@ def _present_quote(raw: dict[str, Any], now: datetime | None = None) -> dict[str
         "market_status": market_status_for(str(quote.get("market") or ""), now, quote.get("exchange")),
         "retrieved_at": quote.get("retrieved_at") or _iso(now),
     })
+    previous_close = _as_float(quote.get("previous_close"))
+    if quote.get("market") in {"india", "global"} and price is not None and previous_close and previous_close > 0:
+        change = price - previous_close
+        quote.update(day_change=change, day_change_pct=change / previous_close * 100)
     session = str(quote.get("provider_session") or "").strip().lower()
     if session in {"out_of_session", "closed", "close"}:
         quote["market_status"] = "closed"
@@ -326,6 +330,7 @@ class QuoteService:
         self.market_service = market_service
         self.db = db
         self._cache: OrderedDict[str, _CacheEntry] = OrderedDict()
+        self._rolling: OrderedDict[str, tuple[float | None, float]] = OrderedDict()
         self._failures: OrderedDict[str, _FailureState] = OrderedDict()
         self._inflight: dict[str, Future[dict[str, Any]]] = {}
         self._rules: OrderedDict[str, tuple[float, TradingRules]] = OrderedDict()
@@ -373,7 +378,10 @@ class QuoteService:
                 failure = self._failures.get(instrument_id)
                 active_ttl = max(1, int(getattr(self.settings, "quote_active_ttl_seconds", 10)))
                 active_fresh = active and entry and now_monotonic - entry.stored_at < active_ttl
-                if entry and not force and (
+                rolling_fresh = (entry is None or payload["market"] != "crypto"
+                                 or entry.quote.get("transport") != "exchange_websocket"
+                                 or self._rolling.get(instrument_id, (None, 0))[1] > now_monotonic)
+                if entry and not force and rolling_fresh and (
                     active_fresh or (not active and entry.expires_at > now_monotonic)
                 ):
                     self._cache.move_to_end(instrument_id)
@@ -426,6 +434,7 @@ class QuoteService:
             previous_time = _parse_time(previous.quote.get("quote_time")) if previous else None
             if previous_time and observed < previous_time:
                 return None
+            self._apply_rolling_change(key, quote)
             if previous and observed == previous_time and all(
                 quote.get(field) == previous.quote.get(field)
                 for field in ("price", "delay_status", "delay_seconds", "update_mode", "provider_session", "transport")
@@ -603,6 +612,7 @@ class QuoteService:
     def invalidate(self, instrument_id: str) -> None:
         with self._lock:
             self._cache.pop(instrument_id, None)
+            self._rolling.pop(instrument_id, None)
 
     def shutdown(self) -> None:
         with self._updates:
@@ -619,6 +629,12 @@ class QuoteService:
             return self.settings.quote_india_ttl_seconds
         return self.settings.quote_global_ttl_seconds
 
+    def _apply_rolling_change(self, key: str, quote: dict[str, Any]) -> None:
+        opening, expires_at = self._rolling.get(key, (None, 0))
+        if opening is not None and expires_at > time.monotonic():
+            change = quote["price"] - opening
+            quote.update(day_change=change, day_change_pct=change / opening * 100)
+
     def _store(
         self,
         payload: dict[str, Any],
@@ -628,12 +644,23 @@ class QuoteService:
     ) -> dict[str, Any]:
         ttl = ttl_seconds if ttl_seconds is not None else self._ttl(payload["market"])
         with self._lock:
-            existing = self._cache.get(payload["instrument_id"])
+            key = payload["instrument_id"]
+            existing = self._cache.get(key)
+            if payload["market"] == "crypto":
+                change = _as_float(quote.get("day_change"))
+                opening = quote["price"] - change if change is not None else None
+                if opening is not None and opening <= 0:
+                    opening = None
+                _remember(self._rolling, key, (opening, time.monotonic() + max(60, ttl)))
             if existing:
                 old_time = _parse_time(existing.quote.get("quote_time"))
                 new_time = _parse_time(quote.get("quote_time"))
                 if old_time and (new_time is None or new_time < old_time):
-                    return _present_quote(existing.quote)
+                    if payload["market"] != "crypto" or existing.quote.get("transport") != "exchange_websocket":
+                        return _present_quote(existing.quote)
+                    quote = {**existing.quote, "retrieved_at": quote["retrieved_at"],
+                             "day_change": None, "day_change_pct": None}
+                    self._apply_rolling_change(key, quote)
             _remember(self._cache, payload["instrument_id"], _CacheEntry(
                 quote=quote, expires_at=time.monotonic() + max(1, ttl), stored_at=time.monotonic()
             ))

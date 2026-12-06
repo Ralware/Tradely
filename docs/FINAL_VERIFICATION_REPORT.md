@@ -1,12 +1,55 @@
 # Tradely verification report
 
-## Current follow-up
+## December 6 follow-up
+
+The work started from `148f47e26613d92cec559922b71a991f3fab2f81`. The final redesign brief replaces the earlier comparison waveform and floating opening marker with solid bars and an opening tick. Market Sync retains its separate white waveform.
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Timezone selector and chart header suffix removed | PASS | The replay seeds a saved timezone preference and verifies the control and suffix are absent. |
+| Candle closing times and countdown | PASS | The browser verifies the local timestamp against the fixture’s UTC close and observes the countdown decrement. |
+| Comparison directly below the main chart | PASS | Browser layout checks and the 1440 × 1050 Analytics capture. |
+| Three cards, outer border and no normal LIVE tags | PASS | Desktop layout and computed styles show one shared border and three individually bordered cards. The normal price label contains the value and currency. |
+| Positive, negative and equal movements | PASS | Chromium-family fixtures show blue, white and neutral states respectively, with a single solid fill where applicable. |
+| Actual endpoints and proportional geometry | PASS | The browser measures the open marker next to either endpoint and checks fill width before and after new extremes. |
+| Flat ranges and missing observations | PASS | The browser verifies neutral tracks, the available flat opening and an explicit awaiting-observations state. |
+| Dynamic highs and lows | PASS | Injected Binance trades raise the high to 145 and lower the low to 124. The previous high remains 145. Browser transition events record updates to the fill, tick and label. |
+| Responsive layout and different precisions | PASS | The 390 px screenshot shows stacked cards. The 320 px browser check covers USD and USDT, two and four decimals, and opening labels within both ends of the track. |
+| Overlay and timeframe independence | PASS | The overlay toggles, adds the extrema to the chart and persists through a timeframe change. Comparison values stay available during the switch. |
+| Synchronization at the bottom of Analytics | PASS | The browser verifies its order after the chart, comparison, technical analysis and news. |
+| White synchronization wave at partial and full progress | PASS | Browser fixture renders partial and 100% completion and samples animation movement. Reduced motion and visibility lifecycle are covered. |
+| Counts and expanded controls | PASS | Browser fixture checks the ready ratio and expanded retry controls. Summary and full diagnostic readiness match on the six-instrument fixture. |
+| Warm chart continuity and persistent instance | PASS | Six cached switches retain one chart canvas, with zero blank time and zero remounts. |
+| Crossfade, viewport and scale | PASS | Browser inspects the outgoing plot cover and tests a saved historical viewport and wheel input. |
+| Dataset validation and isolation | PASS | Snapshot tests verify canonical identity and price basis. Browser tests cover delayed and failed targets and switching instruments. |
+| Rapid switching | PASS | The Edge journey delivers a delayed target after a newer selection and verifies that the newer chart remains active. |
+| Live candles and optional intervals | PASS | The browser exercises the live countdown, six default intervals and on-demand 1 Minute selection and removal. Backend candle tests cover revisions and finalization. |
+| Binance and Yahoo integrations | PASS | The audit’s live probes returned Binance Spot daily bars and a native kline, plus Yahoo daily bars for NASDAQ and NSE. Browser regressions use local fixtures. |
+| Persistent observations and transactions | PASS | The follow-up introduces no schema migration. The launcher recovery exercised a disposable, byte-identical financial sentinel. Browser regression coverage includes portfolio entry and close. |
+| Windows launcher recovery locally | PASS | Fresh, missing WebSockets `RECORD`, and warm runs completed with the verifier launched under CP1252. |
+| Windows launcher recovery on GitHub Actions | BLOCKED | The previous remote run reported a Unicode encoding error. The working-tree fix has local evidence and has not been tested by a new remote run. |
+| Production build and frontend tests | PASS | TypeScript and Vite succeeded. Vitest passed 172 tests. |
+| Backend regression tests | PASS | 375 tests passed, including startup recovery, period extrema and dataset validation. |
+| Full Chromium regression | PASS | 34 browser tests passed against the production build and a disposable FastAPI and SQLite fixture. |
+| Actual visual verification | PASS | Desktop, complete Analytics and mobile screenshots were inspected. The focused Microsoft Edge run passed six browser tests. |
+| Performance | PASS | Warm switches, comparison updates and synchronization timings were measured. See [Performance benchmarks](CACHE_PERFORMANCE_BENCHMARKS.md). |
+
+### Modified files
+
+- Comparison and Analytics UI. `PriceRangeDashboard.tsx`, `AnalysisWorkspace.tsx`, `MarketSyncStatus.tsx`, `AnalysisPage.tsx`, `CandleCountdown.tsx`, `PriceChart.tsx`, `chartSeriesSync.ts`, `WaveProgress.tsx`, `WaveTrack.tsx`, and `styles/index.css`.
+- Frontend market data. `analyticsSnapshotLoader.ts`, `analyticsViewStore.ts`, `candlePolling.ts`, `openComparison.ts`, and `types/api.ts`.
+- Backend and recovery. `routes.py`, `candle_repository.py`, `analytics_precompute.py`, `price_ranges.py`, and `verify_startup_recovery.py`.
+- Regression coverage. Browser `conftest.py`, `test_journeys.py`, `test_chart_transitions.py` and `test_market_sync_wave.py`, plus backend `test_open_comparison.py` and `test_startup_bootstrap.py`.
+- Repository guidance. `POST_IMPLEMENTATION_AUDIT.md`, `OPEN_PRICE_COMPARISON.md`, `SYNC_PROGRESS_COMPONENT.md`, `CHART_TRANSITION_ARCHITECTURE.md`, `TIMEFRAME_CACHE_ARCHITECTURE.md`, `UI_COMPONENT_GUIDELINES.md`, `STARTUP_RECOVERY.md`, `CACHE_PERFORMANCE_BENCHMARKS.md`, `FINAL_VERIFICATION_REPORT.md`, `README.md`, and `CHANGELOG.md`.
+- Production bundle. `frontend/dist/index.html` and the generated hashed bundles it references.
+
+## Historical UI follow-up
 
 The starting commit for the UI follow-up was `267a27d6fa1b34f11644f8ecb21f2a784bb322c0`, which matched the remote default branch. The live six-instrument run prepared all 36 required series without chart activity in 173.2 seconds. It stored 187,826 confirmed candles and recorded 179 Binance and 22 Yahoo requests. The previous timeframe policy would have required 84 series on that watchlist. See [measured performance](CACHE_PERFORMANCE_BENCHMARKS.md).
 
 Schema 15 to 16 migration verification used a disposable copy of the existing database. SQLite integrity passed with zero foreign-key errors. All 24 compared tables matched across migration, including 1,084,814 current candle rows and 367,178 archived market bars. The existing running services on their default ports remained in place. The final launcher smoke tests used separate ports and a disposable database.
 
-### Current automated results
+### Historical automated results
 
 | Check | Result |
 | --- | --- |

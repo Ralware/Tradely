@@ -14,14 +14,28 @@ def test_wave_matches_ready_count_and_respects_animation_lifecycle(page, site):
                             "stream": {"connections": 1}})
 
     page.emulate_media(reduced_motion="no-preference")
-    page.route("**/api/market/synchronization", response)
+    page.route("**/api/market/synchronization*", response)
     page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT")
     region = page.get_by_role("region", name="Market sync")
     wave = region.get_by_role("progressbar")
     fill = wave.get_by_test_id("sync-wave-fill")
     expect(wave).to_have_attribute("aria-valuenow", "33.33")
-    expect(fill.locator("svg")).to_have_css("animation-name", "sync-wave-phase")
-    expect(fill.locator("path")).to_have_attribute("stroke", "white")
+    # The footer is initially off-screen and pauses even while reporting progress.
+    expect(fill).to_have_attribute("data-active", "false")
+    region.scroll_into_view_if_needed()
+    expect(fill).to_have_attribute("data-active", "true")
+    svg = fill.locator("svg")
+    def moving():
+        return svg.evaluate("""async node => {
+          const animation = node.getAnimations()[0];
+          animation.currentTime = 430;
+          const first = new DOMMatrixReadOnly(getComputedStyle(node).transform).m41;
+          await new Promise(resolve => setTimeout(resolve, 180));
+          return new DOMMatrixReadOnly(getComputedStyle(node).transform).m41 - first;
+        }""")
+    assert moving() > 0.6
+    expect(fill.locator("path")).to_have_attribute("stroke", "currentColor")
+    expect(fill).to_have_css("color", "rgb(255, 255, 255)")
     assert abs(float(fill.evaluate("node => parseFloat(node.style.width)")) - 100/3) < .01
     assert 32 <= region.bounding_box()["height"] <= 44
     assert wave.evaluate("node => getComputedStyle(node, '::before').backgroundColor") == "rgb(41, 44, 48)"
@@ -30,7 +44,7 @@ def test_wave_matches_ready_count_and_respects_animation_lifecycle(page, site):
         # Sample only the rendered waveform and its CSS. Chart rendering, API
         # polling and React hydration would otherwise dominate the measurement.
         styles = page.evaluate("Array.from(document.styleSheets).flatMap(s => Array.from(s.cssRules))"
-                               ".filter(rule => rule.cssText.includes('sync-wave') ||"
+                               ".filter(rule => rule.cssText.includes('wave-') ||"
                                "['.absolute','.relative','.inset-y-0','.overflow-hidden'].includes(rule.selectorText))"
                                ".map(rule => rule.cssText).join('\\n')")
         markup = wave.evaluate("node => node.outerHTML")
@@ -79,6 +93,12 @@ def test_wave_matches_ready_count_and_respects_animation_lifecycle(page, site):
     state.update(ready=6, rate_limited=0, failed=0, pending=0)
     region.get_by_role("button", name="Market sync", exact=False).click()
     expect(wave).to_have_attribute("aria-valuenow", "100")
-    expect(fill).to_have_attribute("data-complete", "true")
-    expect(fill.locator("svg")).to_have_css("animation-name", "none")
-    expect(fill.locator(".sync-wave-straight")).to_have_css("opacity", "1")
+    expect(fill).to_have_attribute("data-active", "true")
+    expect(region.get_by_text("Ready", exact=True)).to_be_visible()
+    assert fill.evaluate("node => node.style.width") == "100%"
+    assert moving() > 0.6
+    if output:
+        region.screenshot(path=Path(output) / "sync-wave-complete.png")
+    page.emulate_media(reduced_motion="reduce")
+    expect(svg).to_have_css("animation-name", "none")
+    assert svg.is_visible()

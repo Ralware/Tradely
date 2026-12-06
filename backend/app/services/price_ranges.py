@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from datetime import timedelta
+from operator import gt, lt
 from threading import Lock
 
 import pandas as pd
@@ -50,12 +51,32 @@ class PriceRanges:
         self.quotes = quotes
         self._lock = Lock()
         self._extrema: OrderedDict = OrderedDict()
+        self._provisional: OrderedDict[tuple, dict[str, tuple[float, pd.Timestamp]]] = OrderedDict()
         self._hits = 0
 
     @property
     def cache_hits(self) -> int:
         with self._lock:
             return self._hits
+
+    def _retain_extrema(self, scope: tuple, low: float, high: float, watermark: pd.Timestamp | None,
+                        quote: tuple[float, pd.Timestamp] | None) -> dict[str, tuple[float, pd.Timestamp]]:
+        with self._lock:
+            previous = self._provisional.pop(scope, {})
+            result = {}
+            for side, native, more_extreme in (("low", low, lt), ("high", high, gt)):
+                best = previous.get(side)
+                if best and (not more_extreme(best[0], native) or watermark is not None and watermark > best[1]):
+                    best = None
+                if quote and more_extreme(quote[0], best[0] if best else native):
+                    best = quote
+                if best:
+                    result[side] = best
+            if result:
+                self._provisional[scope] = result
+                if len(self._provisional) > 768:
+                    self._provisional.popitem(last=False)
+            return result
 
     def open_comparison(self, instrument: dict, now: pd.Timestamp | None = None) -> dict:
         now = pd.Timestamp.now(tz="UTC") if now is None else now
@@ -139,20 +160,26 @@ class PriceRanges:
                     is_forming = now < ends_at
                     freshness = "provisional" if schedule is None else "delayed"
             op, low, high, price = (bar[name] for name in ("open", "low", "high", "close")) if bar else (None,) * 4
+            authoritative_at = observation
             outside = False
             low_timestamp = high_timestamp = None
             within_period = (compatible and opened_at is not None and opened_at <= quote_time
                              and (quote_time < ends_at if schedule is None else quote_time <= ends_at))
+            quote_extreme = None
             if within_period and bar and (observation is None or quote_time >= observation):
                 price, observation, freshness = quote["price"], quote_time, quote["freshness"]
                 if is_forming:
-                    if price < low:
-                        low_timestamp = quote_time.isoformat()
-                    if price > high:
-                        high_timestamp = quote_time.isoformat()
-                    low, high = min(low, price), max(high, price)
+                    quote_extreme = (price, quote_time)
                 else:
                     outside = price < low or price > high
+            if is_forming and low is not None and high is not None:
+                provisional = self._retain_extrema((key, start, basis[0]), low, high, authoritative_at, quote_extreme)
+                if "low" in provisional:
+                    low, timestamp = provisional["low"]
+                    low_timestamp = timestamp.isoformat()
+                if "high" in provisional:
+                    high, timestamp = provisional["high"]
+                    high_timestamp = timestamp.isoformat()
             periods[period] = {
                 "period": period, "interval": interval, "period_start": opened_at.isoformat() if opened_at is not None else None,
                 "period_end": ends_at.isoformat() if ends_at is not None else None,
@@ -161,6 +188,7 @@ class PriceRanges:
                 "open_timestamp": opened_at.isoformat() if bar and opened_at is not None else None,
                 "low_timestamp": low_timestamp, "high_timestamp": high_timestamp,
                 "current_price_timestamp": observation.isoformat() if observation is not None else None,
+                "authoritative_at": authoritative_at.isoformat() if authoritative_at is not None else None,
                 "provider": key.provider_id, "provider_symbol": key.provider_symbol, "currency": instrument["currency"],
                 "session_policy": key.session_policy, "adjustment_mode": key.adjustment_mode, "is_forming": is_forming,
                 "outside_range": outside, "market_status": status, "freshness_status": freshness,

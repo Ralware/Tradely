@@ -29,6 +29,12 @@ def test_watchlist_keyboard_search_and_refresh(page, site):
     assert saved.value.json()["instrument_id"] == "global:NASDAQ:MSFT"
     expect(add).to_be_focused()
     expect(page.get_by_role("row", name="Open analysis for MSFT")).to_contain_text("100")
+    row = page.get_by_role("row", name="Open analysis for MSFT")
+    expect(row.get_by_text("+5.26%", exact=True)).to_be_visible()
+    page.goto(site + "/analysis?instrument=global%3ANASDAQ%3AMSFT")
+    rail = page.get_by_role("complementary", name="Analytics watchlist")
+    expect(rail.get_by_role("button", name="Open analysis for MSFT").get_by_text("+5.26%", exact=True)).to_be_visible()
+    page.goto(site)
     with page.expect_response(lambda r: "/api/watchlist" in r.url and r.request.method == "GET"):
         page.get_by_role("button", name="Refresh watchlist data").click()
     page.get_by_role("button", name="Actions for MSFT").click()
@@ -531,6 +537,8 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
             "k": {"s": "BTCUSDT", "i": "1w" if interval == "1wk" else "1M", "x": False,
                   "t": int(opened.timestamp() * 1000), "T": int(closed.timestamp() * 1000) - 1,
                   "o": price, "h": "140", "l": "120", "c": "131", "v": "400"}})
+    page.add_init_script("localStorage.setItem('tradely.candle-timezone', 'ist')")
+    page.emulate_media(reduced_motion="no-preference")
     page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT")
     panel = page.get_by_role("region", name="Open Price Comparison")
     daily = panel.get_by_role("article", name="Daily")
@@ -540,42 +548,95 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     expect(countdown).to_be_visible(timeout=15_000)
     initial = countdown.inner_text()
     expect(countdown).not_to_have_text(initial, timeout=3500)
-    timezone = page.get_by_role("combobox", name="Candle close timezone")
-    timezone.click()
-    page.get_by_role("option", name="IST", exact=True).click()
-    expect(page.get_by_text(re.compile(r"Closes .*(IST|GMT\+5:30)"))).to_be_visible()
+    expect(page.get_by_role("combobox", name="Candle close timezone")).to_have_count(0)
+    closing = page.get_by_text(re.compile(r"^Closes "))
+    expect(closing).to_be_visible()
+    want = page.evaluate("""ms => new Intl.DateTimeFormat(undefined, {
+      month:'short',day:'numeric',hour:'numeric',minute:'2-digit'
+    }).format(new Date(ms))""", start + 86_400_000)
+    expect(closing).to_have_text("Closes " + want)
+    assert not re.search(r"GMT|UTC|IST", closing.inner_text())
     chart = page.get_by_label("Price chart", exact=True)
     price_badge = page.get_by_label("Current price and candle close countdown")
     assert price_badge.bounding_box()["y"] + price_badge.bounding_box()["height"] <= chart.bounding_box()["y"] + chart.bounding_box()["height"]
     before = chart.screenshot()
-    panel.get_by_role("button", name="Overlay daily high and low").click()
+    overlay = panel.get_by_role("button", name="Overlay daily high and low")
+    overlay.click()
     page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     assert chart.screenshot() != before
-    layout = page.locator(".tv-technicals")
-    assert layout.evaluate("node => {const s = ['.tv-instrument-heading','.tv-price-chart','.open-comparison',"
-                           "'[aria-label=\"Market sync\"]','.tv-rating-overview'].map(key => node.querySelector(key).offsetTop);"
-                           "return s.every((value,i) => i===0 || value>s[i-1]);}")
+    expect(overlay).to_have_attribute("aria-pressed", "true")
+    overlay.click()
+    expect(overlay).to_have_attribute("aria-pressed", "false")
+    overlay.click()
+    assert page.locator(".tv-technicals").evaluate("""node => {
+      const names = ['.tv-instrument-heading','.tv-price-chart','.open-comparison','.tv-rating-overview','.tv-technical-tables'];
+      const ordered = names.map(key => node.querySelector(key).getBoundingClientRect().top);
+      const footer = document.querySelector('[aria-label="Market sync"]');
+      const news = document.querySelector('[aria-label="Stock News"]');
+      return ordered.every((value,i) => i===0 || value>ordered[i-1])
+        && footer.getBoundingClientRect().top>ordered.at(-1)
+        && (!news || footer.compareDocumentPosition(news) & Node.DOCUMENT_POSITION_PRECEDING);
+    }""")
     expect(panel).to_have_count(1)
     expect(page.get_by_role("region", name="Market sync")).to_have_count(1)
     expect(page.get_by_role("tablist", name="Timeframe").get_by_role("tab")).to_have_text(["1H", "2H", "4H", "1D", "1W", "1M"])
     expect(daily.get_by_test_id("open-range-reference")).to_have_css("left", re.compile(r".+px"))
     assert daily.get_by_test_id("open-range-reference").evaluate("node => node.style.left") == "50%"
     assert daily.get_by_test_id("open-range-fill").evaluate("node => node.style.width") == "12.5%"
-    expect(panel.get_by_role("article", name="Weekly").get_by_test_id("open-range-fill")).to_have_css(
-        "background-color", "rgb(255, 255, 255)")
-    assert daily.get_by_test_id("open-range-fill").evaluate("node => getComputedStyle(node).backgroundColor") != "rgb(255, 255, 255)"
+    weekly = panel.get_by_role("article", name="Weekly").get_by_test_id("open-range-fill")
+    fill = daily.get_by_test_id("open-range-fill")
+    expect(weekly).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(fill).to_have_css("background-color", "rgb(22, 133, 255)")
     expect(panel.get_by_role("article", name="Monthly").get_by_test_id("open-range-fill")).to_have_count(0)
-    assert not daily.locator(".open-comparison-track .rounded-full").count()
+    expect(panel.get_by_text("USDT", exact=True)).to_be_visible()
+    assert not re.search(r"live|confirmed", daily.inner_text(), re.I)
+    expect(panel.locator("svg, [role=tooltip], .wave-track")).to_have_count(0)
+    expect(panel).to_have_css("border-top-width", "1px")
+    expect(panel).to_have_css("border-top-left-radius", "12px")
+    expect(opening).to_have_css("border-top-width", "0px")
+    expect(opening).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    track = daily.get_by_test_id("daily-range-track")
+    expect(track).to_have_css("height", "6px")
+    assert opening.bounding_box()["y"] >= track.bounding_box()["y"] + track.bounding_box()["height"]
+    panel.scroll_into_view_if_needed()
+    assert panel.evaluate("""node => node.getAnimations({subtree:true})
+      .every(animation => animation.effect.getTiming().iterations === 1)""")
     if output := os.environ.get("TRADELY_BROWSER_VISUAL_OUTPUT"):
         page.set_viewport_size({"width": 1440, "height": 1050})
         panel.scroll_into_view_if_needed()
-        page.screenshot(path=Path(output) / "open-comparison.png")
+        panel.screenshot(path=Path(output) / "open-comparison-desktop.png")
+        page.screenshot(path=Path(output) / "open-comparison-workspace.png")
+    assert panel.get_by_role("article").evaluate_all("""cards => {
+      const [first, ...rest] = cards.map(card => card.getBoundingClientRect());
+      return cards.every(card => getComputedStyle(card).borderTopWidth === '1px')
+        && rest.every(box => Math.abs(box.width - first.width) < 1 && box.y === first.y);
+    }""")
+    daily.evaluate("""card => {
+      card.dataset.rangeTransitions = '';
+      card.addEventListener('transitionrun', event => {
+        card.dataset.rangeTransitions += event.target.className + ':' + event.propertyName + ' ';
+      });
+    }""")
     received_at = int(datetime.now(UTC).timestamp() * 1000)
     instrument = app.state.db.instrument_for_id("crypto:BINANCE:BTCUSDT")
     trade_start = time.perf_counter()
     assert app.state.market_stream.ingest_trade(instrument, {"s": "BTCUSDT", "e": "aggTrade", "T": received_at, "p": "145"})
     expect(daily.get_by_text(re.compile(r"^High 145(?:\.0+)?$"))).to_be_visible(timeout=7000)
     trade_ms = (time.perf_counter() - trade_start) * 1000
+    expect(daily).to_have_attribute("data-range-transitions", re.compile(r"comparison-fill:width"))
+    expect(daily).to_have_attribute("data-range-transitions", re.compile(r"comparison-open-tick:left"))
+    expect(daily).to_have_attribute("data-range-transitions", re.compile(r"comparison-open-label:left"))
+    assert float(fill.evaluate("node => parseFloat(node.style.width)")) == pytest.approx(1500 / 19)
+    now_trade = int(datetime.now(UTC).timestamp() * 1000)
+    assert app.state.market_stream.ingest_trade(instrument, {"s": "BTCUSDT", "e": "aggTrade", "T": now_trade, "p": "124"})
+    expect(daily.get_by_text(re.compile(r"^Low 124(?:\.0+)?$"))).to_be_visible(timeout=7000)
+    expect(daily.get_by_text(re.compile(r"^High 145(?:\.0+)?$"))).to_be_visible()
+    expect(fill).to_have_count(1)
+    expect(fill).to_have_css("background-color", "rgb(255, 255, 255)")
+    assert fill.evaluate("node => node.style.left") == "0%"
+    assert float(fill.evaluate("node => parseFloat(node.style.width)")) == pytest.approx(600 / 21, abs=.0001)
+    pointer = daily.get_by_test_id("open-range-reference")
+    assert abs(float(pointer.evaluate("node => parseFloat(node.style.left)")) - 600 / 21) < .01
     expect(opening).to_be_visible()
     default_start = time.perf_counter()
     page.get_by_role("tab", name="1 Hour", exact=True).click()
@@ -606,3 +667,72 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     page.set_viewport_size({"width": 390, "height": 844})
     expect(panel.get_by_role("article")).to_have_count(3)
     assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    assert panel.get_by_role("article").evaluate_all("""cards =>
+      cards.map(card => card.getBoundingClientRect().top).every((top, index, tops) => index === 0 || top > tops[index - 1])""")
+    if output:
+        panel.scroll_into_view_if_needed()
+        panel.screenshot(path=Path(output) / "open-comparison-mobile.png")
+
+
+def test_comparison_endpoint_labels_flat_and_missing_observations(page, site):
+    equity = "global:NASDAQ:AAPL"
+    crypto = "crypto:BINANCE:BTCUSDT"
+
+    def snapshot_with_precision(route):
+        response = route.fetch()
+        if not response.ok:
+            route.fulfill(response=response)
+            return
+        snapshot = response.json()
+        instrument = unquote(urlsplit(route.request.url).path.split("/")[-2])
+        snapshot["analysis"]["price_metadata"] = {"price_precision": 2 if instrument == equity else 4}
+        route.fulfill(response=response, json=snapshot)
+
+    def comparison(route):
+        instrument = unquote(route.request.url.rsplit("/", 1)[-1])
+        is_equity = instrument == equity
+        currency, provider = ("USD", "yahoo") if is_equity else ("USDT", "binance")
+        as_of = datetime.now(UTC).isoformat()
+        values = ((90.01, 90, 110, 100.1267), (109.99, 90, 110, 100.1267), (100, 100, 100, 100)) if is_equity else (
+            (0.131, 0.1166, 0.1316, 0.123456), (0.07864, 0.0762, 0.1361, 0.123456), (None, None, None, None))
+        route.fulfill(json={"instrument_id": instrument, "currency": currency, "provider": provider,
+                            "market_status": "closed" if is_equity else "24/7", "as_of": as_of, "periods": {
+            name: {"period": name, "provider": provider, "currency": currency, "is_forming": False,
+                   "open": opening, "low": low, "high": high, "current_price": price,
+                   "current_price_timestamp": as_of, "coverage_status": "complete", "freshness_status": "fresh"}
+            for name, (opening, low, high, price) in zip(("daily", "weekly", "monthly"), values)
+        }})
+
+    page.route("**/api/market/open-comparison/**", comparison)
+    page.route(re.compile(r"/api/analytics/(?:precomputed|on-demand)/[^/?]+/1d(?:\?|$)"), snapshot_with_precision)
+    page.set_viewport_size({"width": 320, "height": 800})
+    page.goto(site + "/analysis?instrument=" + equity)
+    panel = page.get_by_role("region", name="Open Price Comparison")
+    expect(panel.get_by_text("USD", exact=True)).to_be_visible()
+    expect(panel.get_by_text("Market closed", exact=True)).to_be_visible()
+    for name, position in (("Daily", .0005), ("Weekly", .9995)):
+        card = panel.get_by_role("article", name=name)
+        expect(card.get_by_text("100.13 USD", exact=True)).to_be_visible()
+        track = card.get_by_test_id(name.lower() + "-range-track").bounding_box()
+        tick = card.get_by_test_id("open-range-reference").bounding_box()
+        label = card.get_by_text(re.compile("^Open ")).bounding_box()
+        assert tick["x"] + tick["width"] / 2 == pytest.approx(track["x"] + track["width"] * position, abs=.1)
+        assert label["x"] >= track["x"] - .1 and label["x"] + label["width"] <= track["x"] + track["width"] + .1
+    flat = panel.get_by_role("article", name="Monthly")
+    expect(flat.get_by_text(re.compile("^Flat range"))).to_be_visible()
+    expect(flat.get_by_text("Open 100", exact=True)).to_be_visible()
+    expect(flat.get_by_test_id("open-range-reference")).to_have_count(0)
+    expect(flat.get_by_test_id("open-range-fill")).to_have_count(0)
+    assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+
+    page.goto(site + "/analysis?instrument=" + crypto)
+    expect(panel.get_by_text("USDT", exact=True)).to_be_visible()
+    expect(panel.get_by_role("article", name="Daily").get_by_text("0.1235 USDT", exact=True)).to_be_visible()
+    expect(panel.get_by_role("article", name="Weekly").get_by_text("Open 0.0786", exact=True)).to_be_visible()
+    missing = panel.get_by_role("article", name="Monthly")
+    expect(missing.get_by_text("Awaiting observations", exact=True)).to_be_visible()
+    expect(missing.get_by_test_id("open-range-fill")).to_have_count(0)
+    expect(missing.get_by_test_id("open-range-reference")).to_have_count(0)
+    expect(panel.get_by_test_id("daily-range-track").get_by_test_id("open-range-fill")).to_have_css("transition-property", "none")
+    expect(page.get_by_label("Price chart", exact=True)).to_be_visible()
+    page.unroute_all(behavior="wait")

@@ -4,7 +4,9 @@
 
 - Recover damaged Python distribution metadata with a launcher-managed, hashed environment rebuild. Preserve the prior environment and skip installs when both dependency fingerprints validate.
 - Track missing historical observations through bounded retries, and reconcile native and derived Yahoo prices after verified splits. Validate browser snapshots against the provider, adjustment policy, session and dataset revision.
-- Place live daily, weekly and monthly Open Price Comparison cards below the chart. Draw directional fill between the period open and current price, and display verified watchlist readiness as a white waveform.
+- Enclose the daily, weekly and monthly Open Price Comparison cards below the chart in one panel. Show solid movement segments and proportional opening ticks, retain observed extremes and preserve the overlays.
+- Keep the chart mounted during timeframe changes and display candle close times in the browser’s local timezone. Show the animated white Market Sync waveform at the bottom of Analytics and use lightweight summary polling.
+- Make the Windows startup recovery verifier’s logs safe on legacy-codepage streams.
 - Synchronize 1H, 2H, 4H, 1D, 1W and 1M by default. Allow compatible optional intervals on demand and retire obsolete queued watchlist jobs in schema 16 while preserving observations.
 
 - Route crypto to Binance Spot and equities to Yahoo Finance. Remove the bridge from normal startup, shutdown and required CI.

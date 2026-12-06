@@ -1,6 +1,7 @@
 """Launcher failure modes using disposable directories and controlled subprocesses."""
 
 import importlib
+import io
 import json
 import socket
 import subprocess
@@ -20,6 +21,16 @@ def bootstrap(monkeypatch):
 
 def command_result(code=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "utf-8"])
+def test_recovery_forwards_unicode_child_logs_to_restricted_stream(bootstrap, encoding):
+    verifier = importlib.import_module("verify_startup_recovery")
+    output = io.BytesIO()
+    with io.TextIOWrapper(output, encoding=encoding, errors="strict", newline="\n") as stream:
+        verifier.write_log(stream, "Vite \u279c ready\n")
+        expected = "Vite ➜ ready\n" if encoding == "utf-8" else "Vite \\u279c ready\n"
+        assert output.getvalue().decode(encoding) == expected
 
 
 @pytest.fixture

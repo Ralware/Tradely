@@ -4,7 +4,8 @@ import { snapshotDatabase } from './snapshotDatabase';
 import { snapshotStore } from './snapshotStore';
 import type { PreparedSnapshot } from './snapshotStore';
 import { isTimestampFresh } from '../utils/freshness';
-import { ANALYTICS_SCHEMA_VERSION, isDatasetIdentity, readDataset, sameDataset, samePolicy } from './datasetIdentity';
+import { ANALYTICS_SCHEMA_VERSION, isDatasetIdentity, readDataset, sameDataset, samePolicy, type DatasetIdentity } from './datasetIdentity';
+import { isDefaultInterval } from '../utils/timeframes';
 
 export { ANALYTICS_SCHEMA_VERSION } from './datasetIdentity';
 
@@ -106,7 +107,19 @@ function snapshotKey(instrumentId: string, interval: string): string {
 }
 
 const lastValidated = new Map<string, number>();
+const verifiedIdentities = new Map<string, { identity: DatasetIdentity; at: number }>();
 const inFlight = new Map<string, Promise<PreparedSnapshot>>();
+const identityMaxAge = 12_000;
+
+export function observeSnapshotDataset(instrumentId: string, interval: string, identity: DatasetIdentity): void {
+  const key = snapshotKey(instrumentId, interval);
+  verifiedIdentities.delete(key);
+  verifiedIdentities.set(key, { identity, at: Date.now() });
+  if (verifiedIdentities.size > 160) {
+    const oldest = verifiedIdentities.keys().next().value;
+    if (oldest !== undefined) verifiedIdentities.delete(oldest);
+  }
+}
 
 function markValidated(key: string): void {
   lastValidated.delete(key);
@@ -140,22 +153,32 @@ export async function loadAnalyticsSnapshot(
 ): Promise<PreparedSnapshot> {
   const dependencies = options.dependencies ?? defaultDependencies;
   const key = snapshotKey(instrumentId, interval);
+  if (options.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  const observed = !options.dependencies ? verifiedIdentities.get(key) : undefined;
+  const recent = !options.forceRefresh && !options.refreshLatest && options.reuseRecentlyValidated
+    && observed && Date.now() - observed.at < identityMaxAge ? observed.identity : undefined;
+  const readIdentity = recent ?? dependencies.readIdentity?.(instrumentId, interval).then((identity) => {
+    if (!options.dependencies && verifiedIdentities.get(key) === observed) observeSnapshotDataset(instrumentId, interval, identity);
+    return identity;
+  });
 
   const [local, expected] = await Promise.all([
     dependencies.readLocal(instrumentId, interval).catch((error: unknown) => {
       console.warn('[CACHE] browser snapshot read failed; continuing to backend', error);
       return undefined;
     }),
-    dependencies.readIdentity?.(instrumentId, interval),
+    readIdentity,
   ]);
+  // A live observation received during a metadata or disk read takes precedence.
+  const currentExpected = (!options.dependencies ? verifiedIdentities.get(key)?.identity : undefined) ?? expected;
 
   if (
     isCompleteSnapshot(local)
     && local.interval === interval
     && local.provenance?.instrument_id === instrumentId
-    && (!expected || sameDataset(local.provenance, expected))
+    && (!currentExpected || sameDataset(local.provenance, currentExpected))
   ) {
-    options.onCached?.(local);
+    if (!options.signal?.aborted) options.onCached?.(local);
     if (!options.forceRefresh) {
       if (isSnapshotFresh(local) && !options.refreshLatest) {
         markValidated(key);
@@ -182,7 +205,11 @@ export async function loadAnalyticsSnapshot(
     }
   }
 
+  // Optional cold requests have a single chart consumer. Abort obsolete ones
+  // rather than leaving a queue of provider loads behind rapid navigation.
+  const optionalSignal = !options.dependencies && !isDefaultInterval(interval) ? options.signal : undefined;
   const requestKey = `${key}${options.refreshLatest ? '\u0000latest' : options.forceRefresh ? '\u0000force' : ''}`;
+  if (optionalSignal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   let pending = inFlight.get(requestKey);
   if (pending) {
     cacheEvent('dedupe', { kind: 'snapshot', key });
@@ -193,18 +220,20 @@ export async function loadAnalyticsSnapshot(
     // consumers (or the next navigation) can reuse from the shared cache.
     let request: Promise<PreparedSnapshot>;
     request = (options.refreshLatest
-      ? dependencies.request(instrumentId, interval, undefined, true)
-      : dependencies.request(instrumentId, interval, undefined))
+      ? dependencies.request(instrumentId, interval, optionalSignal, true)
+      : dependencies.request(instrumentId, interval, optionalSignal))
       .then(async (remote) => {
         if (!isCompleteSnapshot(remote) || remote.interval !== interval
           || remote.provenance?.instrument_id !== instrumentId) {
           throw new Error('The server returned an incomplete or mismatched analytics snapshot.');
         }
-        if (expected && (!samePolicy(remote.provenance, expected)
-          || remote.provenance.dataset_revision < expected.dataset_revision
-          || remote.provenance.action_basis_revision < expected.action_basis_revision)) {
+        const latest = (!options.dependencies ? verifiedIdentities.get(key)?.identity : undefined) ?? currentExpected;
+        if (latest && (!samePolicy(remote.provenance, latest)
+          || remote.provenance.dataset_revision < latest.dataset_revision
+          || remote.provenance.action_basis_revision < latest.action_basis_revision)) {
           throw new Error('The server returned an outdated or incompatible analytics dataset.');
         }
+        if (!options.dependencies) observeSnapshotDataset(instrumentId, interval, remote.provenance);
         try {
           await dependencies.writeLocal(instrumentId, interval, remote);
         } catch (error) {
@@ -219,6 +248,9 @@ export async function loadAnalyticsSnapshot(
         if (inFlight.get(requestKey) === request) inFlight.delete(requestKey);
       });
     inFlight.set(requestKey, request);
+    optionalSignal?.addEventListener('abort', () => {
+      if (inFlight.get(requestKey) === request) inFlight.delete(requestKey);
+    }, { once: true });
     pending = request;
   }
 
@@ -227,5 +259,6 @@ export async function loadAnalyticsSnapshot(
 
 export function invalidateSnapshotValidation(instrumentId: string, interval: string): void {
   lastValidated.delete(snapshotKey(instrumentId, interval));
+  verifiedIdentities.delete(snapshotKey(instrumentId, interval));
   cacheEvent('invalidate', { kind: 'snapshot', key: snapshotKey(instrumentId, interval) });
 }

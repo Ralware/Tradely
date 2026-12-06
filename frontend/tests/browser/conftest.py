@@ -89,9 +89,19 @@ def browser():
 
 @pytest.fixture
 def page(browser):
-    page = browser.new_page(viewport={"width": 1280, "height": 850}, reduced_motion="reduce")
+    options = {"viewport": {"width": 1280, "height": 850}, "reduced_motion": "reduce"}
+    if recording := os.getenv("TRADELY_BROWSER_RECORD_DIR"):
+        options["record_video_dir"] = recording
+    context = browser.new_context(**options)
+    page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     yield page
-    page.context.close()
+    video = page.video
+    title = page.url
+    context.close()
+    if recording and video and os.getenv("PYTEST_CURRENT_TEST"):
+        name = os.environ["PYTEST_CURRENT_TEST"].split("::")[-1].split(" ", 1)[0]
+        if name and "/analysis" in title:
+            video.save_as(Path(recording) / f"{name}.webm")
     assert not errors

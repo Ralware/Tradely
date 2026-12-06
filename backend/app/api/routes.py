@@ -7,6 +7,7 @@ import os
 import re
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import astuple
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -16,6 +17,7 @@ import pandas as pd
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from app.core.candle_repository import IDENTITY
 from app.core.config import get_settings
 from app.core.database import LedgerRevisionChanged, TransactionCancelled
 from app.core.instruments import canonical_instrument, parse_instrument_id
@@ -337,34 +339,56 @@ def provider_status(request: Request) -> dict[str, Any]:
 
 
 @router.get("/market/synchronization")
-def market_synchronization(request: Request) -> dict[str, Any]:
+def market_synchronization(request: Request, summary: bool = False) -> dict[str, Any]:
     market = request.app.state.market_service
-    watched = {row["instrument_id"] for row in request.app.state.db.get_watchlist()}
-    series = [row for row in market.repository.diagnostics() if row["instrument_id"] in watched]
+    watched = {row["instrument_id"]: row for row in request.app.state.db.get_watchlist() if row.get("instrument_id")}
+    series = market.repository.diagnostics(instruments=tuple(watched), summary=summary)
     engine = request.app.state.analytics_precompute
-    queue = engine.status()
-    cached = {(row["instrument_id"], row["timeframe"]): row for row in series
-              if row["adjustment_mode"] in {"unadjusted", "split_adjusted"}}
+    cached = {tuple(row[field] for field in IDENTITY.split(",")): row for row in series}
+    targets = []
+    lookups = []
+    for item in engine.manifest(readiness=True, watchlist=list(watched.values()))["items"]:
+        instrument = watched[item["instrument_id"]]
+        key = market.key(instrument["symbol"], instrument["market"], instrument["exchange"], item["interval"])
+        row = cached.get(astuple(key), {})
+        snapshot_id = item["snapshot_id"]
+        dataset = None
+        exact = False
+        if row and snapshot_id and row["price_basis_status"] != "pending":
+            dataset = market._dataset_identity(key, row, (row["action_basis_revision"], row["price_basis_status"], None))
+            exact = snapshot_id == engine.snapshot_identity(key.instrument_id, key.timeframe, item["fingerprint"],
+                                                            item["provider_identity"], item["adjustment_status"], dataset)
+            if not exact:
+                lookups.append(snapshot_id)
+        targets.append((item, row, dataset, exact))
+    previous = engine.watchlist_snapshot_provenance(lookups)
     required = []
-    for item in engine.manifest()["items"]:
-        row = cached.get((item["instrument_id"], item["interval"]), {})
+    for item, row, dataset, exact in targets:
+        provenance = previous.get(item["snapshot_id"], {})
+        same_basis = bool(dataset and all(provenance.get(field) == value for field, value in dataset.items()
+                                          if field != "dataset_revision"))
+        revision = provenance.get("dataset_revision")
+        history = bool(row.get("candle_count") and row.get("last_success") and
+                       (exact or same_basis and isinstance(revision, int) and 0 <= revision <= dataset["dataset_revision"]))
         failure = row.get("last_error") or item.get("last_error")
         status = ("RATE LIMITED" if failure and re.search(r"rate limit|cooldown|429|418", failure, re.I)
-                  else "FAILED" if failure and item["status"] != "RUNNING"
-                  else "READY" if item["status"] == "READY" and row.get("last_success")
-                  and row.get("candle_count") and row.get("price_basis_status") != "pending"
-                  else "RUNNING" if item["status"] == "RUNNING" else "PENDING")
+                  else "FAILED" if failure and item["job_status"] != "RUNNING"
+                  else "READY" if history
+                  else "RUNNING" if item["job_status"] == "RUNNING" else "PENDING")
         required.append({**row, "instrument_id": item["instrument_id"], "timeframe": item["interval"],
-                         "status": status, "last_error": failure})
+                         "status": status, "last_error": failure, "history_available": history,
+                         "freshness": "stale" if history and (failure or not exact) else "current" if history else "missing"})
     counts = {state.lower().replace(" ", "_"): sum(row["status"] == state for row in required)
               for state in ("READY", "PENDING", "RUNNING", "FAILED", "RATE LIMITED")}
-    return {"watchlist_count": len(watched), "series": series, "required": required,
-            "progress": {"total": len(required), **counts, "enabled": queue["scheduler_running"]},
+    progress = {"total": len(required), **counts, "enabled": engine.scheduler_running}
+    if summary:
+        return {"watchlist_count": len(watched), "progress": progress}
+    return {"watchlist_count": len(watched), "series": series, "required": required, "progress": progress,
             "metrics": market.metrics(),
             "stream": request.app.state.market_stream.status(),
             "price_range_cache_hits": request.app.state.price_ranges.cache_hits,
             "backtest_cache": backtest_cache.info(), "technical_rating_cache": technical_rating_cache.info(),
-            "queue": queue,
+            "queue": engine.status(),
             "database_bytes": request.app.state.db.file_path.stat().st_size}
 
 

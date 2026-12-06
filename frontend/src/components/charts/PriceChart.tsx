@@ -4,7 +4,7 @@ import { createMlmaCalculator } from '../../indicators/mlma';
 import { preferencesPath, type Settings } from '../../indicators/preferences';
 import { apiRequest } from '../../services/api';
 import tokens from '../../styles/tokens.json';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CandlestickSeries,
   ColorType,
@@ -44,6 +44,7 @@ export interface OverlayToggles {
 }
 
 interface PriceChartProps {
+  pendingLabel?: string;
   chartSummary: string;
   controls: ReactNode;
   notice?: ReactNode;
@@ -57,6 +58,7 @@ interface PriceChartProps {
   intraday?: boolean;
   instrumentId?: string;
   timeframe?: string;
+  datasetScope?: string;
   symbol?: string;
   pricePrecision?: number | null;
   priceMinMove?: number | null;
@@ -73,7 +75,6 @@ interface PriceChartProps {
   rangeLevels?: RangeLevel[];
   clockOffset?: number;
   marketStatus?: string;
-  exchangeTimezone?: string;
 }
 
 const NO_RANGE_LEVELS: RangeLevel[] = [];
@@ -163,34 +164,27 @@ function fallbackPrecision(value: number | null | undefined): number {
   return 10;
 }
 
-const IST_TIME_ZONE = 'Asia/Kolkata';
-const IST_YEAR_FORMAT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: IST_TIME_ZONE,
+const LOCAL_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
 });
-const IST_MONTH_FORMAT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: IST_TIME_ZONE,
+const LOCAL_MONTH_FORMAT = new Intl.DateTimeFormat(undefined, {
   month: 'short',
 });
-const IST_DAY_FORMAT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: IST_TIME_ZONE,
+const LOCAL_DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
   day: '2-digit',
 });
-const IST_TIME_FORMAT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: IST_TIME_ZONE,
+const LOCAL_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
   hour12: false,
 });
-const IST_TIME_SECONDS_FORMAT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: IST_TIME_ZONE,
+const LOCAL_TIME_SECONDS_FORMAT = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
   hour12: false,
 });
-const IST_STAMP_FORMAT = new Intl.DateTimeFormat('en-IN', {
-  timeZone: IST_TIME_ZONE,
+const LOCAL_STAMP_FORMAT = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
@@ -209,28 +203,28 @@ function timeToDate(time: Time): Date | null {
   return null;
 }
 
-function istTickMark(time: Time, tickMarkType: TickMarkType): string {
+function localTickMark(time: Time, tickMarkType: TickMarkType): string {
   const date = timeToDate(time);
   if (!date) return '';
   switch (tickMarkType) {
     case TickMarkType.Year:
-      return IST_YEAR_FORMAT.format(date);
+      return LOCAL_YEAR_FORMAT.format(date);
     case TickMarkType.Month:
-      return IST_MONTH_FORMAT.format(date);
+      return LOCAL_MONTH_FORMAT.format(date);
     case TickMarkType.DayOfMonth:
-      return IST_DAY_FORMAT.format(date);
+      return LOCAL_DAY_FORMAT.format(date);
     case TickMarkType.Time:
-      return IST_TIME_FORMAT.format(date);
+      return LOCAL_TIME_FORMAT.format(date);
     case TickMarkType.TimeWithSeconds:
-      return IST_TIME_SECONDS_FORMAT.format(date);
+      return LOCAL_TIME_SECONDS_FORMAT.format(date);
     default:
-      return IST_STAMP_FORMAT.format(date);
+      return LOCAL_STAMP_FORMAT.format(date);
   }
 }
 
-function istTimeLabel(time: Time): string {
+function localTimeLabel(time: Time): string {
   const date = timeToDate(time);
-  return date ? `${IST_STAMP_FORMAT.format(date)} IST` : '';
+  return date ? `${LOCAL_STAMP_FORMAT.format(date)}` : '';
 }
 
 function indicatorDigits(field: string, priceDigits: number): number {
@@ -241,6 +235,7 @@ function indicatorDigits(field: string, priceDigits: number): number {
 
 export function PriceChart({
   chartSummary,
+  pendingLabel,
   controls,
   notice,
   updating = false,
@@ -253,6 +248,7 @@ export function PriceChart({
   intraday = false,
   instrumentId = '',
   timeframe = '1d',
+  datasetScope = '',
   symbol = '',
   pricePrecision = null,
   priceMinMove = null,
@@ -265,7 +261,6 @@ export function PriceChart({
   rangeLevels = NO_RANGE_LEVELS,
   clockOffset,
   marketStatus,
-  exchangeTimezone,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const primitive = useRef<IndicatorPrimitive | null>(null);
@@ -277,18 +272,23 @@ export function PriceChart({
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const overlaySeriesRef = useRef<ISeriesApi<'Line'>[]>([]);
   const indicatorSeriesRef = useRef<Array<ISeriesApi<'Line'> | ISeriesApi<'Histogram'>>>([]);
-  const activeTimeframeRef = useRef<string | null>(null);
-  const activeSymbolRef = useRef<string | null>(null);
   const timeRangeAnimationRef = useRef<number | null>(null);
   const chartSyncRef = useRef<ChartSyncState | null>(null);
   const diagnosticsSignatureRef = useRef('');
-  const identityRef = useRef<string>('');
-  identityRef.current = instrumentId || symbol;
-  const timeframeRef = useRef(timeframe);
-  timeframeRef.current = timeframe;
+  const crossfadeRef = useRef<Animation | null>(null);
+  const changingSeries = useRef(false);
+  const lastIdentity = useRef({ instrument: '', interval: '' });
+  const cancelTransition = useCallback(() => {
+    if (timeRangeAnimationRef.current !== null) {
+      cancelAnimationFrame(timeRangeAnimationRef.current);
+      timeRangeAnimationRef.current = null;
+    }
+    crossfadeRef.current?.cancel();
+    crossfadeRef.current = null;
+  }, []);
   // Keep the header readout in sync with the crosshair and live candle.
   const [hoveredTime, setHoveredTime] = useState<UTCTimestamp | null>(null);
-  const chartIdentity = `${instrumentId || symbol}\u0000${timeframe}`;
+  const chartIdentity = `${instrumentId || symbol}\u0000${timeframe}\u0000${datasetScope}`;
   const [cachedLiveState, setCachedLiveState] = useState<{
     key: string;
     entries: LiveCandleEntry[];
@@ -430,8 +430,8 @@ export function PriceChart({
   const displayCandle = hoveredCandle ?? latestCandle;
 
   // The chart is created once and kept alive across data changes. Timeframe
-  // switches only replace series data, so the canvas never unmounts or flashes.
-  useEffect(() => {
+  // switches commit a new dataset to the existing canvas.
+  useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) {
       return;
@@ -452,7 +452,7 @@ export function PriceChart({
       },
       rightPriceScale: { borderColor: CHART_COLORS.border, scaleMargins: { top: 0.08, bottom: 0.08 } },
       localization: {
-        timeFormatter: istTimeLabel,
+        timeFormatter: localTimeLabel,
       },
       timeScale: {
         borderColor: CHART_COLORS.border,
@@ -460,7 +460,7 @@ export function PriceChart({
         secondsVisible: false,
         rightOffset: 4,
         lockVisibleTimeRangeOnResize: true,
-        tickMarkFormatter: istTickMark,
+        tickMarkFormatter: localTickMark,
       },
       crosshair: {
         mode: CrosshairMode.Normal,
@@ -509,29 +509,25 @@ export function PriceChart({
     // workspace (navigation) restores the exact same viewport.
     let persistFrame: number | null = null;
     const persistVisibleRange = () => {
-      if (persistFrame !== null) return;
+      if (changingSeries.current || timeRangeAnimationRef.current !== null) return;
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const { instrument, interval } = lastIdentity.current;
+      if (!range || !instrument) return;
+      if (persistFrame !== null) cancelAnimationFrame(persistFrame);
+      const last = (chartSyncRef.current?.candles.length ?? 1) - 1;
       persistFrame = requestAnimationFrame(() => {
         persistFrame = null;
-        const range = chartRef.current?.timeScale().getVisibleLogicalRange();
-        const identity = identityRef.current;
-        if (!range || !identity) return;
-        analyticsViewStore.setRange(identity, timeframeRef.current, {
-          from: range.from,
-          to: range.to,
-        });
+        analyticsViewStore.setRange(instrument, interval, { ...range, following: range.to >= last - 0.5 });
       });
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(persistVisibleRange);
-
+    element.addEventListener('pointerdown', cancelTransition, true);
+    element.addEventListener('wheel', cancelTransition, { capture: true, passive: true });
     return () => {
-      if (timeRangeAnimationRef.current !== null) {
-        cancelAnimationFrame(timeRangeAnimationRef.current);
-        timeRangeAnimationRef.current = null;
-      }
-      if (persistFrame !== null) {
-        cancelAnimationFrame(persistFrame);
-        persistFrame = null;
-      }
+      cancelTransition();
+      element.removeEventListener('pointerdown', cancelTransition, true);
+      element.removeEventListener('wheel', cancelTransition, true);
+      if (persistFrame !== null) cancelAnimationFrame(persistFrame);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(persistVisibleRange);
       chart.unsubscribeCrosshairMove(handleCrosshair);
       candleSeries.detachPrimitive(indicatorPrimitive);
@@ -623,106 +619,98 @@ export function PriceChart({
     });
   }, [intraday]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (pendingLabel) cancelTransition();
+  }, [pendingLabel, cancelTransition]);
+
+  useLayoutEffect(() => {
     const chart = chartRef.current;
+    const element = containerRef.current;
     const candleSeries = candleSeriesRef.current;
     const volumeSeries = volumeSeriesRef.current;
-    if (!chart || !candleSeries || !volumeSeries || chartCandles.length === 0) {
-      return;
-    }
+    if (!chart || !element || !candleSeries || !volumeSeries || chartCandles.length === 0) return;
 
-    if (timeRangeAnimationRef.current !== null) {
-      cancelAnimationFrame(timeRangeAnimationRef.current);
-      timeRangeAnimationRef.current = null;
-    }
-    const timeframeChanged =
-      activeTimeframeRef.current !== null && activeTimeframeRef.current !== timeframe;
-    const symbolChanged =
-      activeSymbolRef.current !== null && activeSymbolRef.current !== symbol;
-    const firstLoad = activeTimeframeRef.current === null;
-    activeTimeframeRef.current = timeframe;
-    activeSymbolRef.current = symbol;
+    const previous = chartSyncRef.current;
+    const changed = previous?.key !== chartIdentity;
     const timeScale = chart.timeScale();
     const previousRange = timeScale.getVisibleLogicalRange();
-    const storedRange = analyticsViewStore.getRange(instrumentId || symbol, timeframe);
-    const previousCount = chartSyncRef.current?.candles.length ?? 0;
-
-    chartSyncRef.current = syncChartSeries({
-      key: chartIdentity,
-      candles: chartCandles,
-      previous: chartSyncRef.current,
-      candleSeries,
-      volumeSeries,
-      colors: CHART_POINT_COLORS,
-      trendColors: smcResult?.colors,
-    });
-
-    // A routine refresh appends bars at the same logical indices, so keep the
-    // user's zoom and scroll position instead of snapping back to fitContent.
-    // If the user was parked on the right edge, shift the window by the number
-    // of appended bars so the newest completed/forming bars stay visible.
-    if (!firstLoad && !timeframeChanged && !symbolChanged) {
-      if (previousRange) {
-        const appended = chartCandles.length > previousCount;
-        const wasAtRightEdge = previousCount > 0 && previousRange.to >= previousCount - 1;
-        timeScale.setVisibleLogicalRange(
-          appended && wasAtRightEdge
-            ? ensureRangeIncludesLatest(previousRange, chartCandles.length - 1)
-            : previousRange,
-        );
-      }
-      return;
+    const instrument = instrumentId || symbol;
+    const animate = Boolean(previous && changed && previousRange && !document.hidden
+      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (changed) cancelTransition();
+    if (animate) {
+      const cover = chart.takeScreenshot(false, false);
+      cover.className = 'chart-transition-cover';
+      cover.setAttribute('aria-hidden', 'true');
+      element.append(cover);
+      const fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 210, easing: 'ease-out' });
+      const release = () => {
+        cover.remove();
+        if (crossfadeRef.current === fade) crossfadeRef.current = null;
+      };
+      crossfadeRef.current = fade;
+      void fade.finished.then(release, release);
     }
 
-    // Returning to a previously-viewed instrument/timeframe restores the exact
-    // viewport the user left, but never hides the newest completed/forming bar.
-    if (storedRange) {
-      timeScale.setVisibleLogicalRange(
-        ensureRangeIncludesLatest(storedRange, chartCandles.length - 1),
-      );
-      return;
-    }
-
-    const lastIndex = chartCandles.length - 1;
-    timeScale.setVisibleLogicalRange({
-      from: Math.max(0, lastIndex - 70),
-      to: lastIndex + 4,
-    });
-
-    const targetRange = timeScale.getVisibleLogicalRange();
-    if (!timeframeChanged || !previousRange || !targetRange) {
-      return;
-    }
-
-    const targetSpan = targetRange.to - targetRange.from;
-    const visibleSpan = Math.min(previousRange.to - previousRange.from, targetSpan);
-    const startRange = {
-      from: targetRange.to - visibleSpan,
-      to: targetRange.to,
-    };
-    timeScale.setVisibleLogicalRange(startRange);
-
-    const duration = 360;
-    let animationStart: number | null = null;
-    const animateRange = (now: number) => {
-      animationStart ??= now;
-      const progress = Math.min(1, (now - animationStart) / duration);
-      const eased = progress < 0.5
-        ? 4 * progress * progress * progress
-        : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-      timeScale.setVisibleLogicalRange({
-        from: startRange.from + (targetRange.from - startRange.from) * eased,
-        to: startRange.to + (targetRange.to - startRange.to) * eased,
+    changingSeries.current = true;
+    try {
+      lastIdentity.current = { instrument, interval: timeframe };
+      const synced = syncChartSeries({
+        key: chartIdentity, candles: chartCandles, previous, candleSeries, volumeSeries,
+        colors: CHART_POINT_COLORS, trendColors: smcResult?.colors,
       });
-
-      if (progress < 1) {
-        timeRangeAnimationRef.current = requestAnimationFrame(animateRange);
-      } else {
-        timeRangeAnimationRef.current = null;
+      chartSyncRef.current = synced;
+      if (synced !== previous) {
+        const counter = synced.mutation === 'update' ? 'incrementalUpdates' : 'seriesReplacements';
+        element.dataset[counter] = String(Number(element.dataset[counter] ?? 0) + 1);
       }
-    };
-    timeRangeAnimationRef.current = requestAnimationFrame(animateRange);
-  }, [chartCandles, instrumentId, timeframe, symbol, smcResult]);
+
+      if (!changed) {
+        const previousCount = previous?.candles.length ?? 0;
+        if (synced !== previous && timeRangeAnimationRef.current === null && previousRange) {
+          const appended = chartCandles.length > previousCount;
+          const following = previousCount > 0 && previousRange.to >= previousCount - 1;
+          if (appended) timeScale.setVisibleLogicalRange(following
+            ? ensureRangeIncludesLatest(previousRange, chartCandles.length - 1) : previousRange);
+        }
+        return;
+      }
+
+      const last = chartCandles.length - 1;
+      const saved = analyticsViewStore.getRange(instrument, timeframe);
+      const target = saved?.following ? ensureRangeIncludesLatest(saved, last)
+        : saved ?? { from: Math.max(0, last - 70), to: last + 4 };
+      if (!animate || !previousRange) {
+        timeScale.setVisibleLogicalRange(target);
+        return;
+      }
+
+      const previousSpan = Math.max(2, previousRange.to - previousRange.from);
+      const targetSpan = target.to - target.from;
+      const startSpan = Math.min(targetSpan * 1.18, Math.max(targetSpan * 0.82, previousSpan));
+      const start = { from: target.to - startSpan, to: target.to };
+      timeScale.setVisibleLogicalRange(start);
+      let started: number | undefined;
+      const frame = (time: number) => {
+        started ??= time;
+        const elapsed = Math.min(1, (time - started) / 275);
+        const fraction = 1 - (1 - elapsed) ** 3;
+        timeScale.setVisibleLogicalRange({
+          from: start.from + (target.from - start.from) * fraction,
+          to: target.to,
+        });
+        if (elapsed < 1) {
+          timeRangeAnimationRef.current = requestAnimationFrame(frame);
+        } else {
+          timeRangeAnimationRef.current = null;
+          analyticsViewStore.setRange(instrument, timeframe, { ...target, following: target.to >= last - 0.5 });
+        }
+      };
+      timeRangeAnimationRef.current = requestAnimationFrame(frame);
+    } finally {
+      changingSeries.current = false;
+    }
+  }, [cancelTransition, chartCandles, chartIdentity, instrumentId, timeframe, symbol, smcResult]);
 
   useEffect(() => {
     primitive.current?.set(chartCandles, mlmaPoints, smcResult?.drawings ?? [], mlma ?? {});
@@ -895,6 +883,7 @@ export function PriceChart({
         <div className="flex items-baseline gap-2">
           <h2 className="text-xs font-semibold text-terminal-text">Price Chart</h2>
           <span className="text-2xs text-terminal-muted">{chartSummary}</span>
+          {pendingLabel && <span role="status" className="text-2xs text-terminal-muted">{pendingLabel}</span>}
         </div>
         <div role="group" aria-label="Candle and indicator values"
           className="order-last flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-white sm:col-span-2 lg:order-none lg:col-span-1 lg:justify-center">
@@ -920,10 +909,10 @@ export function PriceChart({
         <div className="relative flex flex-col" style={{ height }}>
           <CandleCountdown
             candle={formingCandle} price={livePrice ?? formingCandle?.close ?? null} digits={digits} timeframe={timeframe}
-            clockOffset={clockOffset} marketStatus={marketStatus} exchangeTimezone={exchangeTimezone}
+            clockOffset={clockOffset} marketStatus={marketStatus}
             coordinate={axisCoordinate}
           />
-          <div ref={containerRef} className="min-h-0 w-full flex-1" aria-label="Price chart" />
+          <div ref={containerRef} className="relative min-h-0 w-full flex-1" aria-label="Price chart" />
           {smc?.enabled && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe) && <p className="text-xs text-terminal-muted">SMC FVG is unavailable with this chart and gap timeframe combination.</p>}
           {kernelError && <p role="alert" className="text-xs text-terminal-red">MLMA: {kernelError}</p>}
           {candles.length === 0 && (

@@ -43,3 +43,5 @@ bash run.sh --bootstrap-only
 ```
 
 If installation reports a package hash failure, check the committed lock and registry access before retrying. A network or package-availability error leaves the prior environment available for diagnosis. The bootstrap operates on dependency directories and local state manifests. SQLite, financial backups and an existing `.env` stay outside its replacement steps.
+
+The Windows recovery verifier uses UTF-8 for subprocess output and its own logs. When the output stream cannot be configured, it escapes characters the stream cannot represent. The local regression exercised fresh installation, a deliberately missing WebSockets `RECORD` file and a healthy repeat launch with a CP1252 startup environment. The disposable financial sentinel remained byte-identical.

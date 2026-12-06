@@ -403,17 +403,26 @@ class CandleRepository:
                 result[key] = result.get(key, 0) + count
             return result
 
-    def diagnostics(self) -> list[dict]:
+    def diagnostics(self, *, instruments: tuple[str, ...] | None = None, summary: bool = False) -> list[dict]:
+        if instruments == ():
+            return []
+        where = f"WHERE s.instrument_id IN ({','.join('?' for _ in instruments)})" if instruments else ""
+        if summary:
+            candles = """EXISTS (SELECT 1 FROM market_candles c WHERE c.series_id=s.id
+                                  AND c.action_basis=coalesce(b.action_revision,0)) candle_count"""
+            join = group = ""
+        else:
+            candles = "min(c.opened) earliest_candle,max(c.opened) latest_candle,max(c.closed) latest_completed_close,count(c.opened) candle_count"
+            join = "LEFT JOIN market_candles c ON s.id=c.series_id AND c.action_basis=coalesce(b.action_revision,0)"
+            group = "GROUP BY s.id"
         with closing(self.db.connect()) as con:
             return [dict(row) for row in con.execute(
-                """SELECT s.*, CASE WHEN coalesce(a.latest,0)>coalesce(b.action_revision,0)
+                f"""SELECT s.*, CASE WHEN coalesce(a.latest,0)>coalesce(b.action_revision,0)
                           THEN 'pending' ELSE coalesce(b.status,'verified') END price_basis_status,
-                          min(c.opened) earliest_candle, max(c.opened) latest_candle,
-                          max(c.closed) latest_completed_close, count(c.opened) candle_count
+                          coalesce(b.action_revision,0) action_basis_revision,{candles}
                    FROM market_series s LEFT JOIN market_price_basis b ON b.series_id=s.id
                    LEFT JOIN (SELECT instrument_id,max(id) latest FROM market_action_revisions
                               WHERE kind='stock_splits' GROUP BY instrument_id) a
                      ON a.instrument_id=s.instrument_id AND s.provider_id='yahoo_finance'
-                   LEFT JOIN market_candles c ON s.id=c.series_id AND c.action_basis=coalesce(b.action_revision,0)
-                   GROUP BY s.id ORDER BY s.instrument_id,s.timeframe"""
+                   {join} {where} {group} ORDER BY s.instrument_id,s.timeframe""", instruments or (),
             )]
