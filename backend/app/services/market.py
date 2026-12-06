@@ -56,9 +56,9 @@ class MarketService:
         self._frame_bytes = 0
         self._metrics: Counter = Counter()
 
-    def _record(self, name: str) -> None:
+    def _record(self, name: str, count: int = 1) -> None:
         with self._guard:
-            self._metrics[name] += 1
+            self._metrics[name] += count
 
     def metrics(self) -> dict[str, Any]:
         with self._guard:
@@ -214,7 +214,15 @@ class MarketService:
         last = final.index[-1] if len(final) else first - width
         stop = stamp(right)
         settled = min(stop, observed) if observed is not None else last + width
-        if market == "crypto" and interval != "1mo":
+        if market == "crypto" and interval == "1mo":
+            start = first.normalize().replace(day=1)
+            if start < first:
+                start += pd.offsets.MonthBegin(1)
+            while (close := start + pd.offsets.MonthBegin(1)) <= settled:
+                if start not in final.index:
+                    issues.append((epoch(start), epoch(close), "missing_observations", 1))
+                start = close
+        elif market == "crypto":
             # A valid scan may omit completed candles at the right edge. Use the
             # verified exchange interval and never count the still-forming bar.
             first_bucket = anchor - ((anchor - first) // width) * width
@@ -439,6 +447,8 @@ class MarketService:
                                           dependency=dependency, action_basis=action_revision, basis_reason=basis_reason,
                                           issues=self._coverage_issues(raw, final, market, exchange, interval, start, stop,
                                                                        observed, first_verified))
+                    if capability.kind != "DERIVED":
+                        self._record("downloaded_observations", len(final))
                     error = None
                 except (ProviderError, ValueError, KeyError) as exc:
                     error = str(exc)
@@ -459,6 +469,7 @@ class MarketService:
                 aggregation_version=key.aggregation_version, data_revision=series["revision"],
                 adjustment_status=adapter.adjustment_status, is_adjusted=adapter.is_adjusted,
                 history_truncated=truncated, coverage=self.repository.coverage(series["id"]),
+                requested_coverage=(wanted, right), provider_available_since=available if capability.history_days else None,
                 coverage_quality=self.repository.quality(series["id"], wanted, right),
                 gap_repair_status=self.repository.repair_status(series["id"]),
                 action_basis_revision=basis[0], price_basis_status=basis[1], price_basis_warning=basis[2],

@@ -12,4 +12,6 @@ Yahoo supports daily, weekly and monthly history. The configured intraday availa
 
 Price history defaults to `split_adjusted` for equities. The `total_return` adjustment mode creates a separate SQLite series. Current valuations use timestamped regular-session marks. Binance uses `PRICE_FILTER` for price precision and `LOT_SIZE` and notional filters for quantity rules.
 
+Every supported interval remains available to eligible instruments. Only compatible 1H, 2H, 4H, 1D, 1W and 1M series are mandatory for permanent watchlist synchronization. Optional charts can open the other supported entries on demand. Yahoo limits older intraday retrieval, and rare listing-specific and venue-calendar exceptions can reduce effective coverage. When a split is detected after the old intraday window expires, Tradely preserves the original observations and identifies the compatible rebuilt range as incomplete.
+
 Use `/api/instruments/{instrument_id}` for listing capabilities and `/api/providers/status` for measured request diagnostics.

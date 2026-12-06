@@ -1,5 +1,188 @@
 # Tradely verification report
 
+## Current follow-up
+
+The starting commit for the UI follow-up was `267a27d6fa1b34f11644f8ecb21f2a784bb322c0`, which matched the remote default branch. The live six-instrument run prepared all 36 required series without chart activity in 173.2 seconds. It stored 187,826 confirmed candles and recorded 179 Binance and 22 Yahoo requests. The previous timeframe policy would have required 84 series on that watchlist. See [measured performance](CACHE_PERFORMANCE_BENCHMARKS.md).
+
+Schema 15 to 16 migration verification used a disposable copy of the existing database. SQLite integrity passed with zero foreign-key errors. All 24 compared tables matched across migration, including 1,084,814 current candle rows and 367,178 archived market bars. The existing running services on their default ports remained in place. The final launcher smoke tests used separate ports and a disposable database.
+
+### Current automated results
+
+| Check | Result |
+| --- | --- |
+| Backend | 371 passed, including disposable recovery, provider gap repair, split reconciliation, watchlist scope and range tests. |
+| Frontend | 172 passed. TypeScript and production generation succeeded. |
+| Chromium | 30 journeys passed, including portfolio entry and close, timeframe selection, both directional fills, live comparison updates, wave animation and IndexedDB. |
+| Microsoft Edge | The focused Open Price Comparison and waveform journeys passed. |
+| Local launchers | Windows batch and Git Bash both skipped both installers, reached readiness on isolated ports and shut down their services. |
+| Dependency and security guards | Locked Python and npm audits reported zero known vulnerabilities. Ruff, secret scanning, backup-size guard and launcher syntax checks passed. |
+
+The browser run that overlapped the live benchmark had one transient portfolio preview timeout. The subsequent full Chromium run passed that journey with the transaction safeguards enabled. The revised checks also located and corrected a countdown badge that could overflow its plot when a live price was outside the visible price scale.
+
+### Open Price Comparison and timeframe acceptance
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Main chart precedes the comparison | PASS | Chromium checks header, chart, range, sync and technical section order. |
+| Daily, Weekly and Monthly immediately below the chart | PASS | Three fixed cards and a single comparison region verified at desktop and mobile widths. |
+| Market Sync immediately below comparison | PASS | One region, directly following the cards in the Analytics workspace. |
+| Technical Analysis follows Market Sync | PASS | Chromium layout assertion. |
+| Percentage change from each period’s own open | PASS | Unit and backend tests use different native daily, weekly and monthly opens. |
+| Positive figures use blue | PASS | Browser computed-style check and positive fixture. |
+| Negative figures use white | PASS | Browser computed-style check and negative weekly fixture. |
+| No circular current-price markers | PASS | Range track contains the fill and opening reference only. |
+| Fill lies exclusively between open and current price | PASS | Browser width and unit checks in each direction. |
+| Unfilled track stays dark gray | PASS | Shared stylesheet and rendered track. |
+| Opening reference uses actual range position | PASS | 25% asymmetric unit fixture and DOM style inspection. |
+| Actual low and high prices appear at endpoints | PASS | Browser observation checks. |
+| New highs and lows rescale the track | PASS | Compatible live trade raises the visible high, with unit coverage for a new low. |
+| Updates use compatible valid observations | PASS | Provider, symbol, currency, session, timestamp and basis checks. Tests reject stale and out-of-order inputs. |
+| Compact animated white waveform | PASS | Chromium verifies white path, dark track, active animation and collapsed height. |
+| Wave length represents actual completion | PASS | Two of six ready is 33.33%. Rate-limited and failed fixtures preserve that ratio. |
+| Completion produces a stationary full-width white line | PASS | Browser checks 100%, stationary animation state and visible straight line. |
+| Synchronization details remain expandable | PASS | Browser opens the custom disclosure and finds failed-series retry. |
+| Exactly 1H, 2H, 4H, 1D, 1W and 1M by default | PASS | Browser checks the exact ordered toolbar and 1D selection. |
+| Only compatible defaults are mandatory | PASS | Queue, migration and real six-instrument startup verify 36 required series. |
+| Extras are accessible in Add Interval | PASS | Browser uses keyboard and pointer on the custom listbox. |
+| Optional intervals are retrieved on demand | PASS | Browser selects and removes 1m and restores the preference after reload. Queue tests exclude optional jobs from startup. |
+| Existing historical observations are preserved | PASS | Schema migration and optional queue migration tests. |
+| Live candles and countdowns continue | PASS | Native live Binance probe, candle finalization and volume tests, chart countdown and timezone browser check. |
+| Application controls use custom styling | PASS | Source audit and Chromium checks cover selects, date inputs, forms, scrollbars and dialogs. |
+| Financial data and confirmations remain intact | PASS | Disposable migration and portfolio form journeys. |
+| Existing and new local regression tests | PASS | See the current automated results below. |
+
+### Startup recovery acceptance
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Healthy `run.bat` | PASS | Both services reached readiness and shut down cleanly in a disposable Windows smoke run. |
+| `run.bat` recovers missing WebSockets metadata | PASS | Real damaged `.venv` was preserved. A second real install recovered missing `RECORD` in a disposable checkout. |
+| Equivalent `run.sh` recovery | PASS | Fresh, damaged and warm launcher stages passed under Git Bash on Windows. |
+| Package hashes stay enforced | PASS | Complete hashed Python install, rollback fixture for hash errors, and npm lock integrity. |
+| Existing financial records preserved | PASS | Disposable database verification and byte-identical financial sentinel through launcher recovery. |
+| Healthy repeat launches skip both installs | PASS | Both launchers logged two installation skips. |
+| Binance and Yahoo continue working | PASS | BTCUSDT daily REST and public WebSocket, plus NASDAQ and NSE daily probes and mixed live watchlist. |
+| Automatic watchlist synchronization | PASS | Live startup finished with the UI closed. |
+| Persistent candle caching | PASS | SQLite persisted 187,826 candles and repeated fixture reads made zero provider requests. |
+| Gap tracking and repair | PASS | Tests cover incomplete retries, confirmed repair, holiday exclusion and expired retention. |
+| Corporate-action limitation | PASS | Split fixtures verify daily reconstruction and isolation of unrecoverable intraday data across native and derived series. |
+| Live candles and countdowns | PASS | Provider stream, cumulative volume and forming state remain tested. |
+| Daily, monthly and yearly range calculations | PASS | Legacy range API remains tested. The replacement dashboard follows the newer daily, weekly and monthly specification. |
+| Existing automated tests | PASS | See current automated results. |
+| New startup regressions | PASS | 22 parametrized startup cases plus disposable launcher scenarios. |
+| Cross-platform CI on this revision | BLOCKED | The new matrix is committed in the preceding recovery work. Current UI and provider changes were verified locally on Windows. The earlier six-job workflow run is available at [GitHub Actions](https://github.com/Ralware/Tradely/actions/runs/47627471885). |
+
+### Changed files
+
+This inventory compares the combined recovery and UI work against the provider migration commit `e0cf2bf`. It includes the production assets replaced by the rebuild.
+
+**Startup, CI and release**
+
+- `.github/workflows/ci.yml`
+- `.gitignore`
+- `CHANGELOG.md`
+- `README.md`
+- `run.bat`
+- `run.sh`
+- `scripts/benchmark_market_startup.py`
+- `scripts/bootstrap_environment.py`
+- `scripts/start_tradely.py`
+- `scripts/verify_startup_recovery.py`
+
+**Backend**
+
+- `backend/app/api/routes.py`
+- `backend/app/backup/classification.py`
+- `backend/app/core/candle_repository.py`
+- `backend/app/core/database.py`
+- `backend/app/core/timeframes.py`
+- `backend/app/main.py`
+- `backend/app/providers/binance.py`
+- `backend/app/providers/yahoo_finance.py`
+- `backend/app/services/analytics_precompute.py`
+- `backend/app/services/market.py`
+- `backend/app/services/market_stream.py`
+- `backend/app/services/price_ranges.py`
+- `backend/app/services/quotes.py`
+- `backend/tests/test_market_overhaul.py`
+- `backend/tests/test_open_comparison.py`
+- `backend/tests/test_startup_bootstrap.py`
+
+**Frontend source and browser fixtures**
+
+- `frontend/package.json`
+- `frontend/src/components/analysis/AnalysisWorkspace.tsx`
+- `frontend/src/components/analysis/MarketSyncStatus.tsx`
+- `frontend/src/components/analysis/PriceRangeDashboard.test.ts`
+- `frontend/src/components/analysis/PriceRangeDashboard.tsx`
+- `frontend/src/components/analysis/TimeframeSelector.tsx`
+- `frontend/src/components/charts/AddIntervalPopover.tsx`
+- `frontend/src/components/charts/CandleCountdown.tsx`
+- `frontend/src/components/common/Badge.tsx`
+- `frontend/src/components/common/Select.tsx`
+- `frontend/src/components/portfolio/TransactionForm.tsx`
+- `frontend/src/components/ui/WaveProgress.tsx`
+- `frontend/src/contexts/SelectedInstrumentContext.tsx`
+- `frontend/src/pages/BacktestingPage.tsx`
+- `frontend/src/services/analyticsSnapshotLoader.test.ts`
+- `frontend/src/services/analyticsSnapshotLoader.ts`
+- `frontend/src/services/candlePolling.ts`
+- `frontend/src/services/datasetIdentity.ts`
+- `frontend/src/services/marketService.ts`
+- `frontend/src/services/snapshotDatabase.ts`
+- `frontend/src/services/snapshotHydrator.test.ts`
+- `frontend/src/services/snapshotHydrator.ts`
+- `frontend/src/services/snapshotStore.test.ts`
+- `frontend/src/services/snapshotStore.ts`
+- `frontend/src/styles/index.css`
+- `frontend/src/types/api.ts`
+- `frontend/src/utils/timeframes.ts`
+- `frontend/tests/browser/test_journeys.py`
+- `frontend/tests/browser/test_market_sync_wave.py`
+- `frontend/tests/browser/test_snapshot_storage.py`
+- `frontend/vite.config.ts`
+
+**Documentation**
+
+- `docs/CACHE_AUDIT_REPORT.md`
+- `docs/CACHE_PERFORMANCE_BENCHMARKS.md`
+- `docs/DEPENDENCY_MANAGEMENT.md`
+- `docs/FINAL_VERIFICATION_REPORT.md`
+- `docs/OPEN_PRICE_COMPARISON.md`
+- `docs/POST_IMPLEMENTATION_AUDIT.md`
+- `docs/PROVIDER_CAPABILITIES.md`
+- `docs/STARTUP_RECOVERY.md`
+- `docs/SYNC_PROGRESS_COMPONENT.md`
+- `docs/TIMEFRAME_CACHE_ARCHITECTURE.md`
+- `docs/UI_COMPONENT_GUIDELINES.md`
+- `docs/WATCHLIST_SYNCHRONIZATION.md`
+
+**Generated production assets**
+
+- `frontend/dist/assets/AnalysisPage-DIHgTMX6.js`
+- `frontend/dist/assets/AnalysisPage-DRDaFkR5.js`
+- `frontend/dist/assets/BacktestingPage-DN2U5w9E.js`
+- `frontend/dist/assets/BacktestingPage-gYh9gPF_.js`
+- `frontend/dist/assets/Dialog-Bp4dn9-g.js`
+- `frontend/dist/assets/Dialog-CPDvdxrm.js`
+- `frontend/dist/assets/Field-BMK8AdWi.js`
+- `frontend/dist/assets/Field-DZdfwZTc.js`
+- `frontend/dist/assets/NewsPage-Da2Op-h6.js`
+- `frontend/dist/assets/NewsPage-nHwiJjay.js`
+- `frontend/dist/assets/PortfolioPage-BLyzGSMI.js`
+- `frontend/dist/assets/PortfolioPage-CTibMwPG.js`
+- `frontend/dist/assets/Select-CrTdidZC.js`
+- `frontend/dist/assets/Select-DlBZLh9G.js`
+- `frontend/dist/assets/index-BKTVLAHM.js`
+- `frontend/dist/assets/index-D7kiGn6Z.css`
+- `frontend/dist/assets/index-DWksZgfY.js`
+- `frontend/dist/assets/index-Dv182Nm6.css`
+- `frontend/dist/assets/newsService-BTEO5yVH.js`
+- `frontend/dist/assets/newsService-BpGJQcFo.js`
+- `frontend/dist/index.html`
+
+The remainder of this report records the earlier provider-migration baseline.
+
 ## Summary
 
 Tradely uses Binance Spot for crypto and Yahoo Finance for equities, retains completed OHLCV in SQLite, and schedules watchlist synchronization independently of browser activity. The chart shows provider-derived forming candles, closing boundaries and daily, monthly and annual ranges. Normal startup and shutdown no longer require the Node bridge.

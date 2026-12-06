@@ -11,7 +11,7 @@ import { portfolioService } from '../../services/portfolioService';
 import { candlePollDelay, createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
 import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
-import { defaultDaysFor, intervalLabel, isIntradayInterval } from '../../utils/timeframes';
+import { compactTimeframe, defaultDaysFor, intervalLabel, isDefaultInterval, isIntradayInterval } from '../../utils/timeframes';
 import { resolvePreviousClose } from '../charts/candleReconcile';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
@@ -25,6 +25,18 @@ import type { OverlayToggles } from '../charts/PriceChart';
 import { TechnicalGauge } from './TechnicalGauge';
 import { TechnicalTable } from './TechnicalTable';
 import { TimeframeSelector } from './TimeframeSelector';
+import { AddIntervalPopover } from '../charts/AddIntervalPopover';
+
+const OPTIONAL_INTERVALS = 'tradely.optional-intervals';
+
+function savedOptionalIntervals(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(OPTIONAL_INTERVALS) ?? '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string' && !isDefaultInterval(id)) : [];
+  } catch {
+    return [];
+  }
+}
 
 function technicalRefreshInterval(interval: string): number {
   switch (interval) {
@@ -90,6 +102,12 @@ export function AnalysisWorkspace({
   const selected = useSelectedInstrument();
 
   const { symbol, name, market, exchange, interval, days, instrumentId } = selected;
+  const [optionalIntervals, setOptionalIntervals] = useState(savedOptionalIntervals);
+  const defaults = selected.timeframes.filter(({ id }) => isDefaultInterval(id));
+  const selectedExtras = selected.timeframes.filter(({ id }) => !isDefaultInterval(id)
+    && (optionalIntervals.includes(id) || interval === id));
+  const availableExtras = selected.timeframes.filter(({ id }) => !isDefaultInterval(id)
+    && !selectedExtras.some((extra) => extra.id === id));
 
   const indicator = useIndicatorPreferences();
   const [settings, setSettings] = useState<'smc' | 'mlma' | null>(null);
@@ -183,8 +201,9 @@ export function AnalysisWorkspace({
   const quote = selected.quote;
   const candleKey = `${instrumentId}\u0000${interval}`;
   const activePolledState = polledState?.key === candleKey ? polledState : null;
-  const oldPolledBasis = isDatasetIdentity(polledIdentity) && isDatasetIdentity(usableSnapshot?.provenance)
-    && polledIdentity.action_basis_revision < usableSnapshot?.provenance.action_basis_revision;
+  const oldPolledBasis = usableSnapshot && isDatasetIdentity(polledIdentity) && isDatasetIdentity(snapshotIdentity)
+    && polledIdentity.action_basis_revision < snapshotIdentity.action_basis_revision;
+  const comparison = polledState?.comparison?.instrument_id === instrumentId ? polledState?.comparison : undefined;
   const activeFormingCandle = oldPolledBasis ? null : activePolledState?.formingCandle ?? null;
   const activePolledCandles = useMemo(
     () => oldPolledBasis ? [] : activePolledState?.candles ?? [],
@@ -196,7 +215,6 @@ export function AnalysisWorkspace({
   const intraday = isIntradayInterval(displayedInterval);
   const manifest = instrumentId ? snapshotStore.getManifestItem(instrumentId, interval) : undefined;
   const updating = refreshing || (snapshotLoading && Boolean(usableSnapshot));
-  const missing = !usableSnapshot;
   const error = manifest?.last_error ?? null;
 
   useEffect(() => {
@@ -212,12 +230,13 @@ export function AnalysisWorkspace({
   useEffect(() => {
     if (!instrumentId || !symbol || !exchange) return undefined;
     const key = `${instrumentId}\u0000${interval}`;
+    const viewer = crypto.randomUUID();
     const controller = createCandlePollController({
       key,
       intervalMs: () => candlePollDelay(market, interval),
       shouldPoll: () => !document.hidden && navigator.onLine,
       fetch: (signal) => apiRequest('/api/market/live-candle', {
-        query: { instrument_id: instrumentId, interval }, signal, timeoutMs: 8_000,
+        query: { instrument_id: instrumentId, interval, viewer, include_comparison: true }, signal, timeoutMs: 8_000,
       }),
       onUpdate: (state) => setPolledState(state),
       onContractMismatch: (message) => {
@@ -238,6 +257,8 @@ export function AnalysisWorkspace({
       window.removeEventListener('online', onVisibilityChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       controller.stop();
+      void apiRequest('/api/market/live-subscription', { method: 'DELETE', query: { viewer }, timeoutMs: 3_000 })
+        .catch(() => undefined);
     };
   }, [instrumentId, symbol, market, exchange, interval]);
 
@@ -369,50 +390,11 @@ export function AnalysisWorkspace({
 
   return (
     <div className="tv-technicals space-y-3">
-      <MarketSyncStatus />
-
-      {snapshotError && usableSnapshot ? (
-        <Notice tone="warning">Refresh failed; showing the last known-good local analytics. {snapshotError}</Notice>
-      ) : null}
-
-      {refreshError ? (
-        <Notice tone="negative">Could not refresh analytics. {refreshError}</Notice>
-      ) : null}
-
-      {instrumentId && <PriceRangeDashboard key={instrumentId} instrumentId={instrumentId}
-        digits={pricePrecision} onLevels={updateRangeLevels} quote={activeLiveQuote}
-        dailyRevision={activePolledState?.dailyRevision} />}
-
       {!instrumentId ? (
-        <EmptyState
-          title="No Instrument Selected"
-          description="Search a ticker, crypto pair, or asset name in the top bar."
-          icon="search"
-        />
-      ) : missing ? (
-        <EmptyState
-          title={snapshotLoading ? 'Loading Analytics' : snapshotError || manifest?.status === 'FAILED' ? 'Analytics Unavailable' : 'Loading Analytics'}
-          description={snapshotError ?? error ?? `Loading ${intervalLabel(interval)} chart and technical analysis…`}
-          icon="chart"
-          action={snapshotError ? <Button size="sm" icon="refresh" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button> : undefined}
-        />
-      ) : data ? (
+        <EmptyState title="No Instrument Selected"
+          description="Search a ticker, crypto pair, or asset name in the top bar." icon="search" />
+      ) : (
         <>
-          {error ? (
-            <Notice tone="warning">
-              {`Refresh issue for ${symbol}; the last complete snapshot remains available. ${error}`}
-            </Notice>
-          ) : null}
-          {visibleWarnings.length > 0 ? (
-            <div className="space-y-1">
-              {visibleWarnings.map((warning: string) => (
-                <Notice key={warning} tone="warning">
-                  {warning}
-                </Notice>
-              ))}
-            </div>
-          ) : null}
-
         <div className="tv-instrument-heading flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -441,7 +423,7 @@ export function AnalysisWorkspace({
                   {formatPercent(changePct, 2, true)}
                 </span>
                 <span className="text-2xs text-terminal-muted">
-                  {intervalLabel(displayedInterval)} · As of {formatDateTime(activeLiveQuote?.last != null ? activeLiveQuote.asOf : activeFormingCandle?.provider_observation_at ?? latestPolledCandle?.timestamp ?? data.as_of)}
+                  {intervalLabel(displayedInterval)} · As of {formatDateTime(activeLiveQuote?.last != null ? activeLiveQuote.asOf : activeFormingCandle?.provider_observation_at ?? latestPolledCandle?.timestamp ?? data?.as_of)}
                 </span>
               </div>
             </div>
@@ -479,14 +461,31 @@ export function AnalysisWorkspace({
               </Button>
             </div>
 
-            <div className="flex min-w-0 basis-full items-center gap-2">
-              <div className="min-w-0 flex-1 overflow-x-auto">
+            <div className="flex min-w-0 basis-full items-center gap-2" aria-label="Chart timeframe controls">
+              <div className="min-w-0 flex-1 overflow-x-auto p-0.5">
+                <div className="flex w-max items-center gap-1">
                 <TimeframeSelector
                   className="tv-timeframe-selector w-max"
-                  options={selected.timeframes}
+                  options={[...defaults, ...selectedExtras]}
                   value={interval}
                   onChange={changeTimeframe}
                 />
+                <AddIntervalPopover market={market} options={availableExtras} onAdd={(id) => {
+                  const next = Array.from(new Set([...optionalIntervals, id]));
+                  setOptionalIntervals(next);
+                  localStorage.setItem(OPTIONAL_INTERVALS, JSON.stringify(next));
+                  changeTimeframe(id);
+                }} />
+                {selectedExtras.map(({ id }) => <button type="button" key={id}
+                  className="comparison-overlay whitespace-nowrap"
+                  aria-label={`Remove ${intervalLabel(id)} interval`}
+                  onClick={() => {
+                    const next = optionalIntervals.filter((item) => item !== id);
+                    setOptionalIntervals(next);
+                    localStorage.setItem(OPTIONAL_INTERVALS, JSON.stringify(next));
+                    if (interval === id) changeTimeframe('1d');
+                  }}>× {compactTimeframe(id)}</button>)}
+                </div>
               </div>
               <span
                 className="ml-auto shrink-0 whitespace-nowrap text-2xs text-terminal-muted"
@@ -508,6 +507,10 @@ export function AnalysisWorkspace({
             </div>
           </div>
 
+          {snapshotError && usableSnapshot && <Notice tone="warning">{snapshotError}</Notice>}
+          {refreshError && <Notice tone="negative">{refreshError}</Notice>}
+          {visibleWarnings.map((warning: string) => <Notice key={warning} tone="warning">{warning}</Notice>)}
+          {data ? (
           <section className="panel-surface tv-price-chart">
             <PriceChart
               chartSummary={`${intervalLabel(displayedInterval)} · ${data.candles.length} Bars`}
@@ -579,6 +582,21 @@ export function AnalysisWorkspace({
               busy={indicator.busy} save={indicator.save} onClose={() => setSettings(null)} />}
           </section>
 
+          ) : (
+            <EmptyState
+              title={snapshotLoading ? 'Loading Analytics' : snapshotError || manifest?.status === 'FAILED' ? 'Analytics Unavailable' : 'Loading Analytics'}
+              description={snapshotError ?? error ?? `Loading ${intervalLabel(interval)} chart and technical analysis…`}
+              icon="chart"
+              action={snapshotError ? <Button size="sm" icon="refresh" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button> : undefined}
+            />
+          )}
+          <PriceRangeDashboard key={instrumentId} comparison={comparison} digits={pricePrecision}
+            onLevels={updateRangeLevels} quote={activeLiveQuote} />
+        </>
+      )}
+      <MarketSyncStatus />
+
+      {data && <>
           <section className="tv-rating-overview">
             <header className="tv-rating-overview-header">
               <div>
@@ -623,8 +641,7 @@ export function AnalysisWorkspace({
             </div>
           ) : null}
 
-        </>
-      ) : null}
+      </>}
     </div>
   );
 }

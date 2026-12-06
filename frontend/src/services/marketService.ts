@@ -201,14 +201,6 @@ export const marketService = {
     return subscribe(request, signal);
   },
 
-  getCachedCandles(query: CandleQuery): CandlesResponse | null {
-    const key = candleKey(query);
-    const result = candleCache.get(key);
-    if (!result || !isDatasetIdentity(result.data.dataset_identity)) return null;
-    analyticsMemory.touch(budgetKey(key));
-    return result.data;
-  },
-
   invalidateCandles(query?: CandleQuery): void {
     if (query) {
       const key = candleKey(query);

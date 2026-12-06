@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Candle } from '../../types/api';
 import { formatNumber } from '../../utils/format';
+import { Select } from '../common/Select';
+
+const timezones = [{ value: 'exchange', label: 'Exchange' }, { value: 'utc', label: 'UTC' },
+  { value: 'ist', label: 'IST' }, { value: 'local', label: 'Local' }];
 
 export function formatRemaining(milliseconds: number): string {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
@@ -66,27 +70,25 @@ export function CandleCountdown({
         {active && <span>Closes {formatDate(close)}</span>}
         {candle?.provider_observation_at && <span>Observed {formatDate(Date.parse(candle.provider_observation_at))}</span>}
         {active && (
-          <select
+          <Select
             aria-label="Candle close timezone"
-            className="rounded border border-terminal-border bg-terminal-panel px-1 text-terminal-text"
+            className="!min-h-0 !py-0.5 !px-1 text-2xs"
+            menuMinWidth={112}
             value={timezone}
+            options={timezones}
             onChange={(event) => {
               const value = event.target.value;
               localStorage.setItem('tradely.candle-timezone', value);
               setTimezone(value);
             }}
-          >
-            <option value="exchange">Exchange</option>
-            <option value="utc">UTC</option>
-            <option value="ist">IST</option>
-            <option value="local">Local</option>
-          </select>
+          />
         )}
       </div>
       {active && price !== null && (
         <div
           className="pointer-events-none absolute right-0 z-10 grid min-w-12 place-items-center rounded-l bg-terminal-accent px-1 text-2xs font-semibold leading-tight text-white"
-          style={{ top: coordinate == null ? 24 : Math.max(22, coordinate + 12) }}
+          style={{ top: typeof coordinate === 'number' && Number.isFinite(coordinate)
+            ? `clamp(22px, ${coordinate + 12}px, calc(100% - 34px))` : 24 }}
           aria-label="Current price and candle close countdown"
         >
           <span className="num">{formatNumber(price, digits)}</span>

@@ -96,14 +96,16 @@ class CandleRepository:
     def __init__(self, db: Any):
         self.db = db
 
-    def series(self, key: SeriesKey) -> dict:
+    def series(self, key: SeriesKey, connection=None) -> dict:
+        if connection is None:
+            with closing(self.db.connect()) as con, con:
+                return self.series(key, con)
         params = astuple(key)
         where = " AND ".join(f"{column}=?" for column in IDENTITY.split(","))
-        with closing(self.db.connect()) as con, con:
-            row = con.execute(f"SELECT * FROM market_series WHERE {where}", params).fetchone()
-            if row is None:
-                con.execute(f"INSERT OR IGNORE INTO market_series ({IDENTITY}) VALUES (?,?,?,?,?,?,?,?)", params)
-                row = con.execute(f"SELECT * FROM market_series WHERE {where}", params).fetchone()
+        row = connection.execute(f"SELECT * FROM market_series WHERE {where}", params).fetchone()
+        if row is None:
+            connection.execute(f"INSERT OR IGNORE INTO market_series ({IDENTITY}) VALUES (?,?,?,?,?,?,?,?)", params)
+            row = connection.execute(f"SELECT * FROM market_series WHERE {where}", params).fetchone()
         return dict(row)
 
     def coverage(self, series_id: int) -> list[tuple[int, int]]:
@@ -404,8 +406,14 @@ class CandleRepository:
     def diagnostics(self) -> list[dict]:
         with closing(self.db.connect()) as con:
             return [dict(row) for row in con.execute(
-                """SELECT s.*, min(c.opened) earliest_candle, max(c.opened) latest_candle,
+                """SELECT s.*, CASE WHEN coalesce(a.latest,0)>coalesce(b.action_revision,0)
+                          THEN 'pending' ELSE coalesce(b.status,'verified') END price_basis_status,
+                          min(c.opened) earliest_candle, max(c.opened) latest_candle,
                           max(c.closed) latest_completed_close, count(c.opened) candle_count
-                   FROM market_series s LEFT JOIN market_candles c ON s.id=c.series_id
+                   FROM market_series s LEFT JOIN market_price_basis b ON b.series_id=s.id
+                   LEFT JOIN (SELECT instrument_id,max(id) latest FROM market_action_revisions
+                              WHERE kind='stock_splits' GROUP BY instrument_id) a
+                     ON a.instrument_id=s.instrument_id AND s.provider_id='yahoo_finance'
+                   LEFT JOIN market_candles c ON s.id=c.series_id AND c.action_basis=coalesce(b.action_revision,0)
                    GROUP BY s.id ORDER BY s.instrument_id,s.timeframe"""
             )]

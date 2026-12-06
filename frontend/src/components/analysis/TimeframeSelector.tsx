@@ -1,5 +1,5 @@
 import { cn } from '../../utils/format';
-import type { TimeframeOption } from '../../utils/timeframes';
+import { compactTimeframe, type TimeframeOption } from '../../utils/timeframes';
 
 export function TimeframeSelector({
   options,
@@ -25,6 +25,7 @@ export function TimeframeSelector({
             key={option.id}
             type="button"
             role="tab"
+            aria-label={option.label}
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onKeyDown={(event) => {
@@ -50,7 +51,7 @@ export function TimeframeSelector({
                 : 'text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text',
             )}
           >
-            {option.label}
+            {compactTimeframe(option.id)}
           </button>
         );
       })}

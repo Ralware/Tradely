@@ -251,7 +251,10 @@ export function BacktestingPage() {
         title="Backtest Configuration"
         subtitle={`Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Maximum available completed candles · Execution costs included`}
       >
-        <form onSubmit={runBacktest} className="space-y-3">
+        <form onSubmit={runBacktest} className="space-y-3" onInvalid={(event) => {
+          event.preventDefault();
+          if (event.target instanceof HTMLInputElement) setError(event.target.validationMessage);
+        }}>
           <div className="border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wide text-terminal-muted">
             Instrument, Timeframe &amp; Execution Assumptions
           </div>

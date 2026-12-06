@@ -6,7 +6,26 @@ from threading import Lock
 
 import pandas as pd
 
-from app.core.sessions import regular_session_schedule
+from app.core.sessions import exchange_timezone, regular_session_schedule, session_status
+from app.core.timeframes import crypto_close
+
+OPEN_PERIODS = {"daily": "1d", "weekly": "1wk", "monthly": "1mo"}
+
+
+def period_start(day: pd.Timestamp, interval: str) -> pd.Timestamp:
+    return (day - timedelta(days=day.weekday()) if interval == "1wk"
+            else day.replace(day=1) if interval == "1mo" else day)
+
+
+def change_from_open(opened: float | None, low: float | None, high: float | None, price: float | None) -> dict:
+    change = price - opened if price is not None and opened else None
+    span = high - low if high is not None and low is not None else None
+    return {
+        "absolute_change_from_open": change, "percent_change_from_open": change * 100 / opened if change is not None else None,
+        "open_position": (opened - low) / span if opened is not None and span else None,
+        "current_position": (price - low) / span if price is not None and span else None,
+        "direction": "unavailable" if change is None else "above" if change > 0 else "below" if change < 0 else "equal",
+    }
 
 
 def range_distances(price: float | None, low: float | None, high: float | None) -> dict:
@@ -38,6 +57,121 @@ class PriceRanges:
         with self._lock:
             return self._hits
 
+    def open_comparison(self, instrument: dict, now: pd.Timestamp | None = None) -> dict:
+        now = pd.Timestamp.now(tz="UTC") if now is None else now
+        symbol, market, exchange = (instrument[field] for field in ("symbol", "market", "exchange"))
+        timezone = exchange_timezone(market, exchange)
+        day = now.tz_convert(timezone).normalize().tz_localize(None)
+        schedule = regular_session_schedule(market, exchange)
+        if schedule is not None:
+            sessions = schedule.loc[:day]
+            sessions = sessions[sessions.open <= now]
+            day = sessions.index[-1] if len(sessions) else day
+        current_session = schedule.loc[day] if schedule is not None and day in schedule.index else None
+        status = session_status(market, now.to_pydatetime(), exchange)
+        key = self.market.key(symbol, market, exchange, "1d")
+        quote = self.quotes.cached_quote(key.instrument_id) or {}
+        quote_time = pd.to_datetime(quote.get("quote_time"), utc=True, errors="coerce")
+        quote_session = quote.get("provider_session")
+        compatible = (quote.get("provider_symbol") == key.provider_symbol and quote.get("currency") == instrument["currency"]
+                      and quote.get("provider") == instrument.get("provider") and not quote.get("is_stale")
+                      and pd.notna(quote_time) and quote_time <= now + timedelta(seconds=5)
+                      and quote_session == ("market" if market == "crypto" else "regular")
+                      and isinstance(quote.get("price"), (int, float)) and 0 < quote["price"] < float("inf"))
+        if compatible and schedule is not None:
+            quote_day = quote_time.tz_convert(timezone).tz_localize(None).normalize()
+            compatible = quote_day in schedule.index and schedule.loc[quote_day, "open"] <= quote_time <= schedule.loc[quote_day, "close"]
+        periods = {}
+        daily_frame = None
+        daily_forming = None
+        for period, interval in OPEN_PERIODS.items():
+            key = self.market.key(symbol, market, exchange, interval)
+            series, basis = self.market.series_state(key)
+            start = period_start(day, interval)
+            boundary = crypto_close(start, interval)
+            if schedule is None:
+                opened_at, ends_at = start.tz_localize("UTC"), boundary.tz_localize("UTC")
+            else:
+                expected = schedule.loc[start:boundary - timedelta(days=1)]
+                opened_at = expected.open.iloc[0] if len(expected) else None
+                ends_at = expected.close.iloc[-1] if len(expected) else None
+            forming = self.market.forming(key) if basis[1] != "pending" else None
+            current = self.market.repository.recent(series["id"], 3)
+            if interval == "1d":
+                daily_series, daily_basis = series, basis[0]
+                daily_forming = forming
+            matching = current.loc[[period_start(ts.tz_localize(None).normalize(), interval) == start for ts in current.index]]
+            bar = matching.iloc[-1].to_dict() if len(matching) else None
+            observation = ends_at if bar else None
+            is_forming = False
+            freshness = "confirmed" if bar else "unavailable"
+            if (forming and bar is None
+                    and period_start(pd.Timestamp(forming["timestamp"]).tz_localize(None).normalize(), interval) == start):
+                bar = forming
+                # Yahoo reports retrieval separately when the observation clock is unknown.
+                observation = pd.Timestamp(forming["provider_observation_at"]) if forming.get("provider_observation_at") else None
+                freshness = forming["freshness"]
+                if pd.Timestamp(forming["expected_close_at"]) <= now:
+                    freshness = "awaiting_confirmation"
+                elif observation is not None and now - observation > timedelta(seconds=15):
+                    freshness = "reconnecting"
+                is_forming = True
+            coverage = "available" if bar else "unavailable"
+            if bar is None and interval != "1d" and basis[0] == daily_basis and opened_at is not None:
+                # Build a provisional range from the actual first daily opening
+                # when the native period has not arrived yet. A missing first
+                # session cannot supply a higher-timeframe opening price.
+                if daily_frame is None:
+                    daily_frame = self.market.repository.recent(daily_series["id"], 35)
+                left, right = start.tz_localize("UTC"), boundary.tz_localize("UTC")
+                source = daily_frame[(daily_frame.index >= left) & (daily_frame.index < right)]
+                bars = list(source.itertuples())
+                first_day = (expected.index[0] if schedule is not None and len(expected) else start).tz_localize("UTC")
+                if daily_forming and left <= pd.Timestamp(daily_forming["timestamp"]) < right:
+                    live_day = pd.Timestamp(daily_forming["timestamp"])
+                    if not len(source) or live_day > source.index[-1]:
+                        addition = pd.DataFrame([daily_forming], index=[live_day])
+                        bars.extend(addition.itertuples())
+                if bars and bars[0].Index == first_day:
+                    bar = {"open": bars[0].open, "low": min(row.low for row in bars),
+                           "high": max(row.high for row in bars), "close": bars[-1].close}
+                    coverage = "partial"
+                    is_forming = now < ends_at
+                    freshness = "provisional" if schedule is None else "delayed"
+            op, low, high, price = (bar[name] for name in ("open", "low", "high", "close")) if bar else (None,) * 4
+            outside = False
+            low_timestamp = high_timestamp = None
+            within_period = (compatible and opened_at is not None and opened_at <= quote_time
+                             and (quote_time < ends_at if schedule is None else quote_time <= ends_at))
+            if within_period and bar and (observation is None or quote_time >= observation):
+                price, observation, freshness = quote["price"], quote_time, quote["freshness"]
+                if is_forming:
+                    if price < low:
+                        low_timestamp = quote_time.isoformat()
+                    if price > high:
+                        high_timestamp = quote_time.isoformat()
+                    low, high = min(low, price), max(high, price)
+                else:
+                    outside = price < low or price > high
+            periods[period] = {
+                "period": period, "interval": interval, "period_start": opened_at.isoformat() if opened_at is not None else None,
+                "period_end": ends_at.isoformat() if ends_at is not None else None,
+                "open": op, "low": low, "high": high, "current_price": price,
+                **change_from_open(op, low, high, price),
+                "open_timestamp": opened_at.isoformat() if bar and opened_at is not None else None,
+                "low_timestamp": low_timestamp, "high_timestamp": high_timestamp,
+                "current_price_timestamp": observation.isoformat() if observation is not None else None,
+                "provider": key.provider_id, "provider_symbol": key.provider_symbol, "currency": instrument["currency"],
+                "session_policy": key.session_policy, "adjustment_mode": key.adjustment_mode, "is_forming": is_forming,
+                "outside_range": outside, "market_status": status, "freshness_status": freshness,
+                "coverage_status": "partial" if bar and basis[1] == "incomplete" else coverage,
+                "data_revision": series["revision"], "action_basis_revision": basis[0],
+            }
+        return {"instrument_id": key.instrument_id, "currency": instrument["currency"], "provider": instrument.get("provider"),
+                "exchange_timezone": timezone, "market_status": status, "as_of": now.isoformat(), "periods": periods,
+                "session_open": current_session.open.isoformat() if current_session is not None else None,
+                "session_close": current_session.close.isoformat() if current_session is not None else None}
+
     def get(self, instrument: dict, now: pd.Timestamp | None = None) -> dict:
         now = now if now is not None else pd.Timestamp.now(tz="UTC")
         market, exchange, symbol = (instrument[field] for field in ("market", "exchange", "symbol"))
@@ -50,8 +184,6 @@ class PriceRanges:
         schedule = regular_session_schedule(market, exchange)
         timezone = "UTC"
         if schedule is not None:
-            from app.core.sessions import exchange_timezone
-
             timezone = exchange_timezone(market, exchange)
         day = now.tz_convert(timezone).normalize().tz_localize(None)
         today = day.tz_localize("UTC")

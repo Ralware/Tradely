@@ -336,6 +336,11 @@ class QuoteService:
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+    def cached_quote(self, instrument_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            entry = self._cache.get(instrument_id)
+            return _present_quote(entry.quote) if entry else None
+
     def quote_for(
         self, instrument: Instrument | dict[str, Any], *, force: bool = False, active: bool = False,
     ) -> dict[str, Any]:

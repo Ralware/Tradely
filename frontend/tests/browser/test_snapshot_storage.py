@@ -13,7 +13,7 @@ def test_indexeddb_upgrade_and_byte_retention(page, tmp_path):
         "node", "--input-type=module", "-e",
         "import {build} from 'esbuild'; await build({"
         "entryPoints:['src/services/snapshotDatabase.ts'],bundle:true,format:'esm',"
-        "define:{'import.meta.env.VITE_SNAPSHOT_CACHE_MIB':'1'},outfile:process.argv[1]});",
+        "define:{'import.meta.env.VITE_SNAPSHOT_CACHE_MIB':'1','import.meta.env.VITE_API_BASE_URL':'\"\"'},outfile:process.argv[1]});",
         str(output),
     ], cwd=frontend, check=True)
     origin = "http://127.0.0.1:18971"

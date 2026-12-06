@@ -6,6 +6,15 @@ export interface TimeframeOption {
   days: number;
 }
 
+export const DEFAULT_PERSISTENT_INTERVALS = ['1h', '2h', '4h', '1d', '1wk', '1mo'] as const;
+export const isDefaultInterval = (id: string): boolean => DEFAULT_PERSISTENT_INTERVALS.some((interval) => interval === id);
+
+export function compactTimeframe(id: string): string {
+  if (id === '1mo') return '1M';
+  if (id === '1wk') return '1W';
+  return id.endsWith('m') ? id : id.toUpperCase();
+}
+
 const INTERVALS: [string, string, number][] = [
   ['1m', '1 Minute', 5], ['3m', '3 Minutes', 20], ['5m', '5 Minutes', 30],
   ['15m', '15 Minutes', 30], ['30m', '30 Minutes', 30], ['45m', '45 Minutes', 30],

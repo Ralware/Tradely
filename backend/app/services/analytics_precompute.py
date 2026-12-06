@@ -19,7 +19,13 @@ import pandas as pd
 
 from app.core.database import Database
 from app.core.sessions import session_status
-from app.core.timeframes import HISTORY_DAYS, canonical_interval
+from app.core.timeframes import (
+    HISTORY_DAYS,
+    OPTIONAL_CHART_DAYS,
+    WATCHLIST_JOB_TYPES,
+    canonical_interval,
+    persistent_intervals,
+)
 from app.providers.base import get_adjustment_status
 from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
@@ -212,43 +218,46 @@ class AnalyticsPrecompute:
         return str(row["job_id"] if row else job_id)
 
     def enqueue_watchlist(self, *, force: bool = False, periodic: bool = False) -> int:
-        count = 0
-        for instrument in self.db.get_watchlist():
-            identity = instrument.get("instrument_id")
-            if not identity:
-                continue
-            count += self.register_watchlist_instrument(str(identity), force=force, periodic=periodic)["queued"]
-        return count
+        instruments = [instrument for instrument in self.db.get_watchlist() if instrument.get("instrument_id")]
+        if not instruments or not hasattr(self.market_service, "repository"):
+            return sum(self.register_watchlist_instrument(instrument["instrument_id"], force=force, periodic=periodic)["queued"]
+                       for instrument in instruments)
+        with closing(self.db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return sum(self._register_watchlist(instrument, force, periodic, conn)["queued"] for instrument in instruments)
 
     def register_watchlist_instrument(self, instrument_id: str, *, force: bool = False, periodic: bool = False) -> dict[str, Any]:
         """Reconcile one persisted watchlist member without recomputing valid data."""
         instrument = self.db.instrument_for_id(instrument_id)
         if instrument is None:
             raise ValueError(f"Unknown instrument: {instrument_id}")
-        configured = instrument.get("supported_intervals") or []
-        if isinstance(configured, str):
-            try:
-                configured = json.loads(configured)
-            except ValueError:
-                configured = []
+        if not hasattr(self.market_service, "repository"):
+            return self._register_watchlist(instrument, force, periodic)
+        with closing(self.db.connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return self._register_watchlist(instrument, force, periodic, conn)
+
+    def _register_watchlist(self, instrument: dict, force: bool, periodic: bool, conn=None) -> dict[str, Any]:
+        instrument_id = str(instrument["instrument_id"])
         if instrument.get("status") not in {None, "", "active", "listed"}:
             return {"instrument_id": instrument_id, "registered": False, "intervals": [], "reused": 0, "queued": 0}
-        intervals = [value for value in (configured or ("1d", "1wk", "1mo")) if value in HISTORY_DAYS]
+        intervals = persistent_intervals(instrument.get("supported_intervals"))
         queued = reused = 0
         market = instrument["market"]
         exchange = instrument["exchange"]
         repository = getattr(self.market_service, "repository", None)
         now = pd.Timestamp.now(tz="UTC")
+        open_market = market != "crypto" and session_status(market, now.to_pydatetime(), exchange) == "open"
         for interval in intervals:
             due = force
-            if not due and repository is not None:
+            if repository is not None:
                 key = self.market_service.key(instrument["symbol"], market, exchange, interval)
-                series = repository.series(key)
-                if periodic:
+                series = repository.series(key, conn)
+                if periodic and not force:
                     previous = series["last_attempt"]
                     if market == "crypto":
                         delay = 600
-                    elif session_status(market, now.to_pydatetime(), exchange) == "open":
+                    elif open_market:
                         delay = 60 if interval in {"1m", "3m", "5m", "15m", "30m", "45m", "1h", "2h", "4h", "1d"} else 300
                     else:
                         delay = 900
@@ -263,15 +272,25 @@ class AnalyticsPrecompute:
             if not due:
                 reused += 1
                 continue
-            self.enqueue(instrument_id, interval, priority=20 if interval == "1d" else 10,
-                         job_type="WATCHLIST_REFRESH")
+            priority = 20 if interval == "1d" else 10
+            if conn is None:
+                self.enqueue(instrument_id, interval, priority=priority, job_type="WATCHLIST_REFRESH")
+            else:
+                stamp = now.isoformat()
+                inserted = conn.execute(
+                    """INSERT INTO analytics_jobs (job_id,instrument_id,interval,job_type,priority,status,scheduled_at,created_at,updated_at)
+                       SELECT ?,?,?,'WATCHLIST_REFRESH',?,'QUEUED',?,?,? WHERE NOT EXISTS (
+                         SELECT 1 FROM analytics_jobs WHERE instrument_id=? AND interval=? AND status IN ('QUEUED','RUNNING'))""",
+                    (uuid.uuid4().hex, instrument_id, interval, priority, stamp, stamp, stamp, instrument_id, interval),
+                ).rowcount
+                self._record("enqueued" if inserted else "deduplicated")
             queued += 1
         logger.info(
             "[PREFETCH] registration complete instrument=%s reused=%d queued=%d",
             instrument_id, reused, queued,
         )
         return {"instrument_id": instrument_id, "registered": True,
-                "intervals": intervals, "reused": reused, "queued": queued}
+                "intervals": list(intervals), "reused": reused, "queued": queued}
 
     def cancel_watchlist_jobs(self, instrument_id: str) -> int:
         """Cancel queued watchlist-specific jobs while retaining all cached data."""
@@ -288,6 +307,7 @@ class AnalyticsPrecompute:
         worker_id = worker_id or self.worker_id
         now = datetime.now(UTC)
         lease = (now + timedelta(seconds=self.lease_seconds)).isoformat()
+        aged = (now - timedelta(minutes=10)).isoformat()
         with closing(self.db.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             # Recover leases from crashed processes. A live worker renews its
@@ -300,8 +320,9 @@ class AnalyticsPrecompute:
             row = conn.execute(
                 """SELECT * FROM analytics_jobs WHERE status='QUEUED' AND scheduled_at<=?
                    AND (? IS NULL OR (instrument_id LIKE 'crypto:%') = ?)
-                   ORDER BY CASE WHEN created_at<? THEN 0 ELSE 1 END, priority DESC,created_at LIMIT 1""",
-                (now.isoformat(), crypto_only, crypto_only, (now - timedelta(minutes=10)).isoformat())
+                   ORDER BY CASE WHEN created_at<? THEN 0 ELSE 1 END,
+                            CASE WHEN created_at<? THEN 0 ELSE -priority END, created_at LIMIT 1""",
+                (now.isoformat(), crypto_only, crypto_only, aged, aged)
             ).fetchone()
             if row is None:
                 conn.commit()
@@ -368,9 +389,9 @@ class AnalyticsPrecompute:
         heartbeat = self._lease_heartbeat(job_id, worker_id)
         started = time.perf_counter()
         try:
-            if job_type in {"INITIAL_COMPUTATION", "WATCHLIST_PREFETCH", "WATCHLIST_REFRESH"}:
-                watched = any(item.get("instrument_id") == job["instrument_id"] for item in self.db.get_watchlist())
-                if not watched:
+            if job_type in WATCHLIST_JOB_TYPES:
+                watched = next((item for item in self.db.get_watchlist() if item.get("instrument_id") == job["instrument_id"]), None)
+                if not watched or job["interval"] not in persistent_intervals(watched.get("supported_intervals")):
                     with closing(self.db.connect()) as conn, conn:
                         conn.execute(
                             "UPDATE analytics_jobs SET status='CANCELLED',lease_until=NULL,updated_at=? WHERE job_id=?",
@@ -379,6 +400,12 @@ class AnalyticsPrecompute:
                     self._record("cancelled")
                     return True
             identity = (str(job["instrument_id"]), str(job["interval"]))
+            if job_type == "LIVE_REFRESH" and not getattr(self, "live_view_required", lambda *_: False)(*identity):
+                with closing(self.db.connect()) as conn, conn:
+                    conn.execute("UPDATE analytics_jobs SET status='CANCELLED',lease_until=NULL,updated_at=? WHERE job_id=?",
+                                 (_now(), job_id))
+                self._record("cancelled")
+                return True
             with self._snapshot_load_lock(identity):
                 persistent = hasattr(self.market_service, "repository")
                 existing = self.get_snapshot(*identity) if not persistent else None
@@ -393,11 +420,11 @@ class AnalyticsPrecompute:
                     self._compute_and_publish(
                         *identity,
                         bypass_cache=job_type == "FULL_REFRESH",
-                        refresh_latest=job_type == "WATCHLIST_REFRESH",
+                        refresh_latest=job_type in {"WATCHLIST_REFRESH", "SERIES_REFRESH", "LIVE_REFRESH"},
                     )
             with closing(self.db.connect()) as conn, conn:
                 conn.execute(
-                    "UPDATE analytics_jobs SET status='COMPLETED',completed_at=?,lease_until=NULL,updated_at=? WHERE job_id=?",
+                    "UPDATE analytics_jobs SET status='COMPLETED',completed_at=?,lease_until=NULL,last_error=NULL,updated_at=? WHERE job_id=?",
                     (_now(), _now(), job_id),
                 )
             self._record("completed")
@@ -440,6 +467,8 @@ class AnalyticsPrecompute:
         days = HISTORY_DAYS[interval]
         repository = getattr(self.market_service, "repository", None)
         if repository is not None:
+            if not bypass_cache:
+                days = OPTIONAL_CHART_DAYS.get(interval, days)
             series_key = self.market_service.key(instrument["symbol"], instrument["market"], instrument["exchange"], interval)
             series = repository.series(series_key)
             days = max(days, repository.requested_history(series["id"]))
@@ -796,17 +825,9 @@ class AnalyticsPrecompute:
         seen: set[tuple[str, str]] = set()
         for instrument in watchlist:
             instrument_id = instrument.get("instrument_id")
-            if not instrument_id:
+            if not instrument_id or instrument.get("status") not in {None, "", "active", "listed"}:
                 continue
-            configured = instrument.get("supported_intervals")
-            if isinstance(configured, str):
-                try:
-                    configured = json.loads(configured)
-                except ValueError:
-                    configured = []
-            for interval in configured or ("1d", "1wk", "1mo"):
-                if interval not in HISTORY_DAYS:
-                    continue
+            for interval in persistent_intervals(instrument.get("supported_intervals")):
                 identity = (str(instrument_id), str(interval))
                 if identity not in seen:
                     seen.add(identity)

@@ -217,7 +217,7 @@ def health() -> dict[str, Any]:
     checkout = hashlib.sha256((path.lower() if os.name == "nt" else path).encode()).hexdigest()
     return {"status": "ok", "application": "Tradely", "mode": "private-single-user", "ai": False,
             "paper_trading": False, "order_execution": False, "access_policy": "loopback", "market_data_version": 2,
-            "checkout_id": checkout, "launch_protocol": 3,
+            "checkout_id": checkout, "launch_protocol": 4,
             "timestamp": datetime.now(UTC).isoformat()}
 
 
@@ -341,21 +341,45 @@ def market_synchronization(request: Request) -> dict[str, Any]:
     market = request.app.state.market_service
     watched = {row["instrument_id"] for row in request.app.state.db.get_watchlist()}
     series = [row for row in market.repository.diagnostics() if row["instrument_id"] in watched]
-    return {"watchlist_count": len(watched), "series": series, "metrics": market.metrics(),
+    engine = request.app.state.analytics_precompute
+    queue = engine.status()
+    cached = {(row["instrument_id"], row["timeframe"]): row for row in series
+              if row["adjustment_mode"] in {"unadjusted", "split_adjusted"}}
+    required = []
+    for item in engine.manifest()["items"]:
+        row = cached.get((item["instrument_id"], item["interval"]), {})
+        failure = row.get("last_error") or item.get("last_error")
+        status = ("RATE LIMITED" if failure and re.search(r"rate limit|cooldown|429|418", failure, re.I)
+                  else "FAILED" if failure and item["status"] != "RUNNING"
+                  else "READY" if item["status"] == "READY" and row.get("last_success")
+                  and row.get("candle_count") and row.get("price_basis_status") != "pending"
+                  else "RUNNING" if item["status"] == "RUNNING" else "PENDING")
+        required.append({**row, "instrument_id": item["instrument_id"], "timeframe": item["interval"],
+                         "status": status, "last_error": failure})
+    counts = {state.lower().replace(" ", "_"): sum(row["status"] == state for row in required)
+              for state in ("READY", "PENDING", "RUNNING", "FAILED", "RATE LIMITED")}
+    return {"watchlist_count": len(watched), "series": series, "required": required,
+            "progress": {"total": len(required), **counts, "enabled": queue["scheduler_running"]},
+            "metrics": market.metrics(),
             "stream": request.app.state.market_stream.status(),
             "price_range_cache_hits": request.app.state.price_ranges.cache_hits,
             "backtest_cache": backtest_cache.info(), "technical_rating_cache": technical_rating_cache.info(),
-            "queue": request.app.state.analytics_precompute.status(),
+            "queue": queue,
             "database_bytes": request.app.state.db.file_path.stat().st_size}
 
 
 @router.post("/market/synchronization")
 def synchronize_market(request: Request, instrument_id: str | None = None, interval: str | None = None,
-                       rebuild: bool = False, verify: bool = False,
+                       rebuild: bool = False, verify: bool = False, retry_failed: bool = False,
                        days: int | None = Query(None, ge=1, le=3650)) -> dict[str, Any]:
     engine = request.app.state.analytics_precompute
     if days is not None and (instrument_id is None or interval is None):
         raise HTTPException(status_code=422, detail="Select a series to extend its history.")
+    if retry_failed and instrument_id is None:
+        failed = [item for item in market_synchronization(request)["required"] if item["status"] in {"FAILED", "RATE LIMITED"}]
+        for item in failed:
+            engine.enqueue(item["instrument_id"], item["timeframe"], priority=25, job_type="WATCHLIST_REFRESH")
+        return {"queued": len(failed)}
     if instrument_id is None:
         return {"queued": engine.enqueue_watchlist(force=not verify, periodic=verify)}
     instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
@@ -371,7 +395,7 @@ def synchronize_market(request: Request, instrument_id: str | None = None, inter
         series = repository.series(key)
         repository.request_history(series["id"], days)
     return {"job_id": engine.enqueue(instrument_id, key.timeframe, priority=50,
-                                    job_type="FULL_REFRESH" if rebuild else "WATCHLIST_REFRESH"),
+                                    job_type="FULL_REFRESH" if rebuild else "SERIES_REFRESH"),
             "requested_history_days": days}
 
 
@@ -382,6 +406,12 @@ def market_price_ranges(request: Request, instrument_id: str) -> dict[str, Any]:
         return request.app.state.price_ranges.get(instrument)
     except (ProviderError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/open-comparison/{instrument_id}")
+def market_open_comparison(request: Request, instrument_id: str) -> dict[str, Any]:
+    instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
+    return request.app.state.price_ranges.open_comparison(instrument)
 
 
 @router.get("/market/dataset")
@@ -398,13 +428,25 @@ def market_dataset(request: Request, instrument_id: str, interval: str = "1d",
 
 
 @router.get("/market/live-candle")
-def market_live_candle(request: Request, instrument_id: str, interval: str = "1d") -> dict[str, Any]:
+def market_live_candle(request: Request, instrument_id: str, interval: str = "1d",
+                       viewer: str | None = Query(None, pattern=r"^[a-zA-Z0-9-]{8,64}$"),
+                       include_comparison: bool = False) -> dict[str, Any]:
     instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
     market = request.app.state.market_service
     try:
-        return market.live_candle(instrument, interval)
+        state = market.live_candle(instrument, interval)
+        if viewer:
+            request.app.state.market_stream.retain_view(viewer, instrument, interval)
+        if include_comparison:
+            state["comparison"] = request.app.state.price_ranges.open_comparison(instrument)
+        return state
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/market/live-subscription", status_code=204)
+def release_live_subscription(request: Request, viewer: str = Query(pattern=r"^[a-zA-Z0-9-]{8,64}$")) -> None:
+    request.app.state.market_stream.release_view(viewer)
 
 
 @router.get("/market/provisional-rating")
@@ -500,7 +542,9 @@ def candles(
         )}, "dataset_revision": frame.attrs.get("data_revision")},
         "server_time": datetime.now(UTC).isoformat(), "coverage": frame.attrs.get("coverage"),
         "coverage_quality": quality, "gap_repair_status": frame.attrs.get("gap_repair_status"),
+        "requested_coverage": frame.attrs.get("requested_coverage"),
         "scanned_coverage": frame.attrs.get("coverage"),
+        "provider_available_since": frame.attrs.get("provider_available_since"),
         "verified_available": {"first": frame.index[0].isoformat(), "last": latest.isoformat(), "count": len(frame)},
         "action_basis_revision": frame.attrs.get("action_basis_revision"),
         "price_basis_status": frame.attrs.get("price_basis_status"), "price_basis_warning": frame.attrs.get("price_basis_warning"),

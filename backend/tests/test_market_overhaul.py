@@ -8,7 +8,7 @@ import pytest
 from app.core.candle_repository import COLUMNS, epoch
 from app.core.config import Settings
 from app.core.models import WatchlistItem
-from app.core.timeframes import BINANCE_TIMEFRAMES, YAHOO_TIMEFRAMES
+from app.core.timeframes import DEFAULT_PERSISTENT_INTERVALS
 from app.providers.base import ProviderError, ProviderRateLimited
 from app.providers.binance import BinanceProvider
 from app.providers.yahoo_finance import YahooFinanceProvider
@@ -198,7 +198,7 @@ def test_stream_updates_cumulative_volume_and_only_persists_confirmed_bars(tmp_p
     service.close()
 
 
-def test_watchlist_enqueues_every_supported_series_and_retains_removed_history(tmp_path):
+def test_watchlist_enqueues_default_series_only_and_retains_removed_history(tmp_path):
     service = MarketService(Settings(database_path=str(tmp_path / "watchlist.sqlite3"), _env_file=None))
     db = service.repository.db
     btc = db.resolve_instrument("BTCUSDT", "crypto", exchange="BINANCE")
@@ -206,7 +206,7 @@ def test_watchlist_enqueues_every_supported_series_and_retains_removed_history(t
     for item in (btc, stock):
         db.add_watchlist(WatchlistItem(instrument_id=item.instrument_id))
     queue = AnalyticsPrecompute(db, service)
-    expected = len(BINANCE_TIMEFRAMES) + len(YAHOO_TIMEFRAMES)
+    expected = 2 * len(DEFAULT_PERSISTENT_INTERVALS)
     assert queue.enqueue_watchlist() == expected
     queue.enqueue_watchlist()
     assert queue.status()["jobs"] == {"QUEUED": expected}
@@ -332,6 +332,7 @@ def test_worker_repairs_durable_gap_only_after_observation_is_returned(tmp_path,
     now = pd.Timestamp.now(tz="UTC")
     index = pd.date_range(now.floor("D") - pd.Timedelta(days=3), periods=3, freq="D")
     original = pd.DataFrame([[100, 105, 90, 103, 10]] * 3, columns=COLUMNS, index=index)
+    original.attrs["close_times"] = {ts.isoformat(): (ts + pd.Timedelta(days=1)).isoformat() for ts in index}
     series = service.repository.series(key)
     left, right = epoch(index[0]), epoch(now)
     gap = (epoch(index[1]), epoch(index[2]), "missing_observations", 1)
@@ -361,7 +362,7 @@ def test_expired_yahoo_gap_is_retired_and_holiday_is_not_missing(tmp_path):
     left, right = epoch(labels[0]), epoch(labels[-1] + pd.Timedelta(days=1))
     assert not service._coverage_issues(frame, frame, "global", "NASDAQ", "1d", left, right,
                                          pd.Timestamp("2025-11-29T00:00:00Z"))
-    service.repository.merge(series["id"], frame, source="Yahoo Finance", coverage=(left, right),
+    service.repository.merge(series["id"], frame.iloc[:0], source="Yahoo Finance", coverage=(left, right),
                              issues=((left, left + 300_000, "missing_observations", 1),))
     # Use a gap outside the represented rows so the ingest cannot repair it immediately.
     with service.repository.db.connect() as con:
@@ -419,8 +420,8 @@ def test_api_lifespan_starts_the_watchlist_worker_without_chart_requests(tmp_pat
     with TestClient(api):
         status = queue.status()
         assert status["scheduler_running"]
-        assert sum(status["jobs"].values()) == len(BINANCE_TIMEFRAMES)
-        assert len(market.repository.diagnostics()) == len(BINANCE_TIMEFRAMES)
+        assert sum(status["jobs"].values()) == len(DEFAULT_PERSISTENT_INTERVALS)
+        assert len(market.repository.diagnostics()) == len(DEFAULT_PERSISTENT_INTERVALS)
     assert not queue.status()["scheduler_running"]
 
 
@@ -485,6 +486,7 @@ def test_intraday_split_hides_expired_prices_in_native_and_derived_series(tmp_pa
     recent_session = schedule[schedule.close < now - pd.Timedelta(hours=1)].iloc[-1]
     old_open = recent_session.open - pd.Timedelta(days=100)
     old = pd.DataFrame([[100, 103, 99, 102, 10]], columns=COLUMNS, index=pd.DatetimeIndex([old_open]))
+    old.attrs["close_times"] = {old_open.isoformat(): (old_open + pd.Timedelta(minutes=45)).isoformat()}
     keys = [service.key("AAPL", "global", "NASDAQ", interval) for interval in ("15m", "45m")]
     for key in keys:
         row = repo.series(key)
@@ -495,7 +497,8 @@ def test_intraday_split_hides_expired_prices_in_native_and_derived_series(tmp_pa
 
     index = pd.date_range(recent_session.open, periods=6, freq="15min")
     new = pd.DataFrame([[50, 52, 49, 51, 10]] * 6, columns=COLUMNS, index=index)
-    new.attrs["observed_at"] = now.isoformat()
+    new.attrs.update(observed_at=now.isoformat(),
+                     close_times={ts.isoformat(): (ts + pd.Timedelta(minutes=15)).isoformat() for ts in index})
     monkeypatch.setattr(service.yahoo, "fetch_candles", lambda *_, **__: new.copy())
     derived, _ = service.candles("AAPL", market="global", exchange="NASDAQ", interval="45m", days=60,
                                  full_history=False, refresh_latest=True)

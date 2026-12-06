@@ -23,7 +23,7 @@ interface BadgeProps {
 export function Badge({ tone = 'neutral', children, className, dot = false, title }: BadgeProps) {
   return (
     <span
-      tabIndex={0} data-tooltip={title}
+      tabIndex={title ? 0 : undefined} data-tooltip={title}
       className={cn(
         'inline-flex items-center gap-1 rounded border px-1.5 text-2xs font-medium leading-4',
         tones[tone],

@@ -1,7 +1,10 @@
 """End-to-end checks against the production bundle and isolated FastAPI process."""
+import json
+import os
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
@@ -508,7 +511,7 @@ def test_chart_header_shows_white_ohlc_and_enabled_indicator_values(page, site):
     finally:
         for kind, values in initial.items():
             assert page.request.post(endpoint + "/" + kind, data={"changes": values}).ok
-def test_binance_countdown_and_price_ranges_survive_timeframe_switch(page, site):
+def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, site):
     from app.main import app
 
     now_ms = int(datetime.now(UTC).timestamp() * 1000)
@@ -518,21 +521,88 @@ def test_binance_countdown_and_price_ranges_survive_timeframe_switch(page, site)
         "k": {"s": "BTCUSDT", "i": "1d", "t": start, "T": start + 86_400_000 - 1, "x": False,
               "o": "130", "h": "134", "l": "126", "c": "131", "v": "400"},
     })
+    day = datetime.fromtimestamp(start / 1_000, UTC)
+    week = day - timedelta(days=day.weekday())
+    month = day.replace(day=1)
+    next_month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
+    for interval, opened, closed, price in (("1wk", week, week + timedelta(days=7), "133"),
+                                             ("1mo", month, next_month, "131")):
+        assert app.state.market_stream.ingest("BTCUSDT", interval, {"s": "BTCUSDT", "E": now_ms,
+            "k": {"s": "BTCUSDT", "i": "1w" if interval == "1wk" else "1M", "x": False,
+                  "t": int(opened.timestamp() * 1000), "T": int(closed.timestamp() * 1000) - 1,
+                  "o": price, "h": "140", "l": "120", "c": "131", "v": "400"}})
     page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT")
-    panel = page.get_by_role("region", name="Price ranges")
-    expect(panel.get_by_role("heading", name="Daily range")).to_be_visible(timeout=15_000)
+    panel = page.get_by_role("region", name="Open Price Comparison")
+    daily = panel.get_by_role("article", name="Daily")
+    opening = daily.get_by_text(re.compile(r"^Open 130(?:\.0+)?$"))
+    expect(opening).to_be_visible(timeout=15_000)
     countdown = page.get_by_test_id("candle-countdown")
     expect(countdown).to_be_visible(timeout=15_000)
     initial = countdown.inner_text()
     expect(countdown).not_to_have_text(initial, timeout=3500)
-    page.get_by_role("combobox", name="Candle close timezone").select_option("ist")
+    timezone = page.get_by_role("combobox", name="Candle close timezone")
+    timezone.click()
+    page.get_by_role("option", name="IST", exact=True).click()
     expect(page.get_by_text(re.compile(r"Closes .*(IST|GMT\+5:30)"))).to_be_visible()
-    panel.get_by_text("Period and overlay", exact=True).last.click()
     chart = page.get_by_label("Price chart", exact=True)
+    price_badge = page.get_by_label("Current price and candle close countdown")
+    assert price_badge.bounding_box()["y"] + price_badge.bounding_box()["height"] <= chart.bounding_box()["y"] + chart.bounding_box()["height"]
     before = chart.screenshot()
-    panel.get_by_role("checkbox", name="Show trailing 52 weeks high and low").check()
+    panel.get_by_role("button", name="Overlay daily high and low").click()
     page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     assert chart.screenshot() != before
-    panel.get_by_role("combobox", name="Yearly range definition").select_option("year_to_date")
+    layout = page.locator(".tv-technicals")
+    assert layout.evaluate("node => {const s = ['.tv-instrument-heading','.tv-price-chart','.open-comparison',"
+                           "'[aria-label=\"Market sync\"]','.tv-rating-overview'].map(key => node.querySelector(key).offsetTop);"
+                           "return s.every((value,i) => i===0 || value>s[i-1]);}")
+    expect(panel).to_have_count(1)
+    expect(page.get_by_role("region", name="Market sync")).to_have_count(1)
+    expect(page.get_by_role("tablist", name="Timeframe").get_by_role("tab")).to_have_text(["1H", "2H", "4H", "1D", "1W", "1M"])
+    expect(daily.get_by_test_id("open-range-reference")).to_have_css("left", re.compile(r".+px"))
+    assert daily.get_by_test_id("open-range-reference").evaluate("node => node.style.left") == "50%"
+    assert daily.get_by_test_id("open-range-fill").evaluate("node => node.style.width") == "12.5%"
+    expect(panel.get_by_role("article", name="Weekly").get_by_test_id("open-range-fill")).to_have_css(
+        "background-color", "rgb(255, 255, 255)")
+    assert daily.get_by_test_id("open-range-fill").evaluate("node => getComputedStyle(node).backgroundColor") != "rgb(255, 255, 255)"
+    expect(panel.get_by_role("article", name="Monthly").get_by_test_id("open-range-fill")).to_have_count(0)
+    assert not daily.locator(".open-comparison-track .rounded-full").count()
+    if output := os.environ.get("TRADELY_BROWSER_VISUAL_OUTPUT"):
+        page.set_viewport_size({"width": 1440, "height": 1050})
+        panel.scroll_into_view_if_needed()
+        page.screenshot(path=Path(output) / "open-comparison.png")
+    received_at = int(datetime.now(UTC).timestamp() * 1000)
+    instrument = app.state.db.instrument_for_id("crypto:BINANCE:BTCUSDT")
+    trade_start = time.perf_counter()
+    assert app.state.market_stream.ingest_trade(instrument, {"s": "BTCUSDT", "e": "aggTrade", "T": received_at, "p": "145"})
+    expect(daily.get_by_text(re.compile(r"^High 145(?:\.0+)?$"))).to_be_visible(timeout=7000)
+    trade_ms = (time.perf_counter() - trade_start) * 1000
+    expect(opening).to_be_visible()
+    default_start = time.perf_counter()
     page.get_by_role("tab", name="1 Hour", exact=True).click()
-    expect(panel.get_by_role("combobox", name="Yearly range definition")).to_have_value("year_to_date")
+    expect(page.locator(".tv-price-chart").get_by_text(re.compile(r"^1 Hour.*Bars$"))).to_be_visible(timeout=10_000)
+    default_ms = (time.perf_counter() - default_start) * 1000
+    expect(panel.get_by_role("button", name="Overlay daily high and low")).to_have_attribute("aria-pressed", "true")
+    expect(opening).to_be_visible()
+    extra = page.get_by_role("combobox", name="Add interval")
+    extra.focus()
+    extra.press("Enter")
+    expect(page.get_by_role("option", name="1 Minute", exact=True)).to_be_visible()
+    expect(page.get_by_role("option", name="1 Hour", exact=True)).to_have_count(0)
+    optional_start = time.perf_counter()
+    page.get_by_role("option", name="1 Minute", exact=True).click()
+    expect(page.get_by_role("tab", name="1 Minute", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.locator(".tv-price-chart").get_by_text(re.compile(r"^1 Minute.*Bars$"))).to_be_visible(timeout=10_000)
+    optional_ms = (time.perf_counter() - optional_start) * 1000
+    if output:
+        (Path(output) / "comparison-browser-performance.json").write_text(json.dumps({
+            "shared_trade_update_ms": round(trade_ms, 1), "default_chart_switch_ms": round(default_ms, 1),
+            "optional_chart_switch_ms": round(optional_ms, 1),
+        }), encoding="utf-8")
+    page.reload()
+    expect(page.get_by_role("tab", name="1 Minute", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Remove 1 Minute interval").click()
+    expect(page.get_by_role("tab", name="1 Minute", exact=True)).to_have_count(0)
+    expect(page.get_by_role("tab", name="1 Day", exact=True)).to_have_attribute("aria-selected", "true")
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(panel.get_by_role("article")).to_have_count(3)
+    assert panel.evaluate("node => node.scrollWidth <= node.clientWidth + 1")

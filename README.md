@@ -64,9 +64,9 @@ These are examples, not an exhaustive exchange or symbol list. Instrument suppor
 
 ### Prerequisites
 
-- Python **3.11–3.14**, with `pip` and virtual environment support.
-- Node.js and npm. **Node.js 22.12+** is recommended for compatibility with Vite 7.
-- Git and an internet connection. The Linux/macOS launcher also uses `curl`.
+- Python **3.11–3.14**, with virtual environment support. The launcher prefers **3.12**.
+- Node.js **22.12+** with npm.
+- Git and an internet connection for first-time installation and market data.
 
 Clone the repository:
 
@@ -83,7 +83,7 @@ From Command Prompt or PowerShell in the project directory:
 .\run.bat
 ```
 
-The launcher prepares the Python environment, installs required dependencies, starts the loopback API and frontend, and recognizes compatible running services. It can reuse compatible running services.
+The launcher verifies both dependency environments, then starts or reuses the loopback API and frontend for this checkout. A healthy repeat launch skips installation. Both launchers accept `--bootstrap-only` and `--smoke`. See [Startup recovery](docs/STARTUP_RECOVERY.md) and [Dependency management](docs/DEPENDENCY_MANAGEMENT.md).
 
 Open **http://localhost:5173**. Tradely opens directly on this computer. FastAPI listens on port **8001**.
 
@@ -240,11 +240,11 @@ Tradely/
 
 On startup the backend initialises or migrates SQLite, loads the instrument catalogue, performs configured maintenance and backups, registers watchlist analytics jobs and starts analytics/news workers. On graceful shutdown it stops workers, checkpoints the database if configured, performs a configured backup and closes provider connections.
 
-Adding an instrument to the watchlist schedules supported timeframe preparation. Workers claim durable SQLite jobs with leases, fetch and validate candles, calculate indicators and ratings, and publish compressed, checksummed snapshots. The browser hydrates prepared snapshots into IndexedDB and memory. Valid cache hits avoid unnecessary recomputation; a stale or missing snapshot may trigger the synchronous on-demand analytics endpoint. Chart polling and reconciliation update recent bars separately from full-history preparation.
+Adding an instrument to the watchlist queues its supported default timeframes. The defaults are 1H, 2H, 4H, 1D, 1W and 1M in that order, with 1D selected for a new chart. Add Interval opens supported extras on demand. Workers claim durable SQLite jobs, validate candles and publish checksummed snapshots. The browser validates cached snapshots against the backend dataset identity before reusing them.
 
 ## Market data and freshness
 
-Crypto resolves to Binance Spot. Indian and international equities resolve to Yahoo Finance. A watchlist scan starts with the backend and queues all supported intervals. Sync runs while the backend is active. Current charts read a local candle endpoint, and prepared historical charts and backtests share confirmed SQLite data.
+Crypto resolves to Binance Spot. Indian and international equities resolve to Yahoo Finance. Default watchlist synchronization runs with the backend, and prepared analytics and backtests share confirmed SQLite data. Below the main chart, Open Price Comparison shows each active daily, weekly and monthly open against the latest compatible price. The Market Sync waveform shows the ratio of verified ready series to required watchlist series. See [Open Price Comparison](docs/OPEN_PRICE_COMPARISON.md) and [Watchlist synchronization](docs/WATCHLIST_SYNCHRONIZATION.md).
 
 - Binance streams carry cumulative OHLCV and explicit finality. REST reconciles missed history. No credentials are needed.
 - Yahoo Finance supplies delayed regular-session quotes and split-adjusted historical prices by default. Cash dividends and splits are recorded separately. Total-return candles use an explicit adjustment mode.
@@ -394,6 +394,7 @@ The main API is under `/api`. The following groups summarise implemented routes;
 | GET/POST | `/api/market/synchronization` | Watchlist series progress and refresh requests |
 | GET | `/api/market/live-candle` | SQLite confirmed tail, forming observation, calendar status and server time |
 | GET | `/api/market/price-ranges/{instrument_id}` | Daily, monthly and annual range statistics |
+| GET | `/api/market/open-comparison/{instrument_id}` | Daily, weekly and monthly opens, extrema and latest compatible prices |
 | GET | `/api/instruments/search` | Search catalogue and provider |
 | GET | `/api/instruments/resolve` | Resolve canonical identity |
 | GET | `/api/instruments/{instrument_id}` | Instrument metadata |

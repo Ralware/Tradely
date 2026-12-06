@@ -13,13 +13,16 @@ interface SelectProps {
   id?: string;
   name?: string;
   value: string;
+  placeholder?: string;
+  menuMinWidth?: number;
   disabled?: boolean;
   'aria-label'?: string;
-  options: Array<{ value: string; label: string }>;
+  options: Array<{ value: string; label: string; hint?: string; group?: string; disabled?: boolean }>;
   onChange: (event: { target: { value: string } }) => void;
 }
 
-export function Select({ label, hint, error, wrapperClassName, className, id, name, value, options, disabled, onChange, ...rest }: SelectProps) {
+export function Select({ label, hint, error, wrapperClassName, className, id, name, value, options, disabled,
+  placeholder, menuMinWidth, onChange, ...rest }: SelectProps) {
   const uid = useId();
   const controlId = id ?? uid;
   const listId = `${controlId}-options`;
@@ -36,9 +39,12 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
     const position = () => {
       const box = trigger.current!.getBoundingClientRect();
       const below = window.innerHeight - box.bottom - 12;
-      const height = Math.min(240, options.length * 34 + 8);
+      const height = Math.min(240, options.length * 42 + 8);
       const above = below < height && box.top > below;
-      setRect({ left: Math.min(box.left, window.innerWidth - box.width - 8), top: above ? Math.max(8, box.top - height - 4) : box.bottom + 4, width: box.width, maxHeight: above ? Math.min(height, box.top - 12) : Math.min(height, below) });
+      const menuWidth = Math.min(window.innerWidth - 16, Math.max(box.width, menuMinWidth ?? 0));
+      setRect({ left: Math.max(8, Math.min(box.left, window.innerWidth - menuWidth - 8)),
+        top: above ? Math.max(8, box.top - height - 4) : box.bottom + 4, width: menuWidth,
+        maxHeight: above ? Math.min(height, box.top - 12) : Math.min(height, below) });
     };
     const outside = (event: PointerEvent) => {
       if (!trigger.current?.contains(event.target as Node) && !list.current?.contains(event.target as Node)) setOpen(false);
@@ -52,11 +58,12 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
       window.removeEventListener('scroll', position, true);
       document.removeEventListener('pointerdown', outside);
     };
-  }, [open, options.length]);
+  }, [open, options.length, menuMinWidth]);
   useLayoutEffect(() => { if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [open, active, listId]);
 
   function choose(index: number) {
-    if (options[index]) onChange({ target: { value: options[index].value } });
+    if (!options[index] || options[index].disabled) return;
+    onChange({ target: { value: options[index].value } });
     setOpen(false);
     trigger.current?.focus();
   }
@@ -90,14 +97,19 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
           if (index >= 0) { setActive(index); setOpen(true); }
         }
       }}>
-      <span className="truncate">{options[selected]?.label ?? value}</span><Icon name="chevronDown" size={12} />
+      <span className="truncate">{!value && placeholder ? placeholder : options[selected]?.label ?? value}</span><Icon name="chevronDown" size={12} />
     </button>
     {error || hint ? <p id={`${controlId}-hint`} role={error ? 'alert' : undefined} className={cn('mt-1 text-2xs', error ? 'text-terminal-red' : 'text-terminal-muted')}>{error || hint}</p> : null}
     {open && createPortal(<div ref={list} id={listId} role="listbox" aria-label={label ?? rest['aria-label']} className="floating-menu fixed z-[100] overflow-y-auto" style={rect} onMouseDown={event => event.preventDefault()}>
-      {options.map((option, index) => <div key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value}
-        onPointerMove={() => setActive(index)} onClick={() => choose(index)}
-        className={cn('flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5', index === active && 'bg-terminal-hover', option.value === value && 'text-terminal-accent')}>
-        {option.label}{option.value === value ? <Icon name="check" size={12} /> : null}
+      {options.map((option, index) => <div key={option.value}>
+        {option.group && options[index - 1]?.group !== option.group && <div aria-hidden="true" className="px-2 pt-1 text-2xs text-terminal-muted">{option.group}</div>}
+        <div id={`${listId}-${index}`} role="option" aria-selected={option.value === value} aria-disabled={option.disabled}
+          onPointerMove={() => setActive(index)} onClick={() => choose(index)}
+          className={cn('flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5',
+            index === active && 'bg-terminal-hover', option.value === value && 'text-terminal-accent', option.disabled && 'opacity-50')}>
+          {option.label}{option.hint && <span className="text-2xs text-terminal-muted">{option.hint}</span>}
+          {option.value === value ? <Icon name="check" size={12} /> : null}
+        </div>
       </div>)}
     </div>, trigger.current?.closest('dialog[open]') ?? document.body)}
   </div>;

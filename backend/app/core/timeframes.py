@@ -14,6 +14,23 @@ HISTORY_DAYS = {
     "12h": 1825, "1d": 3650, "3d": 3650, "1wk": 3650, "1mo": 3650,
 }
 
+DEFAULT_PERSISTENT_INTERVALS = ("1h", "2h", "4h", "1d", "1wk", "1mo")
+WATCHLIST_JOB_TYPES = ("INITIAL_COMPUTATION", "WATCHLIST_PREFETCH", "WATCHLIST_REFRESH")
+OPTIONAL_CHART_DAYS = {"1m": 5, "3m": 20, "5m": 30, "15m": 30, "30m": 30, "45m": 30,
+                       "6h": 365, "8h": 365, "12h": 365, "3d": 3650}
+
+
+def persistent_intervals(configured: list[str] | str | None) -> tuple[str, ...]:
+    if isinstance(configured, str):
+        import json
+
+        try:
+            configured = json.loads(configured)
+        except ValueError:
+            configured = None
+    supported = configured if isinstance(configured, list) and configured else ("1d", "1wk", "1mo")
+    return tuple(interval for interval in DEFAULT_PERSISTENT_INTERVALS if interval in supported)
+
 
 @dataclass(frozen=True)
 class TimeframeCapability:

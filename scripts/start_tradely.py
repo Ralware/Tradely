@@ -25,7 +25,7 @@ from bootstrap_environment import (
     startup_lock,
 )
 
-LAUNCH_PROTOCOL = 3
+LAUNCH_PROTOCOL = 4
 
 
 def checkout_id(root: Path) -> str:

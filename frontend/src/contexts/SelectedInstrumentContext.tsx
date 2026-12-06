@@ -33,6 +33,11 @@ export interface SelectedQuote {
   volume: number | null;
   source: string;
   freshness?: string;
+  instrumentId: string;
+  providerSymbol?: string | null;
+  currency: string;
+  providerSession?: string | null;
+  observationAt?: string | null;
   asOf: string | null;
   isStale: boolean;
   isAdjusted: boolean | null;
@@ -606,6 +611,11 @@ export function SelectedInstrumentProvider({
       volume: live.volume,
       source: live.provider,
       freshness: live.freshness,
+      instrumentId: live.instrument_id,
+      providerSymbol: live.provider_symbol,
+      currency: live.currency,
+      providerSession: live.provider_session,
+      observationAt: live.quote_time,
       asOf: live.quote_time ?? live.retrieved_at,
       isStale: live.is_stale,
       isAdjusted: live.is_adjusted ?? null,

@@ -27,7 +27,7 @@ from app.core.models import (
 )
 from app.services.portfolio import Ledger, build_ledger
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 # Persisted accounting values are duplicated as canonical decimal strings. The
 # original REAL columns remain in place for backwards compatibility, but every
 # new read/write of quantity, price, fees and notional uses the exact text form.
@@ -330,6 +330,17 @@ class Database:
                         "UPDATE watchlist SET provider=?,provider_symbol=? WHERE instrument_id=?",
                         (provider, provider_symbol, row["instrument_id"]),
                     )
+
+            if previous_version < 16:
+                from app.core.timeframes import DEFAULT_PERSISTENT_INTERVALS, WATCHLIST_JOB_TYPES
+
+                job_slots = ",".join("?" for _ in WATCHLIST_JOB_TYPES)
+                interval_slots = ",".join("?" for _ in DEFAULT_PERSISTENT_INTERVALS)
+                connection.execute(
+                    "UPDATE analytics_jobs SET status='CANCELLED',lease_until=NULL "
+                    f"WHERE status='QUEUED' AND job_type IN ({job_slots}) AND interval NOT IN ({interval_slots})",
+                    (*WATCHLIST_JOB_TYPES, *DEFAULT_PERSISTENT_INTERVALS),
+                )
 
             connection.execute("CREATE TABLE IF NOT EXISTS indicator_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             connection.execute("CREATE TABLE IF NOT EXISTS portfolio_revision "
@@ -1131,6 +1142,7 @@ class Database:
                           COALESCE(i.provider, w.provider, '') AS instrument_provider,
                           COALESCE(i.provider_symbol, w.provider_symbol, '') AS instrument_provider_symbol,
                           i.supported_intervals AS instrument_supported_intervals,
+                          i.status AS instrument_status,
                           COALESCE(h.held_quantity, 0) AS held_quantity
                    FROM watchlist w
                    LEFT JOIN instruments i ON i.instrument_id = w.instrument_id
@@ -1150,6 +1162,7 @@ class Database:
         items: list[dict[str, Any]] = []
         for row in rows:
             item = dict(row)
+            item["status"] = item.get("instrument_status") or "active"
             item["currency"] = item.get("instrument_currency") or item.get("currency") or ""
             item["asset_type"] = item.get("instrument_asset_type") or item.get("asset_type") or ""
             item["provider"] = item.get("instrument_provider") or item.get("provider") or ""

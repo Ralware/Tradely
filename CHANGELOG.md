@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Recover damaged Python distribution metadata with a launcher-managed, hashed environment rebuild. Preserve the prior environment and skip installs when both dependency fingerprints validate.
+- Track missing historical observations through bounded retries, and reconcile native and derived Yahoo prices after verified splits. Validate browser snapshots against the provider, adjustment policy, session and dataset revision.
+- Place live daily, weekly and monthly Open Price Comparison cards below the chart. Draw directional fill between the period open and current price, and display verified watchlist readiness as a white waveform.
+- Synchronize 1H, 2H, 4H, 1D, 1W and 1M by default. Allow compatible optional intervals on demand and retire obsolete queued watchlist jobs in schema 16 while preserving observations.
+
 - Route crypto to Binance Spot and equities to Yahoo Finance. Remove the bridge from normal startup, shutdown and required CI.
 - Persist completed candles and retrieved range metadata in SQLite. Reuse confirmed history for charts, analytics and backtesting.
 - Synchronize supported watchlist series in the background. Expose series progress and actual provider request counters.

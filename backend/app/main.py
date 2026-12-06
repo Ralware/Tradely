@@ -51,7 +51,7 @@ async def lifespan(app: FastAPI):
     if settings.backup_on_startup:
         app.state.backup_manager.maybe_backup("startup")
     if settings.market_watchlist_sync_enabled:
-        app.state.analytics_precompute.enqueue_watchlist()
+        app.state.analytics_precompute.enqueue_watchlist(periodic=True)
         app.state.analytics_precompute.start()
     if settings.market_stream_enabled:
         app.state.market_stream.start()

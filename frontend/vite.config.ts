@@ -24,7 +24,7 @@ export default defineConfig({
         response.setHeader('Content-Type', 'application/json');
         response.setHeader('Cache-Control', 'no-store');
         response.end(JSON.stringify({ application: 'Tradely Vite', checkout_id: checkout,
-          launch_protocol: 3, backend_origin: backendTarget.origin }));
+          launch_protocol: 4, backend_origin: backendTarget.origin }));
       });
     },
   }],

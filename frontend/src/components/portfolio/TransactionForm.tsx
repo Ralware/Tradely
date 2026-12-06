@@ -174,7 +174,10 @@ export function TransactionForm({
   }
 
   return <Card title="Open Position">
-    <form onSubmit={submit} className="space-y-3">
+    <form onSubmit={submit} className="space-y-3" onInvalid={(event) => {
+      event.preventDefault();
+      if (event.target instanceof HTMLInputElement) setError(event.target.validationMessage);
+    }}>
       <div>
         <label className="mb-1 block text-xs font-medium text-terminal-muted">Instrument</label>
         <InstrumentSearch

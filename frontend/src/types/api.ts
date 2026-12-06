@@ -193,6 +193,42 @@ export interface Candle {
   volume: number | null;
 }
 
+export type OpenPeriodName = 'daily' | 'weekly' | 'monthly';
+
+export interface OpenPeriod {
+  period: OpenPeriodName;
+  period_start: string | null;
+  period_end: string | null;
+  open: number | null;
+  low: number | null;
+  high: number | null;
+  current_price: number | null;
+  current_price_timestamp: string | null;
+  open_timestamp: string | null;
+  provider: string;
+  provider_symbol: string;
+  currency: string;
+  session_policy: string;
+  adjustment_mode: string;
+  is_forming: boolean;
+  outside_range: boolean;
+  freshness_status: string;
+  coverage_status: string;
+  data_revision: number;
+}
+
+export interface OpenComparison {
+  instrument_id: string;
+  provider: string;
+  currency: string;
+  market_status: string;
+  as_of: string;
+  exchange_timezone: string;
+  session_open: string | null;
+  session_close: string | null;
+  periods: Record<OpenPeriodName, OpenPeriod>;
+}
+
 export interface CandlesResponse {
   dataset_identity?: import('../services/datasetIdentity').DatasetIdentity;
   symbol: string;
