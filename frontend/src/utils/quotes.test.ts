@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Quote } from '../types/api';
-import { formatAge, marketStatusLabel, quoteLabel, quoteTone, quoteTypeLabel, quoteTypeTone } from './quotes';
+import { formatAge, marketStatusLabel, quoteDayChange, quoteDayChangePct, quoteLabel, quoteTone, quoteTypeLabel, quoteTypeTone } from './quotes';
 
 function quote(overrides: Partial<Quote> = {}): Quote {
   return {
@@ -29,6 +29,15 @@ function quote(overrides: Partial<Quote> = {}): Quote {
   };
 }
 
+describe('quote movement', () => {
+  it('derives missing 24-hour changes from price and previous close', () => {
+    const withoutChanges = quote({ day_change: null, day_change_pct: null, price: 110, previous_close: 100 });
+    expect(quoteDayChange(withoutChanges)).toBe(10);
+    expect(quoteDayChangePct(withoutChanges)).toBe(10);
+    expect(quoteDayChangePct(quote({ day_change_pct: -2.5 }))).toBe(-2.5);
+    expect(quoteDayChangePct(quote({ day_change_pct: null, previous_close: 0 }))).toBeNull();
+  });
+});
 describe('quote labels', () => {
   it('distinguishes provider freshness categories', () => {
     expect(quoteLabel(quote({ quote_type: 'real_time', freshness: 'live' }))).toBe('Real-Time');

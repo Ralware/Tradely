@@ -461,6 +461,58 @@ class QuoteService:
             key = payload["instrument_id"]
             try:
                 raw = self.market_service.quote(payload)
+                market = payload["market"]
+                needs_equity_close = (
+                    market in {"india", "global"}
+                    and _as_float(raw.get("previous_close")) is None
+                )
+                needs_crypto_change = (
+                    market == "crypto"
+                    and (
+                        _as_float(raw.get("day_change")) is None
+                        or _as_float(raw.get("day_change_pct")) is None
+                    )
+                )
+                if needs_equity_close or needs_crypto_change:
+                    try:
+                        interval = "1h" if market == "crypto" else "1d"
+                        frame, _ = self.market_service.candles(
+                            payload["symbol"], market=market,
+                            exchange=payload["exchange"], interval=interval, days=7,
+                            provider="auto", full_history=False,
+                        )
+                        observed_at = _parse_time(raw.get("quote_time"))
+                        if observed_at is not None and frame is not None and not frame.empty:
+                            closes = frame["close"].dropna()
+                            if market == "crypto":
+                                # Hourly timestamps identify candle opens. Only use a
+                                # closed candle at or before the 24-hour lookback point.
+                                cutoff = observed_at - timedelta(hours=24)
+                                eligible = closes.loc[
+                                    frame.index + timedelta(hours=1) <= cutoff
+                                ]
+                                previous_close = _as_float(eligible.iloc[-1]) if not eligible.empty else None
+                            else:
+                                eligible = closes.loc[
+                                    frame.index.date <= observed_at.date()
+                                ]
+                                previous_close = _as_float(eligible.iloc[-2]) if len(eligible) >= 2 else None
+                            current_price = _as_float(raw.get("price"))
+                            if (
+                                previous_close is not None
+                                and previous_close > 0
+                                and current_price is not None
+                            ):
+                                change = current_price - previous_close
+                                raw = {
+                                    **raw,
+                                    "previous_close": previous_close,
+                                    "day_change": change,
+                                    "day_change_pct": change / previous_close * 100,
+                                }
+                    except (ProviderError, ValueError, KeyError, TypeError, AttributeError):
+                        # Keep a usable current quote even if historical close recovery fails.
+                        pass
                 price = _as_float(raw.get("price"))
                 observed = _parse_time(raw.get("quote_time"))
                 now = datetime.now(UTC)

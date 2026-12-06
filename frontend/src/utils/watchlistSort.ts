@@ -1,4 +1,5 @@
 import type { Quote, WatchlistItem } from '../types/api';
+import { quoteDayChange, quoteDayChangePct } from './quotes';
 
 export type WatchlistSortColumn = 'price' | 'change' | 'changePct';
 export type WatchlistSortDirection = 'asc' | 'desc';
@@ -25,8 +26,8 @@ function numeric(value: number | null | undefined): number | null {
 
 const sortAccessors: Record<WatchlistSortColumn, (quote: Quote | null) => number | null> = {
   price: (quote) => numeric(quote?.price),
-  change: (quote) => numeric(quote?.day_change),
-  changePct: (quote) => numeric(quote?.day_change_pct),
+  change: (quote) => numeric(quoteDayChange(quote)),
+  changePct: (quote) => numeric(quoteDayChangePct(quote)),
 };
 
 /** Pairs each watchlist item with its quote without changing the saved order. */

@@ -13,6 +13,7 @@ import type {
 import { Icon } from '../common/Icon';
 import { EmptyState } from '../common/States';
 import { Sparkline } from '../charts/Sparkline';
+import { quoteDayChange, quoteDayChangePct } from '../../utils/quotes';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -216,6 +217,8 @@ export function WatchlistTable({
           </thead>
           <tbody className="divide-y divide-terminal-borderSoft">
             {rows.map(({ item, key, quote }, index) => {
+              const dayChange = quoteDayChange(quote);
+              const dayChangePct = quoteDayChangePct(quote);
               const sparkData = sparklines?.get(key) ?? [];
               const isRemoving = removing === key;
 
@@ -257,15 +260,15 @@ export function WatchlistTable({
                   </td>
 
                   <td
-                    className={`num py-3 pr-4 text-right font-mono font-medium ${toneClass(quote?.day_change)}`}
+                    className={`num py-3 pr-4 text-right font-mono font-medium ${toneClass(dayChange)}`}
                   >
-                    {formatSignedChange(quote?.day_change)}
+                    {formatSignedChange(dayChange)}
                   </td>
 
                   <td
-                    className={`num py-3 pr-4 text-right font-mono font-medium ${toneClass(quote?.day_change_pct)}`}
+                    className={`num py-3 pr-4 text-right font-mono font-medium ${toneClass(dayChangePct)}`}
                   >
-                    {formatPercent(quote?.day_change_pct ?? null, 2, true)}
+                    {formatPercent(dayChangePct, 2, true)}
                   </td>
 
                   <td className="py-3 pr-4" onClick={(event) => event.stopPropagation()}>
@@ -274,6 +277,7 @@ export function WatchlistTable({
                         values={sparkData}
                         height={36}
                         className="w-full"
+                        color={dayChangePct === null ? undefined : dayChangePct > 0 ? '#00C78A' : dayChangePct < 0 ? '#F04452' : '#A1A1AA'}
                       />
                     </div>
                   </td>

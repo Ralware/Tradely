@@ -96,6 +96,43 @@ def build_service(*, market=None, db=None, **overrides):
     return QuoteService(settings, market or FakeMarket(), db or FakeDb())
 
 
+
+def test_missing_equity_previous_close_is_recovered_from_daily_candles():
+    market = FakeMarket(
+        quote_map={"RELIANCE.NS": {
+            **provider_quote(price=1341.6, currency="INR"),
+            "previous_close": None, "day_change": None, "day_change_pct": None,
+            "quote_type": "delayed", "provider_session": "regular",
+        }},
+        frame=candle_frame(price=1341.6, previous=1335.7),
+    )
+    service = build_service(market=market)
+    result = service.quotes_for([INDIA], force=True)[0]
+    assert result["previous_close"] == pytest.approx(1335.7)
+    assert result["day_change"] == pytest.approx(5.9)
+    assert result["day_change_pct"] == pytest.approx(5.9 / 1335.7 * 100)
+    assert market.candle_calls == 1
+
+
+def test_missing_crypto_day_change_is_recovered_from_closed_hourly_candles():
+    market = FakeMarket(
+        quote_map={"BTCUSDT": {
+            **provider_quote(price=100.5, previous_close=95),
+            "day_change": None, "day_change_pct": None,
+            "quote_type": "real_time", "currency": "USDT",
+        }},
+        frame=pd.DataFrame(
+            {"close": [90.0, 92.0]},
+            index=pd.DatetimeIndex([NOW - timedelta(hours=25), NOW - timedelta(hours=24)]),
+        ),
+    )
+    service = build_service(market=market)
+    result = service.quote_for(CRYPTO, force=True)
+    assert result["previous_close"] == pytest.approx(90.0)
+    assert result["day_change"] == pytest.approx(10.5)
+    assert result["day_change_pct"] == pytest.approx(10.5 / 90.0 * 100)
+    assert market.candle_calls == 1
+
 def provider_quote(
     price=100.5,
     *,

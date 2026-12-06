@@ -113,3 +113,21 @@ export function quoteRefFromWatchlist(item: WatchlistItem): QuoteRef {
   };
 }
 
+
+/** Resolve 24-hour movement from explicit provider values, falling back to the
+ * current and previous-close prices when a provider omits its change fields. */
+export function quoteDayChange(quote: Quote | null | undefined): number | null {
+  if (!quote) return null;
+  if (typeof quote.day_change === 'number' && Number.isFinite(quote.day_change)) return quote.day_change;
+  if (typeof quote.price !== 'number' || !Number.isFinite(quote.price) ||
+      typeof quote.previous_close !== 'number' || !Number.isFinite(quote.previous_close)) return null;
+  return quote.price - quote.previous_close;
+}
+
+export function quoteDayChangePct(quote: Quote | null | undefined): number | null {
+  if (!quote) return null;
+  if (typeof quote.day_change_pct === 'number' && Number.isFinite(quote.day_change_pct)) return quote.day_change_pct;
+  const change = quoteDayChange(quote);
+  if (change === null || typeof quote.previous_close !== 'number' || quote.previous_close === 0) return null;
+  return (change / quote.previous_close) * 100;
+}

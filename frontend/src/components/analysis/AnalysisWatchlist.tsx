@@ -4,7 +4,7 @@ import { useWatchlist } from '../../hooks/useWatchlist';
 import { portfolioService } from '../../services/portfolioService';
 import type { Instrument, WatchlistItem } from '../../types/api';
 import { cn, formatNumber, formatPercent, toneForNumber } from '../../utils/format';
-import { quoteRefFromWatchlist } from '../../utils/quotes';
+import { quoteDayChangePct, quoteRefFromWatchlist } from '../../utils/quotes';
 import { Icon } from '../common/Icon';
 import { EmptyState, ErrorState, LoadingPanel } from '../common/States';
 import { InstrumentSearch } from '../instruments/InstrumentSearch';
@@ -171,6 +171,7 @@ export function AnalysisWatchlist({
               item.symbol === selectedInstrumentId ||
               (item.instrument_id && item.instrument_id === selectedInstrumentId);
             const quote = quotes.get(key);
+            const dayChangePct = quoteDayChangePct(quote);
 
             return (
               <div
@@ -217,8 +218,8 @@ export function AnalysisWatchlist({
                         ? formatNumber(quote.price, quote.price >= 1000 ? 2 : quote.price >= 1 ? 4 : 6)
                         : '—'}
                     </p>
-                    <p className={cn('num text-2xs font-mono font-medium', toneClass(quote?.day_change_pct))}>
-                      {formatPercent(quote?.day_change_pct ?? null, 2, true)}
+                    <p className={cn('num text-2xs font-mono font-medium', toneClass(dayChangePct))}>
+                      {formatPercent(dayChangePct, 2, true)}
                     </p>
                   </div>
 

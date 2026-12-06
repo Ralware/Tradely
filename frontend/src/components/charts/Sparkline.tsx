@@ -5,10 +5,12 @@ export function Sparkline({
   values,
   className,
   height = 36,
+  color: colorOverride,
 }: {
   values: number[];
   className?: string;
   height?: number;
+  color?: string;
 }) {
   const path = useMemo(() => {
     const finite = values.filter((value) => Number.isFinite(value));
@@ -41,7 +43,7 @@ export function Sparkline({
     );
   }
 
-  const color = path.rising ? '#22c55e' : '#f04444';
+  const color = colorOverride ?? (path.rising ? '#22c55e' : '#f04444');
 
   return (
     <svg
