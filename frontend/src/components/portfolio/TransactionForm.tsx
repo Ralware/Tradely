@@ -57,6 +57,8 @@ export function TransactionForm({
   const [amount, setAmount] = useState('');
   const [fees, setFees] = useState('0');
   const [notes, setNotes] = useState('');
+  const [manual, setManual] = useState(false);
+  const [recordedPrice, setRecordedPrice] = useState('');
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   const [preview, setPreview] = useState<TransactionPreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -80,13 +82,15 @@ export function TransactionForm({
   const { quotes } = useQuotes(quoteRefs);
   const candidateQuote = instrument ? quotes.get(instrument.instrument_id) ?? null : null;
   const quoteIsLive = supportedCurrency && isTransactionQuote(candidateQuote, instrument!.currency);
+  const priceValid = !manual || (Number.isFinite(Number(recordedPrice)) && Number(recordedPrice) > 0);
+  const referenceReady = manual ? priceValid : quoteIsLive;
   const marketStatus = quoteStatus(candidateQuote, quoteIsLive);
-  const signature = JSON.stringify([instrument?.instrument_id, direction, amount, fees, notes.trim()]);
+  const signature = JSON.stringify([instrument?.instrument_id, direction, amount, fees, notes.trim(), manual, recordedPrice]);
 
   useEffect(() => { setPreview(null); }, [signature]);
 
   useEffect(() => {
-    if (!instrument || !supportedCurrency || !amountValid || !feesValid) {
+    if (!instrument || !supportedCurrency || !amountValid || !feesValid || !referenceReady) {
       setPreviewLoading(false);
       setPreview(null);
       return;
@@ -102,6 +106,7 @@ export function TransactionForm({
         fees: fees.trim() || '0',
         currency: instrument.currency,
         notes: notes.trim() || null,
+        recorded_price: manual ? recordedPrice.trim() : undefined,
       };
       portfolioService.previewTransaction(payload, controller.signal)
         .then((result) => { if (active) setPreview(result); })
@@ -111,15 +116,15 @@ export function TransactionForm({
         .finally(() => { if (active) setPreviewLoading(false); });
     }, PREVIEW_DEBOUNCE_MS);
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [instrument, direction, amount, fees, amountValid, feesValid, notes, supportedCurrency, quoteIsLive]);
+  }, [instrument, direction, amount, fees, amountValid, feesValid, notes, supportedCurrency, referenceReady, manual, recordedPrice]);
 
   const existing = instrument ? positions.find((row) => row.instrument_id === instrument.instrument_id && directionOf(row) === direction) : null;
   const previewValid = preview?.valid === true;
   const rules = preview?.trading_rules;
-  const estimate = quoteIsLive && previewValid && amountValid && rules && candidateQuote?.price
+  const estimate = !manual && quoteIsLive && previewValid && amountValid && rules && candidateQuote?.price
     ? estimatePositionSize(amount.trim(), candidateQuote.price_decimal ?? String(candidateQuote.price), rules)
     : null;
-  const canSubmit = Boolean(instrument && supportedCurrency && quoteIsLive)
+  const canSubmit = Boolean(instrument && supportedCurrency && referenceReady)
     && !recoveryPending && !saving && !previewLoading && amountValid && feesValid && previewValid
     && Boolean(preview?.preview_id && preview.expires_at && Date.parse(preview.expires_at) > Date.now());
 
@@ -130,7 +135,7 @@ export function TransactionForm({
     if (!supportedCurrency) { setError('Portfolio recording supports verified INR, USD, and USDT quote currencies.'); return; }
     if (!amountValid) { setError('Enter a positive position notional.'); return; }
     if (!feesValid) { setError(`Fees must be zero or more ${instrument.currency}.`); return; }
-    if (submission.current || !canSubmit) { setError(preview?.error ?? 'A fresh in-session market quote is required.'); return; }
+    if (submission.current || !canSubmit) { setError(preview?.error ?? 'Enter a recorded price or wait for a fresh in-session quote.'); return; }
 
     submission.current = true;
     setSaving(true);
@@ -141,6 +146,7 @@ export function TransactionForm({
       fees: fees.trim() || '0',
       currency: instrument.currency,
       notes: notes.trim() || null,
+      recorded_price: manual ? recordedPrice.trim() : undefined,
       idempotency_key: newIdempotencyKey(),
       preview_id: preview?.preview_id,
     };
@@ -154,6 +160,7 @@ export function TransactionForm({
       setAmount('');
       setFees('0');
       setNotes('');
+      setRecordedPrice('');
       onRecorded(saved, message);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status >= 400 && caught.status < 500) {
@@ -175,6 +182,7 @@ export function TransactionForm({
           onQueryEdit={() => { setInstrument(null); setPreview(null); }}
           onSelect={(selected) => {
             setInstrument(selected);
+            setRecordedPrice('');
             setPreview(null);
             setError(['INR', 'USD', 'USDT'].includes(selected.currency.toUpperCase()) ? null : 'This instrument is not quoted in a supported native currency.');
           }}
@@ -204,6 +212,17 @@ export function TransactionForm({
           {candidateQuote?.price != null && instrument ? formatMoney(candidateQuote.price, instrument.currency, priceDigits(candidateQuote.price)) : '—'}
         </div>
       </div>
+
+      {instrument && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-xs text-terminal-muted">
+            <input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} disabled={saving} />
+            Enter recorded price manually
+          </label>
+          {manual && <Input label={`Recorded unit price (${instrument.currency})`} type="number" min="0" step="any"
+            value={recordedPrice} onChange={(event) => setRecordedPrice(event.target.value)} disabled={saving} />}
+        </div>
+      )}
 
       <Field label={instrument ? `Position Notional (${instrument.currency})` : 'Position Notional'} error={preview && !preview.valid && amount && !error ? preview.error : null}>
         <div className="flex items-center gap-2">

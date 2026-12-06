@@ -11,7 +11,7 @@ export function isTransactionQuote(quote: Quote | null, currency: string): quote
 }
 
 export function quoteStatus(quote: Quote | null | undefined, eligible: boolean): string {
-  if (eligible) return 'Live';
+  if (eligible) return quote?.freshness === 'delayed' ? 'Delayed' : 'Live';
   if (quote?.market_status === 'closed') return 'Market Closed';
   if (quote?.freshness === 'delayed' || quote?.freshness === 'eod') return 'Delayed';
   if (quote?.price != null) return 'Stale';

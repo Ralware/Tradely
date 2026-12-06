@@ -1,10 +1,12 @@
-import { marketClosed } from '../utils/freshness';
 import type { Candle } from '../types/api';
 
 export interface CandlePollResponse {
   candles?: Candle[];
   forming_candle?: Candle | null;
   forming_bar_excluded?: boolean;
+  server_time?: string;
+  market_status?: string;
+  exchange_timezone?: string;
 }
 
 export interface PolledCandleState {
@@ -15,6 +17,9 @@ export interface PolledCandleState {
   candles: Candle[];
   formingCandle: Candle | null;
   receivedAt: number;
+  clockOffset?: number;
+  marketStatus?: string;
+  exchangeTimezone?: string;
 }
 
 export interface CandlePollControllerOptions {
@@ -37,8 +42,9 @@ export interface CandlePollController {
 
 /** Forming candles can change before their interval ends. Prefer a shorter
  * cadence on minute charts and slow down outside regular equity sessions. */
-export function candlePollDelay(market: string, interval: string, now = new Date()): number {
-  if (marketClosed(market, now)) return 5 * 60_000;
+export function candlePollDelay(market: string, interval: string, _now = new Date()): number {
+  if (market === 'crypto') return 2_000;
+
   if (interval === '1m') return 10_000;
   if (interval.endsWith('m')) return 15_000;
   if (interval.endsWith('h')) return 30_000;
@@ -63,6 +69,8 @@ export function createCandlePollController(
   let controller: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
+  let confirmed: Candle[] = [];
+
   const pollOnce = async (): Promise<void> => {
     if (stopped || inFlight) return;
     if (options.shouldPoll && !options.shouldPoll()) return;
@@ -72,6 +80,7 @@ export function createCandlePollController(
     const requestController = new AbortController();
     controller = requestController;
     inFlight = true;
+    const sentAt = now();
     try {
       const response = await options.fetch(requestController.signal);
       if (
@@ -89,12 +98,23 @@ export function createCandlePollController(
       }
       failures = 0;
       lastApplied = requestSequence;
+      const receivedAt = now();
+      const serverTime = Date.parse(response.server_time ?? '');
+      const nextConfirmed = Array.isArray(response.candles) ? response.candles : [];
+      if (confirmed.length !== nextConfirmed.length || !confirmed.every((bar, index) => {
+        const next = nextConfirmed[index];
+        return bar.timestamp === next.timestamp && bar.open === next.open && bar.high === next.high
+          && bar.low === next.low && bar.close === next.close && bar.volume === next.volume;
+      })) confirmed = nextConfirmed;
       options.onUpdate({
         key: options.key,
         sequence: requestSequence,
-        candles: Array.isArray(response.candles) ? response.candles : [],
+        candles: confirmed,
         formingCandle: response.forming_candle ?? null,
-        receivedAt: now(),
+        receivedAt,
+        clockOffset: Number.isFinite(serverTime) ? serverTime - (sentAt + receivedAt) / 2 : undefined,
+        marketStatus: response.market_status,
+        exchangeTimezone: response.exchange_timezone,
       });
     } catch (error) {
       if (
@@ -132,6 +152,7 @@ export function createCandlePollController(
       generation += 1;
       sequence = 0;
       lastApplied = 0;
+      confirmed = [];
       stopped = false;
       failures = 0;
       const startedGeneration = generation;

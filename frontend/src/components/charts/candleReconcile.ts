@@ -381,13 +381,13 @@ export function reconcileCandles(input: ReconcileCandlesInput): ReconcileResult 
       reject(diagnostics, source, validation.time, validation.reasons[0] ?? 'MISSING_FIELD');
       return null;
     }
-    const reason = formingRejectionReason(
-      validation.candle.time,
-      latestFinalizedTime,
-      input.interval,
-      input.market,
-      now,
-    );
+    const end = parseTimestampToEpochSeconds(raw.expected_close_at);
+    const opened = validation.candle.time;
+    const reason = end !== null && end > opened
+      ? latestFinalizedTime !== null && opened <= latestFinalizedTime
+        ? 'ALREADY_FINALIZED'
+        : opened > now + 5 ? 'INACTIVE_INTERVAL' : null
+      : formingRejectionReason(opened, latestFinalizedTime, input.interval, input.market, now);
     if (reason) {
       reject(diagnostics, source, validation.candle.time, reason);
       return null;

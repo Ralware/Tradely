@@ -3,22 +3,25 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from app.core.instruments import TRADINGVIEW_PROVIDER, split_crypto_pair
+from app.core.instruments import (
+    BINANCE_PROVIDER,
+    YAHOO_PROVIDER,
+    provider_symbol_for,
+    split_crypto_pair,
+)
+from app.core.timeframes import BINANCE_TIMEFRAMES, INTERVAL_SECONDS, YAHOO_TIMEFRAMES
 
-CATALOGUE_VERSION = "2026.11.3"
-CATALOGUE_SOURCE = "Bundled Verified Catalogue (NSE/NASDAQ/NYSE/Binance Spot Listings; TradingView identities)"
-CATALOGUE_RELEASE_DATE = "2026-11-16T00:00:00+00:00"
+CATALOGUE_VERSION = "2026.12.1"
+CATALOGUE_SOURCE = "Bundled NSE, BSE, international and Binance Spot listings"
+CATALOGUE_RELEASE_DATE = "2026-12-06T00:00:00+00:00"
 
-INDIA_PROVIDER = TRADINGVIEW_PROVIDER
-GLOBAL_PROVIDER = TRADINGVIEW_PROVIDER
-CRYPTO_PROVIDER = TRADINGVIEW_PROVIDER
+INDIA_PROVIDER = YAHOO_PROVIDER
+GLOBAL_PROVIDER = YAHOO_PROVIDER
+CRYPTO_PROVIDER = BINANCE_PROVIDER
 
-INDIA_INTERVALS = ["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"]
-GLOBAL_INTERVALS = ["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"]
-CRYPTO_INTERVALS = [
-    "1m", "3m", "5m", "15m", "30m", "45m", "1h", "2h", "4h", "6h", "8h", "12h",
-    "1d", "3d", "1wk", "1mo",
-]
+INDIA_INTERVALS = list(YAHOO_TIMEFRAMES)
+GLOBAL_INTERVALS = INDIA_INTERVALS.copy()
+CRYPTO_INTERVALS = [interval for interval in INTERVAL_SECONDS if interval in BINANCE_TIMEFRAMES]
 
 
 _ASSET_NAMES: dict[str, str] = {
@@ -63,8 +66,8 @@ def _equity(
         "currency": currency,
         "asset_type": "equity",
         "provider": provider,
-        "provider_symbol": f"{exchange}:{symbol}",
-        "provider_instrument_id": f"{exchange}:{symbol}",
+        "provider_symbol": provider_symbol_for(symbol, market, exchange),
+        "provider_instrument_id": provider_symbol_for(symbol, market, exchange),
         "base_currency": currency,
         "quote_currency": currency,
         "settlement_currency": currency,
@@ -94,8 +97,8 @@ def _crypto(symbol: str, extra_aliases: Iterable[str] = ()) -> dict[str, Any]:
         "currency": quote,
         "asset_type": "crypto",
         "provider": CRYPTO_PROVIDER,
-        "provider_symbol": f"BINANCE:{symbol}",
-        "provider_instrument_id": f"BINANCE:{symbol}",
+        "provider_symbol": symbol,
+        "provider_instrument_id": symbol,
         "base_currency": base,
         "quote_currency": quote,
         "settlement_currency": quote,
@@ -235,6 +238,15 @@ def seeded_instruments() -> list[dict[str, Any]]:
         entries.append(_equity(symbol, name, "india", "BSE", "INR", ()))
     for symbol, name, exchange, currency, aliases in _GLOBAL_EQUITIES:
         entries.append(_equity(symbol, name, "global", exchange, currency, aliases))
+
+    entries.extend([
+        _equity("SHEL", "Shell plc", "global", "LSE", "GBP"),
+        _equity("SHOP", "Shopify Inc.", "global", "TSX", "CAD"),
+        _equity("SAP", "SAP SE", "global", "XETRA", "EUR"),
+        _equity("7203", "Toyota Motor Corporation", "global", "TSE", "JPY"),
+        _equity("0700", "Tencent Holdings", "global", "HKEX", "HKD"),
+        _equity("BHP", "BHP Group Limited", "global", "ASX", "AUD"),
+    ])
 
     for base in _CRYPTO_BASES:
         pair = f"{base}USDT"

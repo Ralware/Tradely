@@ -65,7 +65,8 @@ def _score(
 
     if instrument_id and q_upper == upper(instrument_id):
         return 220.0, "instrument_id"
-    if q_upper and (q_upper == symbol or q_upper == provider_symbol):
+    exchange = upper(str(instrument.get("exchange") or ""))
+    if q_upper and q_upper in {symbol, provider_symbol, f"{exchange}:{symbol}"}:
         return 200.0, "symbol"
     if q_compact and q_compact == symbol_compact:
         return 198.0, "symbol"

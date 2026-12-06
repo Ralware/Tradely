@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-import httpx
 import pandas as pd
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -28,6 +27,7 @@ from app.core.models import (
     WatchlistItem,
     position_key,
 )
+from app.core.timeframes import HISTORY_DAYS, canonical_interval
 from app.core.trading_rules import calculate_amount_transaction
 from app.instruments.resolver import (
     AmbiguousInstrumentError,
@@ -41,7 +41,13 @@ from app.services.backtest import run_trend_breakout_backtest, warmup_calendar_d
 from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
 from app.services.portfolio import detail_view, performance_summary, position_view
-from app.services.quotes import LIVE_VALUATION_SECONDS, live_quote_price, observation_time
+from app.services.quotes import (
+    EQUITY_STALE_HOURS,
+    LIVE_VALUATION_SECONDS,
+    live_quote_price,
+    observation_time,
+    valuation_quote_price,
+)
 from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 from app.services.technicals import build_technical_summary as build_conventional_summary
 from app.services.transaction_confirmation import (
@@ -67,6 +73,7 @@ from app.services.tv_technical_rating import (
 router = APIRouter(prefix="/api")
 BACKTEST_STRATEGY_VERSION = "Trend Donchian V1.4.0"
 backtest_cache = SnapshotCalculationCache(max_entries=12)
+provisional_rating_cache = SnapshotCalculationCache(max_entries=16)
 
 
 def _clean_symbol(symbol: str) -> str:
@@ -204,7 +211,7 @@ def _cached_tv_rating_snapshot(
 @router.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "application": "Tradely", "mode": "private-single-user", "ai": False,
-            "paper_trading": False, "order_execution": False, "access_policy": "loopback",
+            "paper_trading": False, "order_execution": False, "access_policy": "loopback", "market_data_version": 2,
             "timestamp": datetime.now(UTC).isoformat()}
 
 
@@ -317,30 +324,98 @@ def precompute_status(request: Request) -> dict[str, Any]:
 
 @router.get("/providers/status")
 def provider_status(request: Request) -> dict[str, Any]:
-    bridge: dict[str, Any] | None = None
-    bridge_error: str | None = None
+    market = request.app.state.market_service
+    return {"providers": [{"id": key, "name": provider.name, "configured": True,
+                           **provider.metrics()} for key, provider in market.providers.items()],
+            "checked_at": datetime.now(UTC).isoformat()}
+
+
+@router.get("/market/synchronization")
+def market_synchronization(request: Request) -> dict[str, Any]:
+    market = request.app.state.market_service
+    watched = {row["instrument_id"] for row in request.app.state.db.get_watchlist()}
+    series = [row for row in market.repository.diagnostics() if row["instrument_id"] in watched]
+    return {"watchlist_count": len(watched), "series": series, "metrics": market.metrics(),
+            "stream": request.app.state.market_stream.status(),
+            "price_range_cache_hits": request.app.state.price_ranges.cache_hits,
+            "backtest_cache": backtest_cache.info(), "technical_rating_cache": technical_rating_cache.info(),
+            "queue": request.app.state.analytics_precompute.status(),
+            "database_bytes": request.app.state.db.file_path.stat().st_size}
+
+
+@router.post("/market/synchronization")
+def synchronize_market(request: Request, instrument_id: str | None = None, interval: str | None = None,
+                       rebuild: bool = False, verify: bool = False,
+                       days: int | None = Query(None, ge=1, le=3650)) -> dict[str, Any]:
+    engine = request.app.state.analytics_precompute
+    if days is not None and (instrument_id is None or interval is None):
+        raise HTTPException(status_code=422, detail="Select a series to extend its history.")
+    if instrument_id is None:
+        return {"queued": engine.enqueue_watchlist(force=not verify, periodic=verify)}
+    instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
+    if interval is None:
+        return engine.register_watchlist_instrument(instrument_id, force=True)
     try:
-        bridge = request.app.state.market_service.bridge_health()
-    except Exception as exc:
-        bridge_error = str(exc)
-    available = bool(bridge and bridge.get("status") == "ok")
-    providers = [
-        {
-            "name": "TradingView (unofficial)",
-            "configured": True,
-            "available": available,
-            "purpose": "OHLCV, quotes, symbol metadata, technical summaries and market search",
-            "note": (
-                "Served by the local tradingview-bridge; anonymous access is delayed "
-                "on many exchanges (NSE typically 15 minutes) and deep intraday history may be limited."
-            ),
-        },
-    ]
-    return {
-        "providers": providers,
-        "bridge": bridge or {"status": "unavailable", "error": bridge_error},
-        "checked_at": datetime.now(UTC).isoformat(),
-    }
+        key = request.app.state.market_service.key(instrument["symbol"], instrument["market"],
+                                                   instrument["exchange"], interval)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if days is not None:
+        repository = request.app.state.market_service.repository
+        series = repository.series(key)
+        repository.request_history(series["id"], days)
+    return {"job_id": engine.enqueue(instrument_id, key.timeframe, priority=50,
+                                    job_type="FULL_REFRESH" if rebuild else "WATCHLIST_REFRESH"),
+            "requested_history_days": days}
+
+
+@router.get("/market/price-ranges/{instrument_id}")
+def market_price_ranges(request: Request, instrument_id: str) -> dict[str, Any]:
+    instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
+    try:
+        return request.app.state.price_ranges.get(instrument)
+    except (ProviderError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/market/live-candle")
+def market_live_candle(request: Request, instrument_id: str, interval: str = "1d") -> dict[str, Any]:
+    instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
+    market = request.app.state.market_service
+    try:
+        return market.live_candle(instrument, interval)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/market/provisional-rating")
+def market_provisional_rating(request: Request, instrument_id: str, interval: str = "1d") -> dict[str, Any]:
+    instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
+    market = request.app.state.market_service
+    try:
+        key = market.key(instrument["symbol"], instrument["market"], instrument["exchange"], interval)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    forming = market.forming(key)
+    now = pd.Timestamp.now(tz="UTC")
+    if not forming or pd.Timestamp(forming["expected_close_at"]) <= now:
+        return {"status": "unavailable", "provisional": True, "instrument_id": instrument_id}
+    row = market.repository.series(key)
+    tail = market.repository.recent(row["id"], 600)
+    opened = pd.Timestamp(forming["timestamp"])
+    if tail.empty or tail.index[-1] >= opened:
+        return {"status": "unavailable", "provisional": True, "instrument_id": instrument_id}
+    columns = ["open", "high", "low", "close", "volume"]
+    current = pd.DataFrame([{column: forming[column] for column in columns}], index=[opened])
+    frame = pd.concat([tail, current])
+    result, _ = provisional_rating_cache.get_or_compute(
+        key=(key.instrument_id, key.timeframe, row["revision"], ohlcv_fingerprint(frame)),
+        scope=key.instrument_id, ttl_seconds=30, compute=lambda: build_tv_technical_summary(frame),
+    )
+    return {"status": "ready", "provisional": True, "instrument_id": instrument_id,
+            "interval": key.timeframe, "candle_open_at": forming["timestamp"],
+            "confirmed_candle_count": len(tail), "provider": key.provider_id,
+            "provider_observation_at": forming.get("provider_observation_at"), "summary": result.get("summary")}
 
 
 @router.get("/market/candles")
@@ -351,9 +426,10 @@ def candles(
     market: str | None = Query(None, pattern="^(india|global|crypto)$"),
     exchange: str | None = None,
     interval: str = "1d",
-    days: int = Query(3650, ge=1, le=3650),
+    days: int | None = Query(None, ge=1, le=3650),
     provider: str = "auto",
     refresh_latest: bool = False,
+    adjustment_mode: str | None = None,
 ) -> dict[str, Any]:
     instrument = _market_target(
         request, symbol=symbol, instrument_id=instrument_id, market=market, exchange=exchange
@@ -361,11 +437,14 @@ def candles(
     symbol = instrument["symbol"]
     market = instrument["market"]
     exchange = instrument["exchange"]
+    interval = canonical_interval(interval)
+    days = days if days is not None else HISTORY_DAYS.get(interval, 365)
     price_metadata = _attach_price_metadata(request, instrument)
     try:
         frame, source = request.app.state.market_service.candles(
             symbol, market=market, exchange=exchange, interval=interval, days=days,
             provider=provider, full_history=False, refresh_latest=refresh_latest,
+            adjustment_mode=adjustment_mode,
         )
     except (ProviderError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -374,9 +453,13 @@ def candles(
     history_truncated = bool(frame.attrs.get("history_truncated", False))
     warnings: list[str] = []
     if history_truncated:
-        warnings.append(
-            "The provider returned the maximum requested bar count; older history may exist."
-        )
+        warnings.append("The requested history extends beyond the available provider window.")
+    if frame.attrs.get("sync_error"):
+        warnings.append(frame.attrs["sync_error"])
+        stale = True
+    quality = frame.attrs.get("coverage_quality", {})
+    if quality.get("missing_observations") or quality.get("incomplete_aggregation"):
+        warnings.append("The requested range contains gaps or incomplete aggregation buckets.")
     return {
         "symbol": symbol, "market": market, "exchange": exchange, "interval": interval,
         "instrument": instrument, "price_metadata": price_metadata,
@@ -387,6 +470,11 @@ def candles(
         "last_candle_confirmed": frame.attrs.get("last_bar_confirmed"),
         "forming_bar_excluded": bool(frame.attrs.get("forming_bar_excluded", False)),
         "forming_candle": frame.attrs.get("forming_candle"),
+        "provider_id": frame.attrs.get("provider_id"), "provider_symbol": frame.attrs.get("provider_symbol"),
+        "data_revision": frame.attrs.get("data_revision"), "adjustment_mode": frame.attrs.get("adjustment_mode"),
+        "session_policy": frame.attrs.get("session_policy"), "aggregation_version": frame.attrs.get("aggregation_version"),
+        "server_time": datetime.now(UTC).isoformat(), "coverage": frame.attrs.get("coverage"),
+        "coverage_quality": quality,
         "last_candle_at": latest.isoformat(), "count": len(frame),
         "candles": _to_json_records(frame),
         "warnings": warnings,
@@ -892,21 +980,29 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     try:
         history_days = payload.days
         evaluation_start = None
+        evaluation_end = (pd.Timestamp(payload.evaluation_end, tz="UTC") + pd.Timedelta(days=1)
+                          if payload.evaluation_end else None)
+        anchor = pd.Timestamp(payload.evaluation_end or datetime.now(UTC).date(), tz="UTC")
         if payload.days is not None:
-            evaluation_start = pd.Timestamp(datetime.now(UTC).date(), tz="UTC") - pd.Timedelta(days=payload.days)
-            history_days = min(3650, payload.days + warmup_calendar_days(payload.strategy_config, market, payload.interval))
+            evaluation_start = anchor - pd.Timedelta(days=payload.days)
+        elif payload.evaluation_start is not None:
+            evaluation_start = pd.Timestamp(payload.evaluation_start, tz="UTC")
+        if evaluation_start is not None:
+            history_days = min(3650, (anchor - evaluation_start).days + 1
+                               + warmup_calendar_days(payload.strategy_config, market, payload.interval))
         frame, source = request.app.state.market_service.candles(
             symbol, market=market, exchange=exchange, interval=payload.interval,
-            provider=payload.provider, full_history=payload.days is None, bypass_cache=True,
+            provider=payload.provider, full_history=history_days is None,
             **({"days": history_days} if history_days is not None else {}),
+            **({"end_at": evaluation_end} if evaluation_end is not None else {}),
         )
-        if _is_stale(frame, market, payload.interval):
+        if evaluation_end is None and _is_stale(frame, market, payload.interval):
             raise HTTPException(
                 status_code=409,
                 detail="Backtest refused: the latest candle is stale for this market. Refresh data before evaluating results.",
             )
-        # The TradingView adapter already strips the forming bar. Other sources
-        # must explicitly confirm the last bar before we include it.
+        # Persisted production series contain confirmed bars only. Legacy
+        # inputs must explicitly confirm the last observation.
         confirmed = frame.attrs.get("last_bar_confirmed") is True
         if "is_final" in frame.columns:
             confirmed = bool(frame["is_final"].eq(True).fillna(False).iloc[-1])
@@ -922,12 +1018,23 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                       if adjustment_status == "unknown" else
                       "Backtest refused: Indian-equity history is known to be unadjusted.")
             raise HTTPException(status_code=409, detail=detail)
+        if evaluation_start is not None and frame.attrs.get("history_truncated") and frame.index[0] > evaluation_start:
+            raise HTTPException(status_code=409, detail="Provider history does not cover the requested evaluation start.")
+        if evaluation_end is not None:
+            # Only data wholly known by the fixed evaluation boundary is eligible.
+            latest_close = frame.attrs.get("latest_close_at")
+            if latest_close and pd.Timestamp(latest_close) > evaluation_end:
+                frame = frame.iloc[:-1].copy()
+            if frame.empty:
+                raise HTTPException(status_code=422, detail="There are no completed candles before the evaluation end.")
         fingerprint = ohlcv_fingerprint(frame)
         # Include finality because two frames can share OHLCV while disagreeing
         # about whether their last candle is tradable.
         finality = frame["is_final"].eq(True).fillna(False).to_numpy(dtype=bool).tobytes() if "is_final" in frame else b""
         key = (instrument["instrument_id"], payload.model_dump_json(), BACKTEST_STRATEGY_VERSION,
-               source, fingerprint, get_adjustment_status(frame), str(frame.index.dtype), finality, evaluation_start)
+               source, fingerprint, get_adjustment_status(frame), frame.attrs.get("adjustment_mode"),
+               frame.attrs.get("session_policy"), tuple(frame.attrs.get("partial_times", ())),
+               str(frame.index.dtype), finality, evaluation_start, evaluation_end)
         result, cache_hit = backtest_cache.get_or_compute(
             key=key, scope=instrument["instrument_id"], ttl_seconds=600,
             compute=lambda: run_trend_breakout_backtest(
@@ -948,7 +1055,9 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     except (ProviderError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     result.update({"cache_hit": cache_hit, "fingerprint": fingerprint,
-                   "requested_days": payload.days, "symbol": symbol, "market": market, "instrument": instrument,
+                   "requested_days": payload.days, "requested_evaluation_start": payload.evaluation_start,
+                   "requested_evaluation_end": payload.evaluation_end, "coverage_quality": frame.attrs.get("coverage_quality"),
+                   "symbol": symbol, "market": market, "instrument": instrument,
                    "interval": payload.interval, "excluded_latest_candle": excluded_latest, "history_bars": len(frame),
                    "source": source,
                    "strategy": "Trend + Donchian 20 Breakout", "strategy_version": BACKTEST_STRATEGY_VERSION,
@@ -1134,13 +1243,14 @@ def _quote_payload(
     observed = observation_time(quote)
     transaction_age = min(max(1, max_age), LIVE_VALUATION_SECONDS)
     _, reason = live_quote_price(quote, instrument, now=now, max_age_seconds=transaction_age)
-    _, valuation_reason = live_quote_price(quote, instrument, now=now)
+    _, valuation_reason = valuation_quote_price(quote, instrument, now=now)
+    valuation_age = timedelta(hours=EQUITY_STALE_HOURS) if quote.get("provider") == "Yahoo Finance" else timedelta(seconds=LIVE_VALUATION_SECONDS)
     return {
         **quote,
         "price_type": "last",
         "valuation_eligible": valuation_reason is None,
         "transaction_eligible": reason is None,
-        "valuation_expires_at": (observed + timedelta(seconds=LIVE_VALUATION_SECONDS)).isoformat() if observed else None,
+        "valuation_expires_at": (observed + valuation_age).isoformat() if observed else None,
         "transaction_expires_at": (observed + timedelta(seconds=transaction_age)).isoformat() if observed else None,
         "valuation_unavailable_reason": valuation_reason,
         "transaction_unavailable_reason": reason,
@@ -1220,14 +1330,11 @@ async def quote_stream(
     quote_service = request.app.state.quote_service
     settings = request.app.state.settings
     interval = max(1.0, float(settings.quote_stream_interval_seconds))
-    active_ids = set(live)
-    active = [item for item in instruments if item["instrument_id"] in active_ids][:100]
-    symbols = {item["provider_symbol"]: item for item in active}
-
     async def events() -> AsyncIterator[str]:
         updates: asyncio.Queue[tuple[dict[str, Any], dict[str, Any]] | None] = asyncio.Queue(maxsize=300)
 
         async def snapshots() -> None:
+            sequence = quote_service.update_sequence()
             while True:
                 try:
                     quotes = await asyncio.to_thread(quote_service.quotes_for, instruments, active=True)
@@ -1236,37 +1343,11 @@ async def quote_stream(
                 except Exception:
                     pass
                 await updates.put(None)
-                await asyncio.sleep(interval)
-
-        async def live_quotes() -> None:
-            delay = 1.0
-            async with httpx.AsyncClient(timeout=httpx.Timeout(23.0, connect=3.0), trust_env=False) as client:
-                while True:
-                    try:
-                        url = settings.tradingview_bridge_url.rstrip("/") + "/quotes/stream"
-                        async with client.stream("GET", url, params={"symbols": ",".join(symbols)}) as stream:
-                            stream.raise_for_status()
-                            async for line in stream.aiter_lines():
-                                if not line:
-                                    continue
-                                event = json.loads(line)
-                                if event.get("heartbeat") is True:
-                                    delay = 1.0
-                                    continue
-                                instrument = symbols.get(event.get("symbol"))
-                                if instrument is not None and isinstance(event.get("quote"), dict):
-                                    quote = quote_service.ingest_live_quote(instrument, event["quote"])
-                                    if quote is not None:
-                                        await updates.put((instrument, quote))
-                                        delay = 1.0
-                    except (httpx.HTTPError, ValueError):
-                        pass
-                    await asyncio.sleep(delay)
-                    delay = min(delay * 2, 30.0)
+                sequence = await asyncio.to_thread(quote_service.wait_for_update, sequence, interval)
+                # Collapse bursts of trades while keeping a fast quote update for the browser.
+                await asyncio.sleep(min(0.25, interval))
 
         tasks = [asyncio.create_task(snapshots())]
-        if symbols and settings.portfolio_live_updates_enabled:
-            tasks.append(asyncio.create_task(live_quotes()))
         last_payload: dict[str, dict[str, Any]] = {}
         try:
             yield "retry: 5000\n\n"
@@ -1298,14 +1379,14 @@ async def quote_stream(
 # ----------------------------------------------------------------------
 # Portfolio ledger
 # ----------------------------------------------------------------------
-def _portfolio_views(request: Request, *, force_quotes: bool = False) -> tuple[Any, list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
+def _portfolio_views(request: Request, *, force_quotes: bool = False, include_quotes: bool = True) -> tuple[Any, list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
     db = request.app.state.db
     revision, ledger, transactions = db.ledger_snapshot()
     open_accounts = [account for account in ledger.accounts.values() if account.is_open]
     instruments = {account.instrument_id: account.__dict__ for account in open_accounts}
-    quotes = request.app.state.quote_service.quotes_for(
+    quotes = (request.app.state.quote_service.quotes_for(
         list(instruments.values()), force=force_quotes, active=True
-    )
+    ) if include_quotes else [])
     now = datetime.now(UTC)
     max_age = request.app.state.settings.portfolio_execution_max_quote_age_seconds
     quote_map = {
@@ -1519,23 +1600,24 @@ def _prepare_amount_transaction(
         raise HTTPException(status_code=422, detail="Instrument currency does not match verified exchange/provider metadata.")
     if payload.currency and payload.currency != native_currency:
         raise HTTPException(status_code=422, detail=f"Currency is fixed by instrument metadata ({native_currency}).")
-    try:
-        rules = request.app.state.quote_service.trading_rules_for(instrument)
-    except Exception:
-        rules = None
-    if rules is None:
+    if payload.recorded_price is not None:
         from app.core.trading_rules import default_trading_rules
+
         rules = default_trading_rules(instrument)
-    # Request the time-sensitive execution reference only after metadata and
-    # quantity rules have been resolved.
-    try:
-        quote = request.app.state.quote_service.quote_for(
-            instrument, force=fresh_quote, active=True
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"Unable to obtain a current provider quote: {exc}") from exc
-    max_age = int(getattr(request.app.state.settings, "portfolio_execution_max_quote_age_seconds", 30))
-    reference_price = _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
+        reference_price = payload.recorded_price
+        quote = {
+            **instrument, "provider": "Manual entry", "price": float(reference_price),
+            "price_decimal": str(reference_price), "quote_time": None, "quote_type": "manual",
+            "freshness": "manual", "error": None,
+        }
+    else:
+        rules = request.app.state.quote_service.trading_rules_for(instrument)
+        try:
+            quote = request.app.state.quote_service.quote_for(instrument, force=fresh_quote, active=True)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Unable to obtain a current provider quote: {exc}") from exc
+        max_age = int(getattr(request.app.state.settings, "portfolio_execution_max_quote_age_seconds", 30))
+        reference_price = _usable_transaction_quote(quote, instrument, max_age_seconds=max(1, max_age))
     intent = payload.intent
     evaluated_at = datetime.now(UTC)
     long_available, short_available = db.available_balances(
@@ -1625,7 +1707,9 @@ def _transaction_saved_response(
 ) -> dict[str, Any]:
     db = request.app.state.db
     instrument = instrument or db.get_instrument(saved.get("instrument_id") or "") or {}
-    ledger, positions, summary, transactions = _portfolio_views(request)
+    ledger, positions, summary, transactions = _portfolio_views(
+        request, include_quotes=saved.get("quote_type") != "manual",
+    )
     accounting_row = next(
         (row for row in ledger.transactions if int(row.get("id") or 0) == int(saved.get("id") or 0)),
         {},

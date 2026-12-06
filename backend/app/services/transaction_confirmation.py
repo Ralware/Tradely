@@ -26,8 +26,10 @@ def request_fingerprint(request: AmountTransactionFields, currency: str, *, lega
     )
     if fields.get("lifecycle_id") is None:
         fields.pop("lifecycle_id", None)
+    if request.recorded_price is None:
+        fields.pop("recorded_price", None)
     if not legacy:
-        for key in ("amount", "fees", "close_quantity"):
+        for key in ("amount", "fees", "close_quantity", "recorded_price"):
             if fields.get(key) is not None:
                 number = Decimal(fields[key])
                 fields[key] = format(number.normalize(), "f") if number else "0"
@@ -44,7 +46,7 @@ def request_fingerprint(request: AmountTransactionFields, currency: str, *, lega
 
 
 def _legacy_default_fee_fingerprint(request: AmountTransactionFields, currency: str) -> str:
-    fields = request.model_dump(mode="json", exclude={"idempotency_key", "preview_id", "lifecycle_id"})
+    fields = request.model_dump(mode="json", exclude={"idempotency_key", "preview_id", "lifecycle_id", "recorded_price"})
     for key in ("amount", "close_quantity"):
         if fields[key] is not None:
             number = Decimal(fields[key])
@@ -65,7 +67,7 @@ def matches_saved_request(request: AmountTransactionRequest, row: dict[str, Any]
         return hmac.compare_digest(actual, expected) or hmac.compare_digest(
             request_fingerprint(request, row["currency"], legacy=True), expected
         ) or (
-            request.fees == 0 and hmac.compare_digest(
+            request.fees == 0 and request.recorded_price is None and hmac.compare_digest(
                 # Older Pydantic models left an omitted default fee as integer zero.
                 _legacy_default_fee_fingerprint(request, row["currency"]), expected
             )

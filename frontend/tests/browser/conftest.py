@@ -26,9 +26,7 @@ def site(tmp_path_factory):
             "DATABASE_PATH": str(folder / "browser.sqlite3"), "BACKUP_ENABLED": "true",
             "BACKUP_GIT_DIR": str(folder / "portable"), "BACKUP_LOCAL_DIR": str(folder / "local"),
             "BACKUP_ON_STARTUP": "false", "BACKUP_ON_SHUTDOWN": "false",
-            "TRADINGVIEW_LIVE_SEARCH_ENABLED": "false",
-            "BINANCE_REST_QUOTE_FALLBACK_ENABLED": "false",
-            "TRADINGVIEW_BRIDGE_URL": "http://127.0.0.1:1",
+            "MARKET_DISCOVERY_ENABLED": "false", "MARKET_STREAM_ENABLED": "false",
         }.items():
             patch.setenv(key, value)
 
@@ -47,15 +45,18 @@ def site(tmp_path_factory):
             frame.attrs.update(is_adjusted=True, adjustment_status="adjusted", last_bar_confirmed=True)
             return frame, "browser-test-fixture"
 
-        def quotes(symbols):
-            return {s: {"lp": 100, "prev_close_price": 95, "lp_time": int(datetime.now(UTC).timestamp()),
-                        "delay": 0, "update_mode": "streaming",
-                        "currency_code": "INR" if s.startswith(("NSE:", "BSE:")) else "USDT" if s.endswith("USDT") else "USD"}
-                    for s in symbols}, {}
+        def quote(instrument):
+            seconds = int(datetime.now(UTC).timestamp()) - 1
+            return {"price": 100, "previous_close": 95, "quote_time": datetime.fromtimestamp(seconds, UTC).isoformat(),
+                    "delay_seconds": 0, "delay_status": "exchange_timestamp", "quote_type": "real_time",
+                    "currency": instrument["currency"]}
 
         patch.setattr(market, "candles", candles)
-        patch.setattr(market, "quotes", quotes)
-        patch.setattr(market, "symbol_info", lambda *args: {})
+        patch.setattr(market, "quote", quote)
+        patch.setattr(market, "symbol_info", lambda *args: {"filters": [
+            {"filterType": "LOT_SIZE", "stepSize": "0.000001", "minQty": "0.000001", "maxQty": "100000"},
+            {"filterType": "NOTIONAL", "minNotional": "1"},
+        ]})
         patch.setattr(market, "price_metadata", lambda *args, **kwargs: {})
         provider = app.state.news_service.provider
         patch.setattr(provider, "get_symbol_articles", lambda *args: [])

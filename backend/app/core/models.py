@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -167,6 +167,7 @@ class AmountTransactionFields(BaseModel):
     intent: TransactionIntent = Field(validation_alias=AliasChoices("intent", "side"))
     amount: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False, max_digits=24)
     fees: Decimal = Field(default=Decimal(0), ge=0, allow_inf_nan=False, max_digits=24)
+    recorded_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False, max_digits=24)
     # Currency is accepted only for compatibility and must match the canonical
     # provider metadata; it is never used to select accounting currency.
     currency: str | None = None
@@ -262,6 +263,8 @@ class BacktestRequest(BaseModel):
     instrument_id: str | None = None
     interval: BacktestInterval = "1d"
     days: int | None = Field(default=None, ge=240, le=3650)
+    evaluation_start: date | None = None
+    evaluation_end: date | None = None
     provider: str = "auto"
     data_quality_policy: BacktestDataQualityPolicy = "strict_verified"
     initial_capital: float = Field(default=1000, gt=0)
@@ -272,8 +275,21 @@ class BacktestRequest(BaseModel):
     max_position_fraction: float = Field(default=0.95, gt=0, le=1)
     direction_mode: DirectionMode = "long_only"
     strategy_config: StrategyConfig = Field(default_factory=StrategyConfig)
+    @field_validator("interval", mode="before")
+    @classmethod
+    def normalize_timeframe(cls, value):
+        from app.core.timeframes import canonical_interval
+
+        return canonical_interval(value) if isinstance(value, str) else value
+
     @model_validator(mode="after")
     def validate_cost_assumptions(self):
+        if self.evaluation_start and self.days is not None:
+            raise ValueError("Choose an evaluation start date or a history duration")
+        today = datetime.now(UTC).date()
+        end = self.evaluation_end or today
+        if end > today or (self.evaluation_start and not 0 <= (end - self.evaluation_start).days <= 3650):
+            raise ValueError("Enter a valid historical evaluation range within 3650 days")
         for name in ("initial_capital", "risk_fraction", "cost_bps_per_side", "max_position_fraction", "slippage_bps_per_side"):
             if not math.isfinite(getattr(self, name)):
                 raise ValueError(f"{name} must be finite")

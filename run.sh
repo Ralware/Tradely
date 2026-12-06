@@ -54,53 +54,19 @@ if [ ! -x frontend/node_modules/.bin/vite ] || ! (cd frontend && node -e "requir
   (cd frontend && npm ci --no-fund --no-audit)
 fi
 
-# The Python backend talks to the unofficial TradingView Node.js library
-# through a loopback HTTP bridge.
-TV_LIB="TradingView-API/TradingView-API-main"
-if [ ! -f "$TV_LIB/dist/index.js" ]; then
-  echo "[Tradely] Building the bundled TradingView library (first run)..."
-  (cd "$TV_LIB" && npm ci --no-fund --no-audit && npm run build)
-elif [ ! -d "$TV_LIB/node_modules/ws" ]; then
-  echo "[Tradely] Installing the TradingView library runtime dependency..."
-  (cd "$TV_LIB" && npm ci --omit=dev --no-fund --no-audit)
-fi
-
 cleanup() {
   if [ -n "${API_PID:-}" ]; then
     kill "$API_PID" 2>/dev/null || true
     wait "$API_PID" 2>/dev/null || true
   fi
-  if [ -n "${BRIDGE_PID:-}" ]; then
-    kill "$BRIDGE_PID" 2>/dev/null || true
-    wait "$BRIDGE_PID" 2>/dev/null || true
-  fi
+
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-BRIDGE_PID=""
-if curl -fsS http://127.0.0.1:8010/health >/dev/null 2>&1; then
-  echo "[Tradely] TradingView bridge is already running on http://127.0.0.1:8010 - reusing it."
-else
-  echo "[Tradely] Starting the TradingView bridge on http://127.0.0.1:8010 ..."
-  node tradingview-bridge/server.mjs &
-  BRIDGE_PID=$!
-  for _ in $(seq 1 40); do
-    if curl -fsS http://127.0.0.1:8010/health >/dev/null 2>&1; then
-      break
-    fi
-    sleep 0.75
-  done
-  if ! curl -fsS http://127.0.0.1:8010/health >/dev/null 2>&1; then
-    echo "[Tradely] The TradingView bridge did not become ready on port 8010." >&2
-    exit 1
-  fi
-  echo "[Tradely] TradingView bridge is ready."
-fi
-
 api_ready() {
-  curl -fsS --max-time 2 http://127.0.0.1:8001/api/health 2>/dev/null | grep -q '"access_policy":"loopback"'
+  curl -fsS --max-time 2 http://127.0.0.1:8001/api/health 2>/dev/null | grep -q '"market_data_version":2'
 }
 
 if api_ready; then
@@ -123,6 +89,6 @@ fi
 
 export VITE_DEV_BACKEND=http://127.0.0.1:8001
 echo "[Tradely] Starting Vite on http://localhost:5173 ..."
-echo "[Tradely] Press Ctrl+C to stop the bridge, API and UI."
+echo "[Tradely] Press Ctrl+C to stop the API and UI."
 cd frontend
 npm run dev

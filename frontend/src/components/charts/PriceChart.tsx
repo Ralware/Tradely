@@ -33,6 +33,8 @@ import {
 } from './chartSeriesSync';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
 import { cn, formatNumber } from '../../utils/format';
+import { CandleCountdown } from './CandleCountdown';
+import type { RangeLevel } from '../analysis/PriceRangeDashboard';
 import { EmptyState } from '../common/States';
 
 export interface OverlayToggles {
@@ -68,7 +70,13 @@ interface PriceChartProps {
   /** Current-price marker only; never merged into candle OHLCV. */
   livePrice?: number | null;
   height?: number;
+  rangeLevels?: RangeLevel[];
+  clockOffset?: number;
+  marketStatus?: string;
+  exchangeTimezone?: string;
 }
+
+const NO_RANGE_LEVELS: RangeLevel[] = [];
 
 const CHART_COLORS = {
   background: tokens.colors.bg,
@@ -87,6 +95,7 @@ const CHART_POINT_COLORS: CandlePointColors = {
   up: CHART_COLORS.candleUp,
   down: CHART_COLORS.candleDown,
   neutral: CHART_COLORS.candleNeutral,
+  forming: CHART_COLORS.accent,
   volumeUp: 'rgba(38, 139, 255, 0.28)',
   volumeDown: 'rgba(242, 242, 242, 0.28)',
   volumeNeutral: 'rgba(146, 146, 146, 0.28)',
@@ -253,11 +262,17 @@ export function PriceChart({
   market,
   livePrice = null,
   height = 380,
+  rangeLevels = NO_RANGE_LEVELS,
+  clockOffset,
+  marketStatus,
+  exchangeTimezone,
 }: PriceChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const primitive = useRef<IndicatorPrimitive | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const rangeLines = useRef(new Map<string, { line: IPriceLine; price: number }>());
+  const [axisCoordinate, setAxisCoordinate] = useState<number | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const overlaySeriesRef = useRef<ISeriesApi<'Line'>[]>([]);
@@ -292,19 +307,16 @@ export function PriceChart({
     [cachedLiveState, chartIdentity],
   );
 
-  // One pure reconciler decides which finalized and forming candles are real.
-  // Cached live state is only a fallback while a poll is failing.
-  const reconciled = useMemo(() => reconcileCandles({
-    snapshotCandles: candles,
-    polledCandles,
-    formingCandle,
-    cachedLive,
-    interval: timeframe,
-    market,
-    now: Math.floor(Date.now() / 1000),
-    pollSequence,
-  }), [candles, polledCandles, formingCandle, cachedLive, timeframe, market, pollSequence]);
-  const chartCandles = reconciled.candles;
+  const confirmed = useMemo(() => reconcileCandles({
+    snapshotCandles: candles, polledCandles, interval: timeframe, market,
+  }), [candles, polledCandles, timeframe, market]);
+  const finalTail = useMemo(() => confirmed.latestFinalized ? [confirmed.latestFinalized] : [], [confirmed]);
+  const live = useMemo(() => reconcileCandles({
+    snapshotCandles: finalTail, formingCandle, cachedLive, interval: timeframe,
+    market, now: Math.floor(Date.now() / 1000), pollSequence,
+  }), [finalTail, formingCandle, cachedLive, timeframe, market, pollSequence]);
+  const chartCandles = useMemo(() => live.forming ? [...confirmed.candles, live.forming] : confirmed.candles,
+    [confirmed, live.forming]);
   const smc = advancedIndicators?.smc;
   const mlma = advancedIndicators?.mlma;
   const smcCalculator = useMemo(() => smc?.enabled ? createSmcCalculator(smc, timeframe, market) : null,
@@ -347,7 +359,7 @@ export function PriceChart({
   // Persist only the live tail. The next mount restores the forming bar until
   // the first poll/snapshot arrives; finalized history always comes from data.
   useEffect(() => {
-    const entries: LiveCandleEntry[] = reconciled.candles.slice(-3).map((candle) => liveEntry(
+    const entries: LiveCandleEntry[] = chartCandles.slice(-3).map((candle) => liveEntry(
       {
         timestamp: candle.timestamp,
         open: candle.open,
@@ -355,6 +367,7 @@ export function PriceChart({
         low: candle.low,
         close: candle.close,
         volume: candle.volume,
+        expected_close_at: candle.status === 'forming' ? formingCandle?.expected_close_at : undefined,
       },
       candle.time,
       candle.status,
@@ -362,12 +375,12 @@ export function PriceChart({
       pollSequence,
     ));
     setCachedLiveCandles(chartIdentity, entries);
-  }, [reconciled, chartIdentity, timeframe, pollSequence]);
+  }, [chartCandles, formingCandle?.expected_close_at, chartIdentity, timeframe, pollSequence]);
 
   // Change-based, dev-only diagnostics. Never logs prices or user data.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    const diagnostics = reconciled.diagnostics;
+    const diagnostics = live.diagnostics;
     const signature = JSON.stringify([
       diagnostics.snapshotCount,
       diagnostics.polledCount,
@@ -397,7 +410,7 @@ export function PriceChart({
       retained: diagnostics.retained,
       chartCount: chartCandles.length,
     });
-  }, [reconciled, chartCandles.length, instrumentId, symbol, timeframe]);
+  }, [live, chartCandles.length, instrumentId, symbol, timeframe]);
 
   const digits =
     typeof pricePrecision === 'number' && Number.isFinite(pricePrecision)
@@ -528,6 +541,7 @@ export function PriceChart({
       chartSyncRef.current = null;
       candleSeriesRef.current = null;
       livePriceLineRef.current = null;
+      rangeLines.current.clear();
       volumeSeriesRef.current = null;
       overlaySeriesRef.current = [];
       indicatorSeriesRef.current = [];
@@ -547,6 +561,7 @@ export function PriceChart({
     const candleSeries = candleSeriesRef.current;
     if (!candleSeries) return;
     const currentPrice = livePrice ?? latestCandle?.close;
+    setAxisCoordinate(currentPrice == null ? null : candleSeries.priceToCoordinate(currentPrice));
     if (typeof currentPrice !== 'number' || !Number.isFinite(currentPrice) || currentPrice <= 0) {
       if (livePriceLineRef.current) {
         candleSeries.removePriceLine(livePriceLineRef.current);
@@ -567,6 +582,35 @@ export function PriceChart({
       title: '',
     });
   }, [livePrice, latestCandle, digits]);
+
+  useEffect(() => {
+    const candleSeries = candleSeriesRef.current;
+    if (!candleSeries) return;
+    const byKey = new Map(rangeLevels.map((level) => [level.key, level]));
+    const lines = rangeLines.current;
+    for (const [key, entry] of lines) {
+      if (!byKey.has(key)) {
+        candleSeries.removePriceLine(entry.line);
+        lines.delete(key);
+      }
+    }
+    for (const level of rangeLevels) {
+      const entry = lines.get(level.key);
+      if (entry) {
+        if (entry.price !== level.price) {
+          entry.line.applyOptions({ price: level.price });
+          entry.price = level.price;
+        }
+      } else {
+        const line = candleSeries.createPriceLine({
+          price: level.price, title: level.title, color: CHART_COLORS.accent,
+          lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true,
+        });
+        lines.set(level.key, { line, price: level.price });
+      }
+    }
+  }, [rangeLevels]);
+
 
   useEffect(() => {
     setHoveredTime(null);
@@ -873,8 +917,13 @@ export function PriceChart({
       </header>
       <div className={cn('px-1.5 py-1.5 transition-opacity duration-300', updating ? 'opacity-80' : 'opacity-100')}>
         {notice}
-        <div className="relative" style={{ height }}>
-          <div ref={containerRef} className="h-full w-full" aria-label="Price chart" />
+        <div className="relative flex flex-col" style={{ height }}>
+          <CandleCountdown
+            candle={formingCandle} price={livePrice ?? formingCandle?.close ?? null} digits={digits} timeframe={timeframe}
+            clockOffset={clockOffset} marketStatus={marketStatus} exchangeTimezone={exchangeTimezone}
+            coordinate={axisCoordinate}
+          />
+          <div ref={containerRef} className="min-h-0 w-full flex-1" aria-label="Price chart" />
           {smc?.enabled && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe) && <p className="text-xs text-terminal-muted">SMC FVG is unavailable with this chart and gap timeframe combination.</p>}
           {kernelError && <p role="alert" className="text-xs text-terminal-red">MLMA: {kernelError}</p>}
           {candles.length === 0 && (

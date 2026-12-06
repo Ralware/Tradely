@@ -6,42 +6,27 @@ export interface TimeframeOption {
   days: number;
 }
 
-const INTRADAY = new Set(['1m', '5m', '15m', '30m', '1h', '2h', '4h']);
-
-const EQUITY_TIMEFRAMES: TimeframeOption[] = [
-  { id: '1m', label: '1 Minute', days: 5 },
-  { id: '5m', label: '5 Minutes', days: 30 },
-  { id: '15m', label: '15 Minutes', days: 30 },
-  { id: '30m', label: '30 Minutes', days: 30 },
-  { id: '1h', label: '1 Hour', days: 365 },
-  { id: '1d', label: '1 Day', days: 3650 },
-  { id: '1wk', label: '1 Week', days: 1825 },
-  { id: '1mo', label: '1 Month', days: 3650 },
+const INTERVALS: [string, string, number][] = [
+  ['1m', '1 Minute', 5], ['3m', '3 Minutes', 20], ['5m', '5 Minutes', 30],
+  ['15m', '15 Minutes', 30], ['30m', '30 Minutes', 30], ['45m', '45 Minutes', 30],
+  ['1h', '1 Hour', 365], ['2h', '2 Hours', 365], ['4h', '4 Hours', 365],
+  ['6h', '6 Hours', 365], ['8h', '8 Hours', 365], ['12h', '12 Hours', 365],
+  ['1d', '1 Day', 3650], ['3d', '3 Days', 3650],
+  ['1wk', '1 Week', 1825], ['1mo', '1 Month', 3650],
 ];
+const ALL_TIMEFRAMES = INTERVALS.map(([id, label, days]) => ({ id, label, days }));
+const EQUITY_TIMEFRAMES = ALL_TIMEFRAMES.filter(({ id }) => !['6h', '8h', '12h', '3d'].includes(id));
 
-const CRYPTO_TIMEFRAMES: TimeframeOption[] = [
-  { id: '1m', label: '1 Minute', days: 5 },
-  { id: '5m', label: '5 Minutes', days: 30 },
-  { id: '15m', label: '15 Minutes', days: 30 },
-  { id: '30m', label: '30 Minutes', days: 30 },
-  { id: '1h', label: '1 Hour', days: 365 },
-  { id: '2h', label: '2 Hours', days: 365 },
-  { id: '4h', label: '4 Hours', days: 365 },
-  { id: '1d', label: '1 Day', days: 3650 },
-  { id: '1wk', label: '1 Week', days: 1825 },
-  { id: '1mo', label: '1 Month', days: 3650 },
-];
-
-/**
- * Intervals the TradingView backend actually serves. Weekly and monthly bars
- * use the canonical `1wk`/`1mo` IDs so equity and crypto requests hit the same
- * verified interval mapping.
- */
-export function timeframesFor(market: Market): TimeframeOption[] {
-  return market === 'crypto' ? CRYPTO_TIMEFRAMES : EQUITY_TIMEFRAMES;
+export function canonicalInterval(interval: string): string {
+  const trimmed = interval.trim();
+  if (trimmed === '1M') return '1mo';
+  const normalized = trimmed.toLowerCase();
+  return normalized === '1w' ? '1wk' : normalized;
 }
 
-const ALL_TIMEFRAMES = CRYPTO_TIMEFRAMES;
+export function timeframesFor(market: Market): TimeframeOption[] {
+  return market === 'crypto' ? ALL_TIMEFRAMES : EQUITY_TIMEFRAMES;
+}
 
 /** Timeframes exposed by the verified provider for one resolved instrument. */
 export function timeframesForIntervals(intervals: string[] | null | undefined): TimeframeOption[] {
@@ -60,9 +45,7 @@ export function normalizeIntervalForIntervals(
     return interval;
   }
   const supported = new Set(intervals);
-  let normalized = interval;
-  if (supported.has('1wk') && (interval === '1w' || interval === '1wk')) normalized = '1wk';
-  else if (supported.has('1mo') && (interval === '1M' || interval === '1mo')) normalized = '1mo';
+  const normalized = canonicalInterval(interval);
   if (supported.has(normalized)) {
     return normalized;
   }
@@ -73,28 +56,7 @@ export function normalizeIntervalForIntervals(
 }
 
 export function defaultDaysFor(interval: string): number {
-  switch (interval) {
-    case '1m':
-      return 5;
-    case '5m':
-    case '15m':
-    case '30m':
-      return 30;
-    case '1h':
-    case '2h':
-    case '4h':
-      return 365;
-    case '1d':
-      return 3650;
-    case '1wk':
-    case '1w':
-      return 1825;
-    case '1mo':
-    case '1M':
-      return 3650;
-    default:
-      return 3650;
-  }
+  return ALL_TIMEFRAMES.find(({ id }) => id === canonicalInterval(interval))?.days ?? 3650;
 }
 
 /**
@@ -134,12 +96,12 @@ export function pollDaysFor(interval: string): number {
 }
 
 export function intervalLabel(interval: string): string {
-  const option = [...EQUITY_TIMEFRAMES, ...CRYPTO_TIMEFRAMES].find((item) => item.id === interval);
+  const option = ALL_TIMEFRAMES.find((item) => item.id === canonicalInterval(interval));
   return option ? option.label : interval;
 }
 
 export function isIntradayInterval(interval: string): boolean {
-  return INTRADAY.has(interval);
+  return /(?:m|h)$/.test(canonicalInterval(interval));
 }
 
 export function exchangeForMarket(market: Market): string {

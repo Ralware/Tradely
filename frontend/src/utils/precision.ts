@@ -3,7 +3,7 @@ import type { Instrument, PriceMetadata } from '../types/api';
 type PrecisionSource = PriceMetadata | Instrument | null | undefined;
 
 /**
- * Display precision published by the provider (TradingView `pricescale`).
+ * Display precision published by the market data provider.
  * Values are presentation-only; callers must never round stored prices.
  */
 export function precisionFromMetadata(source: PrecisionSource): number | null {

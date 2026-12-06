@@ -78,57 +78,7 @@ if errorlevel 1 (
 if not exist .env copy .env.example .env >nul
 
 rem ---------------------------------------------------------------------------
-rem 5. TradingView library + local bridge (Python talks to Node over loopback).
-rem ---------------------------------------------------------------------------
-set "TV_LIB=TradingView-API\TradingView-API-main"
-if not exist "%TV_LIB%\dist\index.js" (
-    echo [Tradely] Building the bundled TradingView library ^(first run^)...
-    pushd "%TV_LIB%"
-    call npm ci --no-fund --no-audit
-    if errorlevel 1 (
-        popd
-        echo [Tradely] ERROR: TradingView library dependency installation failed.
-        goto :fail
-    )
-    call npm run build
-    if errorlevel 1 (
-        popd
-        echo [Tradely] ERROR: TradingView library build failed.
-        goto :fail
-    )
-    popd
-) else if not exist "%TV_LIB%\node_modules\ws" (
-    echo [Tradely] Installing the TradingView library runtime dependency...
-    pushd "%TV_LIB%"
-    call npm ci --omit=dev --no-fund --no-audit
-    if errorlevel 1 (
-        popd
-        echo [Tradely] ERROR: TradingView library dependency installation failed.
-        goto :fail
-    )
-    popd
-)
-
-set "BRIDGE_ALREADY=0"
-powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8010/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { exit 0 } } catch {}; exit 1" >nul 2>&1
-if not errorlevel 1 set "BRIDGE_ALREADY=1"
-
-if "%BRIDGE_ALREADY%"=="1" (
-    echo [Tradely] TradingView bridge is already running on http://127.0.0.1:8010 - reusing it.
-) else (
-    echo [Tradely] Starting the TradingView bridge on http://127.0.0.1:8010 ...
-    start "Tradely Bridge" /d "%~dp0tradingview-bridge" cmd /k "npm start"
-    call :wait_for "http://127.0.0.1:8010/health" 40
-    if errorlevel 1 (
-        echo [Tradely] ERROR: the TradingView bridge did not become ready on port 8010.
-        echo [Tradely] Open the "Tradely Bridge" window to read the error.
-        goto :fail
-    )
-    echo [Tradely] TradingView bridge is ready.
-)
-
-rem ---------------------------------------------------------------------------
-rem 6. Frontend dependencies (installed only when node_modules is absent).
+rem 5. Frontend dependencies (installed only when node_modules is absent).
 rem ---------------------------------------------------------------------------
 if not exist "frontend\package.json" (
     echo [Tradely] ERROR: frontend\package.json is missing.
@@ -147,11 +97,11 @@ if not exist "frontend\node_modules" (
 )
 
 rem ---------------------------------------------------------------------------
-rem 7. Start FastAPI on a clean port unless a compatible local API is already up.
+rem 6. Start FastAPI on a clean port unless a compatible local API is already up.
 rem ---------------------------------------------------------------------------
 set "API_PORT=8001"
 set "API_ALREADY=0"
-powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/api/health' -TimeoutSec 3; if ($o.application -eq 'Tradely' -and $o.access_policy -eq 'loopback') { exit 0 } } catch {}; exit 1" >nul 2>&1
+powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/api/health' -TimeoutSec 3; if ($o.application -eq 'Tradely' -and $o.access_policy -eq 'loopback' -and $o.market_data_version -eq 2) { exit 0 } } catch {}; exit 1" >nul 2>&1
 if not errorlevel 1 set "API_ALREADY=1"
 
 if "%API_ALREADY%"=="1" (
@@ -166,7 +116,7 @@ if "%API_ALREADY%"=="1" (
         echo [Tradely] A common cause is port %API_PORT% already being used by another program.
         goto :fail
     )
-    powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/api/health' -TimeoutSec 3; if ($o.application -eq 'Tradely' -and $o.access_policy -eq 'loopback') { exit 0 } } catch {}; exit 1" >nul 2>&1
+    powershell -NoProfile -Command "try { $o = Invoke-RestMethod -Uri 'http://127.0.0.1:%API_PORT%/api/health' -TimeoutSec 3; if ($o.application -eq 'Tradely' -and $o.access_policy -eq 'loopback' -and $o.market_data_version -eq 2) { exit 0 } } catch {}; exit 1" >nul 2>&1
     if errorlevel 1 (
         echo [Tradely] ERROR: the API started with an incompatible access policy or port 8001 is occupied.
         goto :fail
@@ -175,7 +125,7 @@ if "%API_ALREADY%"=="1" (
 )
 
 rem ---------------------------------------------------------------------------
-rem 8. Start the Vite dev server on 127.0.0.1:5173 unless it is already up.
+rem 7. Start the Vite dev server on 127.0.0.1:5173 unless it is already up.
 rem ---------------------------------------------------------------------------
 set "VITE_DEV_BACKEND=http://127.0.0.1:%API_PORT%"
 set "UI_ALREADY=0"

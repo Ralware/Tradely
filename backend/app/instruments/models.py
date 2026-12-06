@@ -22,6 +22,7 @@ class InstrumentCapabilities(BaseModel):
     real_time_streaming: bool
     historical_ohlcv: bool
     supported_intervals: list[str] = Field(default_factory=list)
+    interval_capabilities: dict = Field(default_factory=dict)
     adjusted_history: bool
     technicals: bool
     backtesting_eligible: bool

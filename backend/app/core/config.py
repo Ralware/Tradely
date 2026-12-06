@@ -1,8 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,32 +8,21 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     database_path: str = "./data/tradely.sqlite3"
 
-    # The unofficial TradingView API runs in a local Node.js bridge because the
-    # library is ESM/Node while this backend is Python.
-    tradingview_bridge_url: str = "http://127.0.0.1:8010"
-    tradingview_bridge_timeout_seconds: float = 60.0
-    tradingview_candles_timeout_seconds: float = 50.0
-    tradingview_quotes_timeout_seconds: float = 30.0
-    tradingview_search_timeout_seconds: float = 15.0
-    tradingview_live_search_enabled: bool = True
-    # The bridge/library pages in 5,000-bar batches. Capping the request keeps
-    # deep-history loads inside the bridge timeout while still covering several
-    # years of daily bars and weeks of minute bars.
-    tradingview_history_max_bars: int = 20_000
-    tradingview_request_retries: int = 2
-    tradingview_retry_backoff_seconds: float = 0.5
+    market_discovery_enabled: bool = True
+    market_stream_enabled: bool = True
+    market_watchlist_scan_seconds: float = 60.0
+    market_watchlist_sync_enabled: bool = True
 
     market_cache_seconds: int = 300
     # Cached history is reused, but the newest bars are refreshed incrementally
     # after this many seconds so the chart is not pinned to a five-minute TTL.
     market_latest_refresh_seconds: int = 15
     # Provider calls are bounded independently of the analytics worker count.
-    # TradingView's unofficial bridge is the bottleneck; more workers than this
-    # only queue behind the same upstream connection.
     market_provider_max_concurrency: int = 4
     # Analytics jobs are coordinated through SQLite claims/leases. Two workers
     # are safe because each identity is claimed exactly once, and the market
     # layer coalesces identical provider requests.
+    analytics_max_snapshot_bars: int = 20_000
     analytics_worker_concurrency: int = 2
     analytics_worker_poll_seconds: float = 2.0
     analytics_worker_lease_seconds: int = 300
@@ -49,9 +36,6 @@ class Settings(BaseSettings):
     # instruments keep the longer market-specific cache above.
     quote_active_ttl_seconds: int = 10
     portfolio_execution_max_quote_age_seconds: int = 30
-    # Public Binance spot last-trade endpoint is a read-only freshness fallback
-    # for Binance crypto quotes when the TradingView bridge is behind.
-    binance_rest_quote_fallback_enabled: bool = True
     quote_backoff_base_seconds: int = 5
     quote_backoff_max_seconds: int = 300
     quote_stream_interval_seconds: float = 5.0
@@ -101,23 +85,6 @@ class Settings(BaseSettings):
     maintenance_vacuum_min_free_bytes: int = 64 * 1024 * 1024
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-    @field_validator("tradingview_bridge_url")
-    @classmethod
-    def validate_bridge_origin(cls, value: str) -> str:
-        try:
-            url = urlsplit(value)
-            if (
-                url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"}
-                and url.netloc.isascii() and url.username is None and url.password is None
-                and url.path in {"", "/"} and not url.query and not url.fragment
-                and (url.port is None or url.port > 0)
-                and not any(character.isspace() for character in value)
-            ):
-                return value
-        except ValueError:
-            pass
-        raise ValueError("TradingView bridge must be a loopback HTTP origin")
 
     @property
     def database_file(self) -> Path:

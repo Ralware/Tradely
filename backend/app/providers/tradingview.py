@@ -6,12 +6,14 @@ import math
 import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
 import pandas as pd
+from pydantic import field_validator
+from pydantic_settings import BaseSettings
 
-from app.core.config import Settings
 from app.core.instruments import TRADINGVIEW_PROVIDER
 from app.providers.base import (
     MarketDataProvider,
@@ -108,10 +110,44 @@ def _iso_from_unix(value: Any) -> str | None:
         return None
 
 
+class TradingViewArchiveSettings(BaseSettings):
+    # Compatibility for explicit use of the archived adapter, outside the application lifecycle.
+    # The unofficial TradingView API runs in a local Node.js bridge because the
+    # library is ESM/Node while this backend is Python.
+    tradingview_bridge_url: str = "http://127.0.0.1:8010"
+    tradingview_bridge_timeout_seconds: float = 60.0
+    tradingview_candles_timeout_seconds: float = 50.0
+    tradingview_quotes_timeout_seconds: float = 30.0
+    tradingview_search_timeout_seconds: float = 15.0
+    # The bridge/library pages in 5,000-bar batches. Capping the request keeps
+    # deep-history loads inside the bridge timeout while still covering several
+    # years of daily bars and weeks of minute bars.
+    tradingview_history_max_bars: int = 20_000
+    tradingview_request_retries: int = 2
+    tradingview_retry_backoff_seconds: float = 0.5
+
+    @field_validator("tradingview_bridge_url")
+    @classmethod
+    def validate_bridge_origin(cls, value: str) -> str:
+        try:
+            url = urlsplit(value)
+            if (
+                url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"}
+                and url.netloc.isascii() and url.username is None and url.password is None
+                and url.path in {"", "/"} and not url.query and not url.fragment
+                and (url.port is None or url.port > 0)
+                and not any(character.isspace() for character in value)
+            ):
+                return value
+        except ValueError:
+            pass
+        raise ValueError("TradingView bridge must be a loopback HTTP origin")
+
+
 class TradingViewBridge:
     """Loopback HTTP client for ``tradingview-bridge/server.mjs``."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: TradingViewArchiveSettings):
         self.settings = settings
         self.base_url = settings.tradingview_bridge_url.rstrip("/")
         self._client = httpx.Client(trust_env=False)
@@ -353,7 +389,7 @@ class TradingViewProvider(MarketDataProvider):
 
     name = TRADINGVIEW_PROVIDER
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: TradingViewArchiveSettings):
         self.settings = settings
         self.bridge = TradingViewBridge(settings)
 

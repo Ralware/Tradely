@@ -22,7 +22,9 @@ from app.services.analytics_precompute import AnalyticsPrecompute
 from app.services.chart_indicators import router as indicator_router
 from app.services.database_maintenance import checkpoint, optimize_database
 from app.services.market import MarketService
+from app.services.market_stream import MarketStream
 from app.services.news import NewsService
+from app.services.price_ranges import PriceRanges
 from app.services.quotes import QuoteService
 
 settings = get_settings()
@@ -48,12 +50,16 @@ async def lifespan(app: FastAPI):
             )
     if settings.backup_on_startup:
         app.state.backup_manager.maybe_backup("startup")
-    app.state.analytics_precompute.enqueue_watchlist()
-    app.state.analytics_precompute.start()
+    if settings.market_watchlist_sync_enabled:
+        app.state.analytics_precompute.enqueue_watchlist()
+        app.state.analytics_precompute.start()
+    if settings.market_stream_enabled:
+        app.state.market_stream.start()
     app.state.news_service.start()
     try:
         yield
     finally:
+        app.state.market_stream.stop()
         app.state.analytics_precompute.stop()
         app.state.news_service.close()
         if settings.maintenance_checkpoint_on_shutdown:
@@ -64,7 +70,7 @@ async def lifespan(app: FastAPI):
         if settings.backup_on_shutdown:
             app.state.backup_manager.maybe_backup("shutdown")
         app.state.quote_service.shutdown()
-        app.state.market_service.tradingview.bridge.close()
+        app.state.market_service.close()
 
 
 app = FastAPI(
@@ -77,12 +83,15 @@ app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=3)
 app.add_middleware(LocalAccessMiddleware)
 app.state.settings = settings
 app.state.db = Database(settings.database_file)
-app.state.db.backfill_tradingview_metadata()
-app.state.market_service = MarketService(settings)
-app.state.instrument_resolver = InstrumentResolver(settings, app.state.db, app.state.market_service.tradingview.bridge)
+app.state.market_service = MarketService(settings, app.state.db)
+app.state.instrument_resolver = InstrumentResolver(settings, app.state.db, app.state.market_service)
 app.state.instrument_resolver.ensure_catalogue()
 app.state.quote_service = QuoteService(settings, app.state.market_service, app.state.db)
+app.state.price_ranges = PriceRanges(app.state.market_service, app.state.quote_service)
 app.state.analytics_precompute = AnalyticsPrecompute(app.state.db, app.state.market_service)
+app.state.market_stream = MarketStream(
+    app.state.db, app.state.market_service, app.state.analytics_precompute, app.state.quote_service,
+)
 app.state.news_service = NewsService(app.state.db, app.state.instrument_resolver, settings)
 app.state.backup_manager = BackupManager(app.state.db, settings)
 app.include_router(router)

@@ -1,5 +1,5 @@
 import { IndicatorPill, IndicatorSettingsDialog, useIndicatorPreferences } from './IndicatorSettings';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
@@ -8,16 +8,18 @@ import { analyticsViewStore } from '../../services/analyticsViewStore';
 import { snapshotStore } from '../../services/snapshotStore';
 import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot } from '../../services/analyticsSnapshotLoader';
 import { portfolioService } from '../../services/portfolioService';
-import { marketService } from '../../services/marketService';
 import { candlePollDelay, createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
 import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
-import { defaultDaysFor, intervalLabel, isIntradayInterval, pollDaysFor } from '../../utils/timeframes';
+import { defaultDaysFor, intervalLabel, isIntradayInterval } from '../../utils/timeframes';
 import { resolvePreviousClose } from '../charts/candleReconcile';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { EmptyState, ErrorState, LoadingPanel, Notice } from '../common/States';
 import { PriceChart } from '../charts/PriceChart';
+import { MarketSyncStatus } from './MarketSyncStatus';
+import { PriceRangeDashboard, type RangeLevel } from './PriceRangeDashboard';
+import { ProvisionalRating } from './ProvisionalRating';
 import type { OverlayToggles } from '../charts/PriceChart';
 import { TechnicalGauge } from './TechnicalGauge';
 import { TechnicalTable } from './TechnicalTable';
@@ -97,6 +99,10 @@ export function AnalysisWorkspace({
   } : previous.overlays;
   const showRsi = saved ? saved.legacy.rsi === true : previous.showRsi;
   const showMacd = saved ? saved.legacy.macd === true : previous.showMacd;
+  const [rangeOverlay, setRangeOverlay] = useState<{ identity: string; levels: RangeLevel[] } | null>(null);
+  const updateRangeLevels = useCallback((levels: RangeLevel[]) => {
+    if (instrumentId) setRangeOverlay({ identity: instrumentId, levels });
+  }, [instrumentId]);
   const [polledState, setPolledState] = useState<PolledCandleState | null>(null);
   const [, forceSnapshotRender] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -193,19 +199,9 @@ export function AnalysisWorkspace({
       key,
       intervalMs: () => candlePollDelay(market, interval),
       shouldPoll: () => !document.hidden && navigator.onLine,
-      fetch: (signal) => marketService.getCandles(
-        {
-          instrumentId,
-          symbol,
-          market,
-          exchange,
-          interval,
-          days: pollDaysFor(interval),
-          refreshLatest: true,
-        },
-        signal,
-        { force: true, refreshLatest: true, timeoutMs: 8_000 },
-      ),
+      fetch: (signal) => apiRequest('/api/market/live-candle', {
+        query: { instrument_id: instrumentId, interval }, signal, timeoutMs: 8_000,
+      }),
       onUpdate: (state) => setPolledState(state),
       onContractMismatch: (message) => {
         if (import.meta.env.DEV) {
@@ -243,7 +239,7 @@ export function AnalysisWorkspace({
         const payload = await loadAnalyticsSnapshot(identity, timeframe, {
           signal: controller.signal,
           forceRefresh,
-          refreshLatest: true,
+          refreshLatest: forceRefresh,
           reuseRecentlyValidated: true,
           onCached: (cached) => {
             if (active) snapshotStore.setSnapshot(identity, timeframe, cached);
@@ -352,6 +348,7 @@ export function AnalysisWorkspace({
 
   return (
     <div className="tv-technicals space-y-3">
+      <MarketSyncStatus />
 
       {snapshotError && usableSnapshot ? (
         <Notice tone="warning">Refresh failed; showing the last known-good local analytics. {snapshotError}</Notice>
@@ -360,6 +357,9 @@ export function AnalysisWorkspace({
       {refreshError ? (
         <Notice tone="negative">Could not refresh analytics. {refreshError}</Notice>
       ) : null}
+
+      {instrumentId && <PriceRangeDashboard key={instrumentId} instrumentId={instrumentId}
+        digits={pricePrecision} onLevels={updateRangeLevels} />}
 
       {!instrumentId ? (
         <EmptyState
@@ -419,7 +419,7 @@ export function AnalysisWorkspace({
                   {formatPercent(changePct, 2, true)}
                 </span>
                 <span className="text-2xs text-terminal-muted">
-                  {intervalLabel(displayedInterval)} · As of {formatDateTime(activeLiveQuote?.last != null ? activeLiveQuote.asOf : activeFormingCandle?.timestamp ?? latestPolledCandle?.timestamp ?? data.as_of)}
+                  {intervalLabel(displayedInterval)} · As of {formatDateTime(activeLiveQuote?.last != null ? activeLiveQuote.asOf : activeFormingCandle?.provider_observation_at ?? latestPolledCandle?.timestamp ?? data.as_of)}
                 </span>
               </div>
             </div>
@@ -530,6 +530,10 @@ export function AnalysisWorkspace({
               </p>}
               updating={updating}
               candles={data.candles}
+              rangeLevels={rangeOverlay?.identity === instrumentId ? rangeOverlay.levels : undefined}
+              clockOffset={activePolledState?.clockOffset}
+              marketStatus={activePolledState?.marketStatus}
+              exchangeTimezone={activePolledState?.exchangeTimezone}
               series={indicatorSeries?.series ?? null}
               overlays={overlays}
               advancedIndicators={saved ? { smc: saved.smc, mlma: saved.mlma } : undefined}
@@ -579,6 +583,7 @@ export function AnalysisWorkspace({
                 <LoadingPanel label="Loading TradingView Technical Rating · Pine Script v6" rows={3} />
               )}
             </div>
+            <ProvisionalRating key={snapshotKey} instrumentId={instrumentId} interval={interval} />
           </section>
 
           {technicals ? (

@@ -5,7 +5,7 @@ from functools import lru_cache
 import pandas as pd
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=16)
 def _calendar(name: str):
     from exchange_calendars import get_calendar
 
@@ -15,7 +15,8 @@ def _calendar(name: str):
 def calendar_name(market: str, exchange: str | None) -> str | None:
     # XBOM provides the Indian regular cash-session schedule. NSE exceptional
     # sessions require venue confirmation and are identified as estimates.
-    venues = {"BSE": "XBOM", "NSE": "XBOM", "NASDAQ": "XNYS", "NYSE": "XNYS", "AMEX": "XNYS"}
+    venues = {"BSE": "XBOM", "NSE": "XBOM", "NASDAQ": "XNYS", "NYSE": "XNYS", "AMEX": "XNYS", "NYSEARCA": "XNYS",
+              "LSE": "XLON", "TSX": "XTSE", "XETRA": "XETR", "TSE": "XTKS", "HKEX": "XHKG", "ASX": "XASX"}
     if exchange is None:
         return {"india": "XBOM", "global": "XNYS"}.get(market)
     return venues.get(exchange.upper())
@@ -35,7 +36,8 @@ def session_status(market: str, now: datetime | None = None, exchange: str | Non
     if day not in calendar.schedule.index:
         return "closed"
     row = calendar.schedule.loc[day]
-    return "open" if row["open"] <= timestamp < row["close"] else "closed"
+    return ("open" if row["open"] <= timestamp < row["close"]
+            and not (row["break_start"] <= timestamp < row["break_end"]) else "closed")
 
 
 def daily_close_times(index: pd.DatetimeIndex, market: str, exchange: str | None) -> pd.DatetimeIndex:
@@ -49,3 +51,23 @@ def daily_close_times(index: pd.DatetimeIndex, market: str, exchange: str | None
 def regular_session_schedule(market: str, exchange: str | None) -> pd.DataFrame | None:
     name = calendar_name(market, exchange)
     return _calendar(name).schedule if name else None
+
+
+def exchange_timezone(market: str, exchange: str | None) -> str:
+    name = calendar_name(market, exchange)
+    return str(_calendar(name).tz) if name else "UTC"
+
+
+def has_regular_session(market: str, exchange: str | None, start: pd.Timestamp, end: pd.Timestamp) -> bool:
+    name = calendar_name(market, exchange)
+    if not name:
+        return True
+    calendar = _calendar(name)
+    left = start.tz_convert(calendar.tz).tz_localize(None).normalize()
+    right = end.tz_convert(calendar.tz).tz_localize(None).normalize()
+    if left < calendar.first_session.normalize() - pd.Timedelta(days=7) or right > calendar.last_session + pd.Timedelta(days=7):
+        return True
+    window = calendar.schedule.loc[left:right]
+    active = window[(window.open < end) & (window.close > start)]
+    during_break = (active.break_start <= start) & (active.break_end >= end)
+    return bool((~during_break).any())

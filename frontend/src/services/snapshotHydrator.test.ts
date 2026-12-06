@@ -29,7 +29,7 @@ const fingerprint = 'fp-1';
 function snapshot(): PreparedSnapshot {
   return {
     snapshot_id: 'snap-1',
-    schema_version: 3,
+    schema_version: 4,
     interval: '1d',
     fingerprint,
     generated_at: '2026-11-24T10:00:00Z',
@@ -114,7 +114,7 @@ describe('snapshotHydrator', () => {
       instrumentId: identity,
       interval: '1d',
       fingerprint,
-      schemaVersion: 3,
+      schemaVersion: 4,
       syncedAt: '2026-11-24T10:00:00Z',
       payload: snapshot(),
     }]);

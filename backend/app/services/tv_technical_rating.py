@@ -213,7 +213,12 @@ def _number(value: Any) -> float | None:
 
 def _rating_ma(ma: pd.Series, source: pd.Series) -> pd.Series:
     """``calcRatingMA``: ``math.sign(src - ma)``."""
-    return pine.sign(source - ma)
+    difference = source - ma
+    # Equivalent rolling calculations can differ by a few representable
+    # floats across platforms. Treat only those numerical ties as neutral.
+    magnitude = np.maximum(np.abs(source.to_numpy(dtype=float)), np.abs(ma.to_numpy(dtype=float)))
+    tolerance = 4 * np.spacing(np.where(np.isfinite(magnitude), magnitude, 0.0))
+    return pine.sign(difference.mask(difference.abs().to_numpy() <= tolerance, 0.0))
 
 
 def _rating(src: pd.Series, bullish: pd.Series, bearish: pd.Series) -> pd.Series:

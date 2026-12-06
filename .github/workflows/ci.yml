@@ -119,35 +119,6 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --audit-level=high
 
-  bridge:
-    name: TradingView bridge checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: TradingView-API/TradingView-API-main/package-lock.json
-      - name: Install vendored library dependencies
-        id: install
-        working-directory: TradingView-API/TradingView-API-main
-        run: npm ci
-      - name: Build vendored library
-        id: build
-        working-directory: TradingView-API/TradingView-API-main
-        run: npm run build
-      - name: Test bridge
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        working-directory: tradingview-bridge
-        run: npm test
-      - name: Audit vendored library dependencies
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        working-directory: TradingView-API/TradingView-API-main
-        run: npm audit --audit-level=high
-
   browser:
     name: Browser journeys
     runs-on: ubuntu-latest

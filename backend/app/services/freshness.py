@@ -13,31 +13,9 @@ from datetime import timedelta
 
 import pandas as pd
 
-from app.services.quotes import market_status_for
-
-INTERVAL_SECONDS: dict[str, int] = {
-    "1m": 60,
-    "3m": 180,
-    "5m": 300,
-    "15m": 900,
-    "30m": 1800,
-    "45m": 2700,
-    "1h": 3600,
-    "2h": 7200,
-    "4h": 14400,
-    "6h": 21600,
-    "8h": 28800,
-    "12h": 43200,
-    "1d": 86400,
-    "3d": 259200,
-    "1wk": 604800,
-    "1mo": 2592000,
-}
-
-_INTERVAL_ALIASES = {
-    "1w": "1wk",
-    "1M": "1mo",
-}
+from app.core.sessions import session_status as market_status_for
+from app.core.timeframes import INTERVAL_SECONDS, canonical_interval
+from app.core.timeframes import interval_seconds as interval_seconds
 
 _EQUITY_MARKETS = {"india", "global"}
 
@@ -45,14 +23,6 @@ _EQUITY_MARKETS = {"india", "global"}
 # (weekends, holidays and overnight gaps). Four days covers a long weekend and
 # a holiday without accepting a genuinely missing week of bars.
 _CLOSED_MARKET_GRACE = timedelta(days=4)
-
-
-def canonical_interval(interval: str) -> str:
-    return _INTERVAL_ALIASES.get(interval, interval)
-
-
-def interval_seconds(interval: str) -> int | None:
-    return INTERVAL_SECONDS.get(canonical_interval(interval))
 
 
 def freshness_window(

@@ -181,6 +181,10 @@ export interface Quote {
 
 export interface Candle {
   timestamp: string;
+  expected_close_at?: string;
+  observed_at?: string;
+  provider_observation_at?: string | null;
+  freshness?: string;
   open: number;
   high: number;
   low: number;
@@ -203,6 +207,7 @@ export interface CandlesResponse {
   is_stale: boolean;
   history_truncated: boolean;
   history_pages: number | null;
+  data_revision?: number;
   last_candle_confirmed?: boolean | null;
   forming_bar_excluded?: boolean;
   forming_candle?: Candle | null;
@@ -447,6 +452,7 @@ export interface TransactionsResponse {
 }
 
 export interface TransactionRequest {
+  recorded_price?: string;
   instrument_id: string;
   intent?: TransactionIntent;
   direction?: PositionDirection;

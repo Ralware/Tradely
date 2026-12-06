@@ -16,9 +16,7 @@ def _decimal(value: Any) -> Decimal:
 def default_trading_rules(instrument: Instrument | dict[str, Any]) -> TradingRules:
     """Conservative ledger rules where provider metadata is unavailable.
 
-    Crypto quotes route through TradingView, whose symbol metadata provides a
-    price scale but not exchange order filters. The live rules are therefore
-    derived and labelled as such, never presented as broker execution rules.
+    These defaults describe local manual ledger entries.
     """
     market = instrument.market if isinstance(instrument, Instrument) else instrument.get("market")
     if market == "crypto":
@@ -27,7 +25,7 @@ def default_trading_rules(instrument: Instrument | dict[str, Any]) -> TradingRul
             min_quantity=0.00000001,
             min_notional=1.0,
             fractional=True,
-            source="TradingView Symbol Metadata Unavailable; Conservative Fallback",
+            source="Binance filters unavailable; manual ledger fallback",
             is_fallback=True,
         )
     if market == "india":
@@ -45,6 +43,19 @@ def default_trading_rules(instrument: Instrument | dict[str, Any]) -> TradingRul
         fractional=True,
         source="Fractional-Share Market Default",
     )
+
+
+def binance_rules_from_symbol_info(payload: dict[str, Any]) -> TradingRules:
+    filters = {item["filterType"]: item for item in payload["filters"]}
+    lot = filters["LOT_SIZE"]
+    step, minimum, maximum = (_decimal(lot[field]) for field in ("stepSize", "minQty", "maxQty"))
+    if not step.is_finite() or step <= 0 or minimum <= 0 or maximum < minimum:
+        raise ValueError("Binance returned unusable LOT_SIZE filters")
+    notional = max((_decimal(filters[kind]["minNotional"])
+                    for kind in ("NOTIONAL", "MIN_NOTIONAL") if kind in filters), default=_ZERO)
+    return TradingRules(quantity_step=float(step), min_quantity=float(minimum),
+                        max_quantity=float(maximum), min_notional=float(notional),
+                        fractional=step < 1, source="Binance Spot LOT_SIZE and notional filters")
 
 
 def tradingview_rules_from_symbol_info(

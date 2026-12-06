@@ -1,0 +1,222 @@
+# Tradely verification report
+
+## Summary
+
+Tradely uses Binance Spot for crypto and Yahoo Finance for equities, retains completed OHLCV in SQLite, and schedules watchlist synchronization independently of browser activity. The chart shows provider-derived forming candles, closing boundaries and daily, monthly and annual ranges. Normal startup and shutdown no longer require the Node bridge.
+
+The live integration, migration and Windows checks support the outcomes below. Cross-platform CI and several detailed acceptance cases remain open. The working SQLite database was left in place. Migration verification used a disposable copy of its verified backup.
+
+## Baseline and implementation
+
+GitHub main and the starting working tree matched commit `383f5e9262dbc28f50e8ecae5c54fb31667770a9`. Windows baseline testing recorded 324 backend tests and 168 frontend tests. Original defects included range-keyed volatile history, an unconditional backtest provider bypass, a second copy of candles maintained by analytics, provider identity omissions in snapshot keys, bridge-dependent startup and no period range or close countdown. The [audit](COMPLETE_SYSTEM_AUDIT.md) maps the original findings to the changes and validation.
+
+## Real market data
+
+| Check | Observed result |
+| --- | --- |
+| Binance Spot REST | BTCUSDT, ETHUSDT and SOLUSDT each supplied eight daily observations including the open UTC day. All three supplied timestamped aggregate trades and Spot price, lot and notional filters. |
+| Yahoo Finance NSE | RELIANCE.NS, TCS.NS and INFY.NS each supplied seven daily observations and a timestamped INR quote. |
+| Yahoo Finance BSE | RELIANCE.BO supplied seven daily observations and a timestamped INR quote. |
+| Yahoo Finance international | AAPL, MSFT and NVDA each supplied six daily observations and a timestamped USD quote. SHEL.L supplied seven daily observations and a GBP quote after pence normalization. |
+| Provider HTTP counts | The separate listing probe measured 13 Binance and 17 Yahoo requests with zero errors. These are HTTP adapter counters. |
+| Live native subscriptions | The public Binance socket emitted one-minute observations for all three crypto fixtures. A separate BTCUSDT run observed two forming intervals, accepted a final event and persisted exactly one completed row. |
+| Closing equity session | The quote probe ran on a Sunday. The latest verified equity quote timestamps were from Friday, 4 December 2026. Open-session Yahoo progression was exercised with fixtures. |
+| Live startup | A disposable two-instrument watchlist containing BTCUSDT and AAPL prepared all 28 supported series in 272.3 seconds without chart activity. It stored 363,953 completed candles, processed 2,025 kline events, and measured 333 Binance and 11 Yahoo HTTP requests. The database file occupied 115,376,128 bytes at that point. No series errors remained. |
+
+## Data integrity and security
+
+Schema 14 migration on a copy of the local v13 backup preserved financial and archived market rows. SQLite quick check and foreign key checks passed. Transaction, preference and quote data hashes matched before and after the migration. The second initialization was idempotent. Backup and restore regression tests also ran with disposable data. See [database migration](DATABASE_MIGRATION_REPORT.md).
+
+The local access tests, repository secret guard, backup-size guard, Python and npm dependency audits, and launcher syntax check were run. The Python and npm audits reported zero known vulnerabilities. Existing strategy and transaction cost defaults remain in use. The ledger continues to account in native currencies. Binance verified trades may serve as live references. Yahoo regular-session marks are delayed valuations. Manually recorded prices carry their own source and signed preview. See [security and integrity](SECURITY_AND_DATA_INTEGRITY.md).
+
+## Automated results
+
+The verification totals and remaining environmental checks are summarized below. See [measured cache performance](CACHE_PERFORMANCE_BENCHMARKS.md) for the controlled baseline and revised cache comparison.
+
+| Check | Result |
+| --- | --- |
+| Backend tests on Windows | 341 passed, including provider fixtures, SQLite reuse, startup, migrations, backups, ledger safeguards and backtest reuse. |
+| Frontend unit tests | 168 passed across 26 files. |
+| Browser journeys in Chromium | 29 passed, including countdown, overlays, timeframe selection, portfolio SSE and backup restore. |
+| TypeScript and Vite production build | Passed. The generated frontend is included in the working tree. |
+| Ruff, launcher syntax, secret guard, backup guard, lock export | Passed. The guards also checked the changed files through a temporary Git index. |
+| Python and npm dependency audits | Zero known vulnerabilities reported. |
+
+The suite emitted NumPy timedelta deprecation warnings. The Windows test host verified the original moving-average constituent regression and the added floating-point tie case. The reported macOS failure remains unverified after this fix. The matrix records 44 PASS, 2 FAIL and 1 BLOCKED.
+
+## Acceptance matrix
+
+| Requirement | Status | Evidence or remaining work |
+| --- | --- | --- |
+| Binance cryptocurrency provider | PASS | Live BTCUSDT, ETHUSDT and SOLUSDT REST, trade timestamps, filters and streams. Deterministic pagination and rate limit tests. |
+| Yahoo Finance Indian stocks | PASS | Live RELIANCE.NS, TCS.NS, INFY.NS and RELIANCE.BO histories and quotes. |
+| Yahoo Finance international stocks | PASS | Live AAPL, MSFT, NVDA and SHEL.L histories and quotes, including GBP conversion. |
+| Correct instrument discovery | PASS | Exact listing resolution tests and Chromium watchlist search journeys. |
+| Provider-aware symbol resolution | PASS | Exchange qualification tests, provider response validation and exact pair verification. |
+| No active TradingView dependency | PASS | Normal startup uses the public provider registry. The browser application ran against FastAPI without the archived bridge. |
+| Automatic startup synchronization | PASS | The startup queue initiated the live run independently of browser navigation. |
+| Entire watchlist synchronization | PASS | Live smoke prepared both entries from the isolated watchlist. |
+| All supported timeframe synchronization | PASS | Live smoke reached 28 of 28 series. |
+| Persistent historical OHLCV | PASS | SQLite repository tests and 363,953 completed rows in the live startup database. |
+| Restart-safe candle storage | PASS | New MarketService instance read the same range with zero HTTP transport calls. |
+| Range-aware historical retrieval | PASS | 30-day and 90-day overlap reused storage. Extension fetched only the uncovered part. |
+| Incremental synchronization | PASS | Correction and range-tail tests. Native Binance close and next-bar progression were observed live. |
+| Continuous unselected instrument updates | PASS | The backend-only startup and multiplexed socket runs processed events with no chart open. |
+| Durable job recovery | PASS | Concurrent claims and expired-lease recovery tests in the durable SQLite queue. |
+| Synchronization dashboard | PASS | Chromium loads the market sync component and the live smoke validates reported queue and series counts. |
+| Independent timeframe caches | PASS | Canonical series include interval, provider and adjustment. Live readiness counted all 28 identities separately. |
+| Correct derived equity timeframes | PASS | Live NSE 2h and live AAPL derivations. Fixtures cover NYSE early closure and missing source observations. |
+| Instant warm-cache navigation | PASS | Median warm Chromium navigation was 84.8 ms across six switches between the same preloaded daily and hourly fixture charts. |
+| Live forming candles | PASS | Live Binance open bars, interval change and Chromium countdown journey. |
+| Accurate OHLCV progression | PASS | Deterministic cumulative-volume and out-of-order tests. The live fixture accepted actual provider observations. |
+| Candle-close countdown | PASS | Chromium checks that the displayed number changes as wall time advances. |
+| Exact expected closing time | PASS | Binance close millisecond normalization and equity early-close test. Chromium checks timezone selection. |
+| Automatic candle finalization | PASS | Live `x=true` kline persisted once. Duplicate finality test confirms idempotency. |
+| Automatic next-candle progression | PASS | The separate live stream run observed the next forming interval. |
+| Correct market closure handling | PASS | Session calendar and shortened-bar tests, plus the successful Sunday startup after skipping closure-only retrieval windows. |
+| Delayed-data status | PASS | Yahoo fixture and timestamped weekend live quotes, labeled delayed. |
+| Daily price-range dashboard | PASS | Controlled daily extrema and forming-bar range tests, plus browser rendering. |
+| Monthly price-range dashboard | PASS | Month-to-date business logic and separate chart-independent period selection. |
+| Yearly / 52-week price-range dashboard | PASS | Controlled 52-week extrema and Chromium year-to-date selection across timeframe change. |
+| Current price range marker | PASS | Proportional position from the range engine and graphical clamping in the rendered card. |
+| Absolute high/low distances | PASS | Fixture validates explicit low and high distance definitions. |
+| Percentage high/low distances | PASS | Fixture checks high distance versus the move from current price. Flat and outside ranges are covered. |
+| Live range updates | PASS | The ranges fixture verifies a forming daily candle moves the relevant extrema and the following calculation reuses cached confirmed extrema. |
+| Optional range overlays | PASS | Chromium exercised the selected high and low overlay and verified that the chart rendering changed. |
+| Corporate-action correctness | FAIL | Split, dividend, total-return isolation and pence conversion have fixture coverage. The daily repricing test verifies that a revised split replaces cached prices without applying the adjustment twice. Older intraday observations outside Yahoo's window need explicit reconciliation because that history cannot be fetched again. |
+| Confirmed and provisional analytics separation | PASS | A separate local endpoint and expandable UI calculate an explicitly provisional rating. The fixture verifies zero new HTTP calls and preserves the confirmed dataset count and revision. |
+| Historical backtest candle reuse | PASS | Backtest integration with a measured HTTP mock verifies zero requests on reuse and parameter-only changes. |
+| Backtest reproducibility | PASS | Dataset fingerprint, price basis, finality and evaluation range key the calculation. Fixed historical run and cache-hit fixture. |
+| Portfolio data integrity | PASS | Ledger data preserved by the database migration and FIFO, hedge and fee regression tests exercised. |
+| Transaction safeguards | PASS | Signed confirmation, idempotency and rollback tests, including manual price tamper rejection. |
+| Backup and recovery | PASS | Verified v13 backup, idempotent v14 migration and browser backup, dry run and restore regression. |
+| Cross-platform CI | BLOCKED | This environment is Windows. Linux and macOS hosted jobs require running the changed revision in GitHub Actions. Access to the reported run returned HTTP 403. |
+| Frontend and browser tests | PASS | Local TypeScript, Vitest, production build and Chromium results listed above. |
+| Security verification | PASS | Existing access and safeguard tests, dependency audits, secret guard and tracked backup guard. |
+| Actual performance benchmarks | FAIL | Controlled cache request and latency comparisons and live startup measurements are recorded. Browser and repeated-backtest timings are recorded. Equivalent market startup, detailed live rendering, range latency and memory benchmarks remain open. |
+| Updated documentation | PASS | README, changelog, environment template and all 13 requested technical reports are present. |
+
+## Other open checks
+
+Individual provider limitations can include stale observations, request throttling, listing changes and limited repair history. Gap fixtures verify missing observations and closure-only windows. Exhaustive provider gap coverage and some requested intermediate job states remain open. The history extension control persists a larger range target while the shared queue reuses coverage. The startup smoke used an isolated watchlist. It does not measure cold startup for every instrument in the owner's database.
+
+## Working tree inventory
+
+The generated frontend build replaces obsolete hashed assets. The two separately modified archived bridge files, `tradingview-bridge/live-quotes.mjs` and `tradingview-bridge/live-quotes.test.mjs`, were left outside this change inventory.
+
+### Created files
+
+- `backend/app/core/candle_repository.py`
+- `backend/app/core/timeframes.py`
+- `backend/app/providers/binance.py`
+- `backend/app/providers/yahoo_finance.py`
+- `backend/app/services/aggregation.py`
+- `backend/app/services/market_stream.py`
+- `backend/app/services/price_ranges.py`
+- `backend/tests/test_market_overhaul.py`
+- `docs/CACHE_AUDIT_REPORT.md`
+- `docs/CACHE_PERFORMANCE_BENCHMARKS.md`
+- `docs/CANDLE_COUNTDOWN_SPECIFICATION.md`
+- `docs/COMPLETE_SYSTEM_AUDIT.md`
+- `docs/DATABASE_MIGRATION_REPORT.md`
+- `docs/FINAL_VERIFICATION_REPORT.md`
+- `docs/LIVE_CANDLE_ARCHITECTURE.md`
+- `docs/MARKET_DATA_PROVIDER_MIGRATION.md`
+- `docs/PRICE_RANGE_DASHBOARD.md`
+- `docs/PROVIDER_CAPABILITIES.md`
+- `docs/SECURITY_AND_DATA_INTEGRITY.md`
+- `docs/TIMEFRAME_CACHE_ARCHITECTURE.md`
+- `docs/WATCHLIST_SYNCHRONIZATION.md`
+- `frontend/dist/assets/AnalysisPage-DRDaFkR5.js`
+- `frontend/dist/assets/BacktestingPage-gYh9gPF_.js`
+- `frontend/dist/assets/Dialog-CPDvdxrm.js`
+- `frontend/dist/assets/Field-BMK8AdWi.js`
+- `frontend/dist/assets/NewsPage-Da2Op-h6.js`
+- `frontend/dist/assets/PortfolioPage-BLyzGSMI.js`
+- `frontend/dist/assets/Select-DlBZLh9G.js`
+- `frontend/dist/assets/index-BKTVLAHM.js`
+- `frontend/dist/assets/index-D7kiGn6Z.css`
+- `frontend/dist/assets/newsService-BTEO5yVH.js`
+- `frontend/src/components/analysis/MarketSyncStatus.tsx`
+- `frontend/src/components/analysis/PriceRangeDashboard.tsx`
+- `frontend/src/components/analysis/ProvisionalRating.tsx`
+- `frontend/src/components/charts/CandleCountdown.tsx`
+
+### Modified files
+
+- `.env.example`
+- `.github/workflows/ci.yml`
+- `CHANGELOG.md`
+- `README.md`
+- `backend/app/api/routes.py`
+- `backend/app/backup/classification.py`
+- `backend/app/core/config.py`
+- `backend/app/core/database.py`
+- `backend/app/core/instruments.py`
+- `backend/app/core/models.py`
+- `backend/app/core/sessions.py`
+- `backend/app/core/trading_rules.py`
+- `backend/app/instruments/capabilities.py`
+- `backend/app/instruments/catalogue.py`
+- `backend/app/instruments/catalogue_data.py`
+- `backend/app/instruments/models.py`
+- `backend/app/instruments/provider_mapping.py`
+- `backend/app/instruments/resolver.py`
+- `backend/app/instruments/search.py`
+- `backend/app/main.py`
+- `backend/app/providers/base.py`
+- `backend/app/providers/tradingview.py`
+- `backend/app/services/analytics_precompute.py`
+- `backend/app/services/backtest.py`
+- `backend/app/services/freshness.py`
+- `backend/app/services/market.py`
+- `backend/app/services/portfolio.py`
+- `backend/app/services/quotes.py`
+- `backend/app/services/transaction_confirmation.py`
+- `backend/app/services/tv_technical_rating.py`
+- `backend/tests/test_analytics_precompute.py`
+- `backend/tests/test_api.py`
+- `backend/tests/test_instruments.py`
+- `backend/tests/test_portfolio_api.py`
+- `backend/tests/test_providers.py`
+- `backend/tests/test_quotes.py`
+- `frontend/dist/index.html`
+- `frontend/src/App.tsx`
+- `frontend/src/components/analysis/AnalysisWorkspace.tsx`
+- `frontend/src/components/charts/PriceChart.tsx`
+- `frontend/src/components/charts/candleReconcile.ts`
+- `frontend/src/components/charts/chartSeriesSync.ts`
+- `frontend/src/components/portfolio/ClosePositionDialog.tsx`
+- `frontend/src/components/portfolio/TransactionForm.tsx`
+- `frontend/src/services/analyticsSnapshotLoader.test.ts`
+- `frontend/src/services/analyticsSnapshotLoader.ts`
+- `frontend/src/services/candlePolling.ts`
+- `frontend/src/services/marketService.ts`
+- `frontend/src/services/snapshotDatabase.ts`
+- `frontend/src/services/snapshotHydrator.test.ts`
+- `frontend/src/types/api.ts`
+- `frontend/src/utils/precision.ts`
+- `frontend/src/utils/quoteQuality.ts`
+- `frontend/src/utils/timeframes.test.ts`
+- `frontend/src/utils/timeframes.ts`
+- `frontend/tests/browser/conftest.py`
+- `frontend/tests/browser/test_journeys.py`
+- `frontend/tests/browser/test_snapshot_storage.py`
+- `pyproject.toml`
+- `requirements.txt`
+- `run.bat`
+- `run.sh`
+- `uv.lock`
+
+### Removed files
+
+- `frontend/dist/assets/AnalysisPage-DGKxhiI1.js`
+- `frontend/dist/assets/BacktestingPage-BSbqrqMF.js`
+- `frontend/dist/assets/Dialog-BIVEnrPC.js`
+- `frontend/dist/assets/Field-C_4byUr0.js`
+- `frontend/dist/assets/NewsPage-Chit5aqd.js`
+- `frontend/dist/assets/PortfolioPage-gpvD9mNn.js`
+- `frontend/dist/assets/Select-Ddn_HxN0.js`
+- `frontend/dist/assets/index-BmxlPZi-.js`
+- `frontend/dist/assets/index-DKgNA-Z7.css`
+- `frontend/dist/assets/newsService-BTAyXHUL.js`

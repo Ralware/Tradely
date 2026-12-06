@@ -10,11 +10,13 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from app.core.candle_repository import CANDLE_SCHEMA
 from app.core.instruments import (
-    TRADINGVIEW_PROVIDER,
     canonical_instrument,
     instrument_id_for,
     parse_instrument_id,
+    provider_for,
+    provider_symbol_for,
 )
 from app.core.models import (
     HOLDING_QUANTITY_TOLERANCE,
@@ -25,7 +27,7 @@ from app.core.models import (
 )
 from app.services.portfolio import Ledger, build_ledger
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 # Persisted accounting values are duplicated as canonical decimal strings. The
 # original REAL columns remain in place for backwards compatibility, but every
 # new read/write of quantity, price, fees and notional uses the exact text form.
@@ -189,14 +191,14 @@ class Database:
         existed = self.file_path.exists() and self.file_path.stat().st_size > 0
         previous_version = 0
         if existed:
-            with self.connect() as connection:
+            with closing(self.connect()) as connection, connection:
                 row = connection.execute("PRAGMA user_version").fetchone()
                 previous_version = int(row[0] if row else 0)
         if previous_version > SCHEMA_VERSION:
             raise ValueError(f"Database schema {previous_version} requires a newer version of Tradely")
         if existed and previous_version < SCHEMA_VERSION:
             self._backup_before_migration(previous_version)
-        with self.connect() as connection:
+        with closing(self.connect()) as connection, connection:
             connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("BEGIN IMMEDIATE")
             _execute_schema_sql(connection,
@@ -293,7 +295,34 @@ class Database:
                 );
                 """
             )
+            legacy_snapshots = previous_version < 14 and connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='market_analytics_snapshots'"
+            ).fetchone()
+            if legacy_snapshots:
+                connection.execute("DROP INDEX IF EXISTS idx_analytics_latest")
+                connection.execute("ALTER TABLE market_analytics_snapshots RENAME TO prior_market_analytics_snapshots")
             self._migrate(connection)
+            if legacy_snapshots:
+                connection.execute("INSERT INTO market_analytics_snapshots SELECT * FROM prior_market_analytics_snapshots")
+                connection.execute("DROP TABLE prior_market_analytics_snapshots")
+            _execute_schema_sql(connection, CANDLE_SCHEMA)
+            if previous_version < 14:
+                from app.core.timeframes import BINANCE_TIMEFRAMES, YAHOO_TIMEFRAMES
+
+                for row in connection.execute("SELECT instrument_id,symbol,market,exchange FROM instruments").fetchall():
+                    market, exchange, symbol = row["market"], row["exchange"], row["symbol"]
+                    provider = provider_for(market, exchange)
+                    provider_symbol = provider_symbol_for(symbol, market, exchange)
+                    intervals = json.dumps(list(BINANCE_TIMEFRAMES if market == "crypto" else YAHOO_TIMEFRAMES))
+                    connection.execute(
+                        "UPDATE instruments SET provider=?,provider_symbol=?,provider_instrument_id=?,supported_intervals=? "
+                        "WHERE instrument_id=?", (provider, provider_symbol, provider_symbol, intervals, row["instrument_id"]),
+                    )
+                    connection.execute(
+                        "UPDATE watchlist SET provider=?,provider_symbol=? WHERE instrument_id=?",
+                        (provider, provider_symbol, row["instrument_id"]),
+                    )
+
             connection.execute("CREATE TABLE IF NOT EXISTS indicator_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             connection.execute("CREATE TABLE IF NOT EXISTS portfolio_revision "
                                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL)")
@@ -612,7 +641,7 @@ class Database:
                 candle_count INTEGER NOT NULL, generated_at TEXT NOT NULL, updated_at TEXT NOT NULL,
                 schema_version INTEGER NOT NULL, status TEXT NOT NULL, payload BLOB NOT NULL,
                 payload_checksum TEXT NOT NULL,
-                UNIQUE(instrument_id, interval, ohlcv_fingerprint, schema_version)
+                UNIQUE(instrument_id, interval, provider_identity, adjustment_status, ohlcv_fingerprint, schema_version)
             );
             CREATE INDEX IF NOT EXISTS idx_analytics_latest
                 ON market_analytics_snapshots(instrument_id, interval, status, generated_at);
@@ -885,8 +914,10 @@ class Database:
                  is_catalogue=MAX(instruments.is_catalogue, excluded.is_catalogue),
                  updated_at=excluded.updated_at""",
             (instrument.instrument_id, instrument.symbol, instrument.name, instrument.market,
-             instrument.exchange, instrument.currency, instrument.asset_type, instrument.provider,
-             instrument.provider_symbol, display_name, base_currency, quote_currency,
+             instrument.exchange, instrument.currency, instrument.asset_type,
+             provider_for(instrument.market, instrument.exchange),
+             provider_symbol_for(instrument.symbol, instrument.market, instrument.exchange),
+             display_name, base_currency, quote_currency,
              settlement_currency, instrument.trading_pair or "",
              instrument.provider_instrument_id or "", intervals, instrument.status or "active",
              instrument.catalogue_source or "", catalogue_updated, 1 if instrument.is_catalogue else 0,
@@ -1012,70 +1043,6 @@ class Database:
                 (status, _utc_now_iso(), instrument_id),
             )
         return cursor.rowcount > 0
-
-    def backfill_tradingview_metadata(self) -> int:
-        """Idempotently move stored provider metadata to TradingView identities.
-
-        Ledger quantities, prices and historical ``quote_provider`` audit fields
-        are never rewritten. Only the forward-looking instrument provider and
-        its exchange-qualified symbol are migrated.
-        """
-        legacy = (
-            "TejHQ",
-            "Yahoo Finance (yfinance; unofficial)",
-            "Binance Spot Public Market Data",
-        )
-        now = _utc_now_iso()
-        updated = 0
-        with self.connect() as connection:
-            cursor = connection.execute(
-                """UPDATE instruments
-                   SET provider=?,
-                       provider_symbol=CASE
-                         WHEN instr(provider_symbol, ':') = 0 AND exchange <> '' AND symbol <> ''
-                           THEN exchange || ':' || symbol
-                         ELSE provider_symbol
-                       END,
-                       provider_instrument_id=CASE
-                         WHEN instr(COALESCE(provider_instrument_id, ''), ':') = 0
-                              AND exchange <> '' AND symbol <> ''
-                           THEN exchange || ':' || symbol
-                         ELSE provider_instrument_id
-                       END,
-                       updated_at=?
-                   WHERE provider IN (?,?,?)
-                      OR (instr(provider_symbol, ':') = 0 AND exchange <> '' AND symbol <> '')""",
-                (TRADINGVIEW_PROVIDER, now, *legacy),
-            )
-            updated += cursor.rowcount
-            cursor = connection.execute(
-                """UPDATE watchlist
-                   SET provider=?,
-                       provider_symbol=CASE
-                         WHEN instr(provider_symbol, ':') = 0 AND exchange <> '' AND symbol <> ''
-                           THEN exchange || ':' || symbol
-                         ELSE provider_symbol
-                       END
-                   WHERE provider IN (?,?,?, '')
-                      OR (instr(provider_symbol, ':') = 0 AND exchange <> '' AND symbol <> '')""",
-                (TRADINGVIEW_PROVIDER, *legacy),
-            )
-            updated += cursor.rowcount
-            cursor = connection.execute(
-                """UPDATE holding_transactions
-                   SET provider=?,
-                       provider_symbol=CASE
-                         WHEN instr(provider_symbol, ':') = 0 AND exchange <> '' AND symbol <> ''
-                           THEN exchange || ':' || symbol
-                         ELSE provider_symbol
-                       END
-                   WHERE instrument_id <> ''
-                     AND (provider IN (?,?,?) OR provider = ''
-                          OR (instr(provider_symbol, ':') = 0 AND exchange <> '' AND symbol <> ''))""",
-                (TRADINGVIEW_PROVIDER, *legacy),
-            )
-            updated += cursor.rowcount
-        return updated
 
     def resolve_instrument(
         self,

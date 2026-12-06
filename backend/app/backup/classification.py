@@ -81,6 +81,13 @@ TABLE_SPECS: dict[str, TableSpec] = {spec.name: spec for spec in ESSENTIAL_TABLE
 # excluded.
 REGENERABLE_TABLES: tuple[str, ...] = (
     "market_bars",
+    "market_series",
+    "market_candles",
+    "market_coverage",
+    "market_corporate_actions",
+    "market_series_dependencies",
+    "market_coverage_issues",
+    "market_history_targets",
     "market_analytics_snapshots",
     "analytics_jobs",
     "news_articles",

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pandas as pd
 import pytest
 from app.core.config import Settings
-from app.core.instruments import TRADINGVIEW_PROVIDER
+from app.core.instruments import BINANCE_PROVIDER, YAHOO_PROVIDER
 from app.providers.base import ProviderError
 from app.services.quotes import (
     QuoteError,
@@ -24,8 +24,8 @@ CRYPTO = {
     "exchange": "BINANCE",
     "currency": "USDT",
     "asset_type": "crypto",
-    "provider": TRADINGVIEW_PROVIDER,
-    "provider_symbol": "BINANCE:BTCUSDT",
+    "provider": BINANCE_PROVIDER,
+    "provider_symbol": "BTCUSDT",
 }
 
 INDIA = {
@@ -36,8 +36,8 @@ INDIA = {
     "exchange": "NSE",
     "currency": "INR",
     "asset_type": "equity",
-    "provider": TRADINGVIEW_PROVIDER,
-    "provider_symbol": "NSE:RELIANCE",
+    "provider": YAHOO_PROVIDER,
+    "provider_symbol": "RELIANCE.NS",
 }
 
 
@@ -62,21 +62,14 @@ class FakeMarket:
         self.quote_calls: list[list[str]] = []
         self.candle_calls = 0
 
-    def quotes(self, symbols):
-        self.quote_calls.append(list(symbols))
+    def quote(self, instrument):
+        symbol = instrument["provider_symbol"]
+        self.quote_calls.append([symbol])
         if self.error:
             raise self.error
-        found = {
-            symbol: self.quote_map[symbol]
-            for symbol in symbols
-            if symbol in self.quote_map
-        }
-        errors = {
-            symbol: f"TradingView returned no quote for {symbol}"
-            for symbol in symbols
-            if symbol not in self.quote_map
-        }
-        return found, errors
+        if symbol not in self.quote_map:
+            raise ProviderError(f"No fixture quote for {symbol}")
+        return self.quote_map[symbol]
 
     def symbol_info(self, symbol):
         if isinstance(self.info, Exception):
@@ -87,7 +80,7 @@ class FakeMarket:
         self.candle_calls += 1
         if isinstance(self.frame, Exception):
             raise self.frame
-        return self.frame, TRADINGVIEW_PROVIDER
+        return self.frame, YAHOO_PROVIDER
 
 
 def build_service(*, market=None, db=None, **overrides):
@@ -97,14 +90,13 @@ def build_service(*, market=None, db=None, **overrides):
         "quote_india_ttl_seconds": 600,
         "quote_backoff_base_seconds": 5,
         "quote_backoff_max_seconds": 300,
-        "binance_rest_quote_fallback_enabled": False,
     }
     options.update(overrides)
     settings = Settings(_env_file=None, **options)
     return QuoteService(settings, market or FakeMarket(), db or FakeDb())
 
 
-def tv_quote(
+def provider_quote(
     price=100.5,
     *,
     delay=0,
@@ -113,18 +105,20 @@ def tv_quote(
     currency="USDT",
     previous_close=95.0,
 ):
+    delayed = bool(delay) or update_mode == "unknown" or update_mode == "delayed"
     return {
-        "lp": price,
-        "prev_close_price": previous_close,
-        "ch": price - previous_close,
-        "chp": (price - previous_close) / previous_close * 100,
-        "high_price": price + 2,
-        "low_price": price - 2,
+        "price": price,
+        "previous_close": previous_close,
+        "day_change": price - previous_close,
+        "day_change_pct": (price - previous_close) / previous_close * 100,
+        "day_high": price + 2, "day_low": price - 2,
         "volume": 1234,
-        "lp_time": int((time or datetime.now(UTC)).timestamp()),
-        "delay": delay,
+        "quote_time": (time or datetime.now(UTC)).replace(microsecond=0).isoformat(),
+        "delay_seconds": delay,
         "update_mode": update_mode,
-        "currency_code": currency,
+        "quote_type": "delayed" if delayed else "real_time",
+        "delay_status": "verified" if delay is not None else "streaming" if update_mode == "streaming" else "unknown",
+        "currency": currency,
     }
 
 
@@ -146,7 +140,7 @@ def candle_frame(price=2500.0, previous=2450.0, adjusted=True):
 
 
 def test_crypto_quote_success_and_ttl_deduplicates_calls():
-    market = FakeMarket({"BINANCE:BTCUSDT": tv_quote()})
+    market = FakeMarket({"BTCUSDT": provider_quote()})
     service = build_service(market=market)
 
     first = service.quote_for(CRYPTO)
@@ -155,19 +149,19 @@ def test_crypto_quote_success_and_ttl_deduplicates_calls():
     assert first["price"] == 100.5
     assert first["quote_type"] == "real_time"
     assert first["freshness"] == "live"
-    assert first["provider"] == TRADINGVIEW_PROVIDER
+    assert first["provider"] == BINANCE_PROVIDER
     assert first["delay_seconds"] == 0
     assert second["price"] == 100.5
     assert len(market.quote_calls) == 1
 
 
 def test_quotes_for_deduplicates_instrument_identity():
-    market = FakeMarket({"BINANCE:BTCUSDT": tv_quote()})
+    market = FakeMarket({"BTCUSDT": provider_quote()})
     service = build_service(market=market)
     quotes = service.quotes_for([CRYPTO, dict(CRYPTO), CRYPTO])
     assert len(quotes) == 1
     assert len(market.quote_calls) == 1
-    assert market.quote_calls[0] == ["BINANCE:BTCUSDT"]
+    assert market.quote_calls[0] == ["BTCUSDT"]
 
 
 def test_provider_failure_returns_unavailable_without_losing_cached_snapshot():
@@ -214,12 +208,12 @@ def test_invalid_crypto_symbol_reports_provider_rejection():
     service = build_service(market=FakeMarket({}))
     quote = service.quote_for(CRYPTO)
     assert quote["price"] is None
-    assert "BINANCE:BTCUSDT" in quote["error"]
+    assert "BTCUSDT" in quote["error"]
 
 
 def test_indian_equity_quote_is_delayed_never_real_time():
     market = FakeMarket({
-        "NSE:RELIANCE": tv_quote(
+        "RELIANCE.NS": provider_quote(
             price=2500.0, delay=900, update_mode="delayed", currency="INR",
             previous_close=2450.0,
         )
@@ -238,7 +232,7 @@ def test_indian_equity_quote_is_delayed_never_real_time():
 def test_realtime_quote_within_delay_is_labelled_live():
     service = build_service(
         market=FakeMarket({
-            "BINANCE:BTCUSDT": tv_quote(update_mode="streaming", delay=0)
+            "BTCUSDT": provider_quote(update_mode="streaming", delay=0)
         })
     )
     quote = service.quote_for(CRYPTO)
@@ -249,7 +243,7 @@ def test_realtime_quote_within_delay_is_labelled_live():
 def test_explicit_streaming_quote_without_numeric_delay_is_live_but_not_zero_filled():
     service = build_service(
         market=FakeMarket({
-            "BINANCE:BTCUSDT": tv_quote(update_mode="streaming", delay=None)
+            "BTCUSDT": provider_quote(update_mode="streaming", delay=None)
         })
     )
     quote = service.quote_for(CRYPTO)
@@ -262,7 +256,7 @@ def test_explicit_streaming_quote_without_numeric_delay_is_live_but_not_zero_fil
 def test_missing_delay_without_explicit_streaming_stays_unverified():
     service = build_service(
         market=FakeMarket({
-            "BINANCE:BTCUSDT": tv_quote(update_mode="unknown", delay=None)
+            "BTCUSDT": provider_quote(update_mode="unknown", delay=None)
         })
     )
     quote = service.quote_for(CRYPTO)
@@ -270,36 +264,14 @@ def test_missing_delay_without_explicit_streaming_stays_unverified():
     assert quote["delay_status"] == "unknown"
 
 
-def test_fresher_binance_timestamped_trade_replaces_stale_tradingview_quote():
-    service = build_service(
-        market=FakeMarket({
-            "BINANCE:BTCUSDT": tv_quote(time=NOW - timedelta(minutes=2))
-        }),
-        binance_rest_quote_fallback_enabled=True,
-    )
-    def exchange_quote(payload):
-        return {
-            **payload,
-            "provider": "Binance public Spot REST",
-            "provider_exchange": "Binance",
-            "price": 101.0,
-            "quote_time": (NOW - timedelta(seconds=5)).isoformat(),
-            "retrieved_at": NOW.isoformat(),
-            "quote_type": "real_time",
-            "delay_seconds": None,
-            "delay_status": "exchange_timestamp",
-            "update_mode": "rest_trade_snapshot",
-            "observation_timestamp_source": "Binance aggTrade.T",
-            "provider_session": "market",
-            "is_tradable": True,
-        }
-    service._binance_spot_quote = exchange_quote
+def test_provider_failure_does_not_reuse_retired_provider_snapshot():
+    service = build_service(market=FakeMarket(error=ProviderError("unavailable")))
+    service.db.snapshots[CRYPTO["instrument_id"]] = {
+        **CRYPTO, "provider": "TradingView (unofficial)", "price": 101.0, "quote_time": NOW.isoformat(),
+    }
     quote = service.quote_for(CRYPTO)
-    assert quote["price"] == 101.0
-    assert quote["provider"] == "Binance public Spot REST"
-    assert quote["quote_time"] == (NOW - timedelta(seconds=5)).isoformat()
-    assert quote["delay_seconds"] is None
-    assert quote["delay_status"] == "exchange_timestamp"
+    assert quote["price"] is None
+    assert quote["provider"] == BINANCE_PROVIDER
 
 
 def test_stale_live_quote_is_downgraded_to_stale():
@@ -320,6 +292,7 @@ def test_stale_live_quote_is_downgraded_to_stale():
 def test_newer_quote_is_not_overwritten_by_older_quote():
     service = build_service()
     newer = {
+        **CRYPTO,
         "price": 101,
         "quote_time": (NOW + timedelta(seconds=10)).isoformat(),
         "previous_close": 95,
@@ -327,6 +300,7 @@ def test_newer_quote_is_not_overwritten_by_older_quote():
         "day_change_pct": 6.3,
     }
     older = {
+        **CRYPTO,
         "price": 99,
         "quote_time": (NOW - timedelta(seconds=10)).isoformat(),
         "previous_close": 95,
@@ -338,16 +312,16 @@ def test_newer_quote_is_not_overwritten_by_older_quote():
     assert service._fallback(CRYPTO, "test")["price"] == 101
 
 
-def test_quotes_for_batches_stale_instruments(monkeypatch):
+def test_quotes_for_refreshes_each_due_instrument(monkeypatch):
     market = FakeMarket({
-        "NSE:RELIANCE": tv_quote(price=2500.0, currency="INR", delay=900),
+        "RELIANCE.NS": provider_quote(price=2500.0, currency="INR", delay=900),
     })
     service = build_service(market=market)
     quotes = service.quotes_for([INDIA, CRYPTO])
     assert len(quotes) == 2
     assert quotes[0]["price"] == 2500.0
     assert quotes[1]["price"] is None
-    assert market.quote_calls == [["NSE:RELIANCE", "BINANCE:BTCUSDT"]]
+    assert market.quote_calls == [["RELIANCE.NS"], ["BTCUSDT"]]
 
 
 def test_market_status_distinguishes_sessions():
@@ -401,21 +375,25 @@ def test_historical_intraday_equity_does_not_use_same_day_close_before_session_e
 
 def test_recent_transaction_quote_uses_live_quote_path():
     service = build_service(market=FakeMarket({
-        "NSE:RELIANCE": tv_quote(price=2500.0, currency="INR", delay=900, time=NOW-timedelta(minutes=15)),
+        "RELIANCE.NS": provider_quote(price=2500.0, currency="INR", delay=900, time=NOW-timedelta(minutes=15)),
     }))
     quote = service.quote_for_transaction(INDIA, NOW - timedelta(minutes=1), now=NOW)
     assert quote["price"] == 2500.0
     assert quote["quote_type"] == "delayed"
 
 
-def test_trading_rules_use_tradingview_symbol_precision():
+def test_trading_rules_use_binance_filters():
     service = build_service(market=FakeMarket(info={
-        "pricescale": 100, "minmov": 1, "currency_code": "USDT",
+        "filters": [{"filterType": "PRICE_FILTER", "tickSize": "0.01"},
+                    {"filterType": "LOT_SIZE", "stepSize": "0.0001", "minQty": "0.0002", "maxQty": "120"},
+                    {"filterType": "NOTIONAL", "minNotional": "5"}],
     }))
     rules = service.trading_rules_for(CRYPTO)
     assert rules.quantity_step == 0.0001
     assert rules.is_fallback is False
-    assert "TradingView symbol precision" in rules.source
+    assert rules.min_quantity == 0.0002
+    assert rules.min_notional == 5
+    assert "LOT_SIZE" in rules.source
 
 
 def test_trading_rules_fallback_is_explicit():
@@ -424,7 +402,7 @@ def test_trading_rules_fallback_is_explicit():
     )
     rules = service.trading_rules_for(CRYPTO)
     assert rules.is_fallback is True
-    assert "Fallback" in rules.source
+    assert "fallback" in rules.source
 
 
 def test_historical_quote_error_is_raised_when_no_candle_is_eligible():
@@ -457,22 +435,22 @@ def test_overlapping_forced_batches_share_one_request_per_instrument():
     from threading import Event
 
     entered, second_batch = Event(), Event()
-    market = FakeMarket({"BINANCE:BTCUSDT": tv_quote(), "NSE:RELIANCE": tv_quote(currency="INR")})
-    original = market.quotes
+    market = FakeMarket({"BTCUSDT": provider_quote(), "RELIANCE.NS": provider_quote(currency="INR")})
+    original = market.quote
 
-    def fetch(symbols):
-        if symbols == ["BINANCE:BTCUSDT"]:
+    def fetch(instrument):
+        if instrument["provider_symbol"] == "BTCUSDT":
             entered.set()
             assert second_batch.wait(5)
         else:
             second_batch.set()
-        return original(symbols)
+        return original(instrument)
 
-    market.quotes = fetch
+    market.quote = fetch
     service = build_service(market=market)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(service.quote_for, CRYPTO, force=True)
         assert entered.wait(5)
         both = pool.submit(service.quotes_for, [INDIA, CRYPTO], force=True)
         assert both.result(timeout=10)[1] == first.result(timeout=10)
-    assert sorted(market.quote_calls) == [["BINANCE:BTCUSDT"], ["NSE:RELIANCE"]]
+    assert sorted(market.quote_calls) == [["BTCUSDT"], ["RELIANCE.NS"]]

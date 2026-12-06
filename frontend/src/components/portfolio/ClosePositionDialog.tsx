@@ -9,7 +9,7 @@ import { newIdempotencyKey } from '../../utils/transaction';
 import { isTransactionQuote } from '../../utils/quoteQuality';
 import { directionLabel, directionOf, positionIdentity, positionLabels } from '../../utils/positionTerminology';
 import { Button } from '../common/Button';
-import { inputError } from '../common/Field';
+import { Input, inputError } from '../common/Field';
 import { Notice } from '../common/States';
 
 const PREVIEW_DEBOUNCE_MS = 350;
@@ -45,6 +45,8 @@ export function ClosePositionDialog({
   const [customQuantity, setCustomQuantity] = useState('');
   const [fees, setFees] = useState('0');
   const [notes, setNotes] = useState('');
+  const [manual, setManual] = useState(false);
+  const [recordedPrice, setRecordedPrice] = useState('');
   const [preview, setPreview] = useState<TransactionPreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -68,10 +70,12 @@ export function ClosePositionDialog({
   const numericFees = Number(fees || '0');
   const feesValid = Number.isFinite(numericFees) && numericFees >= 0;
   const closeAll = preset === 100;
-  const amount = quote?.price == null ? 0 : quantity * quote.price;
+  const manualPrice = Number(recordedPrice);
+  const referenceReady = manual ? (Number.isFinite(manualPrice) && manualPrice > 0) : quoteIsLive;
+  const amount = quantity * (manual ? manualPrice : quote?.price ?? 0);
   const direction = position ? directionOf(position) : 'LONG';
   const selection = position ? positionIdentity(position) : null;
-  const signature = JSON.stringify([selection, position?.lifecycle_id, quantity, fees, customQuantity, notes.trim(), closeAll]);
+  const signature = JSON.stringify([selection, position?.lifecycle_id, quantity, fees, customQuantity, notes.trim(), closeAll, manual, recordedPrice]);
 
   useEffect(() => {
     if (!position) return;
@@ -80,6 +84,8 @@ export function ClosePositionDialog({
     setCustomQuantity('');
     setFees('0');
     setNotes('');
+    setManual(false);
+    setRecordedPrice('');
     setPreview(null);
     setError(null);
     window.setTimeout(() => titleRef.current?.focus(), 0);
@@ -89,7 +95,7 @@ export function ClosePositionDialog({
   useEffect(() => { setPreview(null); }, [signature]);
 
   useEffect(() => {
-    if (!position || !quantityValid || !feesValid || !quoteIsLive) {
+    if (!position || !quantityValid || !feesValid || !referenceReady) {
       setPreviewLoading(false);
       setPreview(null);
       return;
@@ -106,6 +112,7 @@ export function ClosePositionDialog({
         close_all: closeAll,
         close_quantity: closeAll ? undefined : preset === null ? customQuantity : String(quantity),
         notes: notes.trim() || null,
+        recorded_price: manual ? recordedPrice.trim() : undefined,
       };
       portfolioService.previewTransaction(payload, controller.signal)
         .then((result) => { if (active) setPreview(result); })
@@ -115,10 +122,10 @@ export function ClosePositionDialog({
         .finally(() => { if (active) setPreviewLoading(false); });
     }, PREVIEW_DEBOUNCE_MS);
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [position, direction, fees, feesValid, notes, closeAll, quoteIsLive, quantityValid, preset, customQuantity, quantity]);
+  }, [position, direction, fees, feesValid, notes, closeAll, referenceReady, quantityValid, preset, customQuantity, quantity, manual, recordedPrice]);
 
   const previewValid = preview?.valid === true;
-  const canSubmit = Boolean(position && quantityValid && feesValid && quoteIsLive && previewValid)
+  const canSubmit = Boolean(position && quantityValid && feesValid && referenceReady && previewValid)
     && !recoveryPending && !saving && !previewLoading
     && Boolean(preview?.preview_id && preview.expires_at && Date.parse(preview.expires_at) > Date.now());
 
@@ -141,7 +148,7 @@ export function ClosePositionDialog({
     if (!position) return;
     if (!quantityValid) { setError('Enter a positive close quantity no greater than the open position.'); return; }
     if (!feesValid) { setError(`Fees must be zero or more ${position.currency}.`); return; }
-    if (submission.current || !canSubmit) { setError(preview?.error ?? 'A fresh in-session quote is required before closing.'); return; }
+    if (submission.current || !canSubmit) { setError(preview?.error ?? 'Enter a recorded price or wait for a fresh in-session quote.'); return; }
 
     submission.current = true;
     setSaving(true);
@@ -153,6 +160,7 @@ export function ClosePositionDialog({
       close_all: closeAll,
       close_quantity: closeAll ? undefined : preset === null ? customQuantity : String(quantity),
       notes: notes.trim() || null,
+      recorded_price: manual ? recordedPrice.trim() : undefined,
       idempotency_key: newIdempotencyKey(),
       preview_id: preview?.preview_id,
     };
@@ -206,6 +214,12 @@ export function ClosePositionDialog({
           <div className="mt-1 flex items-baseline justify-between gap-2"><span className="num text-lg font-semibold">{quoteIsLive && quote?.price != null ? formatMoney(quote.price, position.currency, 6) : '—'}</span>
             <span className="text-xs text-terminal-muted">{quoteIsLive ? `Selected ${formatNumber(quantity, 8)} · ${formatMoney(amount, position.currency)}` : 'A live quote is required'}</span></div>
         </div>
+        <label className="flex items-center gap-2 text-xs text-terminal-muted">
+          <input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} disabled={saving} />
+          Enter recorded price manually
+        </label>
+        {manual && <Input label={`Recorded unit price (${position.currency})`} type="number" min="0" step="any"
+          value={recordedPrice} onChange={(event) => setRecordedPrice(event.target.value)} disabled={saving} />}
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-terminal-muted">Fees ({position.currency})
             <input type="number" min="0" step="any" value={fees} onChange={(event) => setFees(event.target.value)} disabled={saving}
@@ -220,7 +234,7 @@ export function ClosePositionDialog({
         <div aria-live="polite" className="space-y-1 rounded-md border border-terminal-borderSoft px-3 py-2 text-xs">
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Close quantity</span><span className="num">{quantityValid ? formatNumber(quantity, 8) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated {positionLabels.realized}</span><span className="num">{formatMoney(preview?.estimated_realized_pnl ?? null, position.currency)}</span></div>
-          <div className="flex justify-between gap-2"><span className="text-terminal-muted">Reference notional</span><span className="num">{quoteIsLive ? formatMoney(amount, position.currency) : '—'}</span></div>
+          <div className="flex justify-between gap-2"><span className="text-terminal-muted">Reference notional</span><span className="num">{referenceReady ? formatMoney(amount, position.currency) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated fees</span><span className="num">{formatMoney(numericFees, position.currency)}</span></div>
         </div>
         <p className="text-2xs text-terminal-muted"></p>

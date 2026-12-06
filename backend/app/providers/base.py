@@ -30,7 +30,7 @@ def normalize_candles(
     attrs = dict(frame.attrs)
     original_rows = len(result)
     result.index = pd.to_datetime(result.index, utc=True, errors="coerce")
-    result["volume"] = result["volume"] if "volume" in result.columns else 0
+    result["volume"] = result["volume"] if "volume" in result.columns else np.nan
     for column in ("open", "high", "low", "close", "volume"):
         result[column] = pd.to_numeric(result[column], errors="coerce")
     result = result.loc[~result.index.isna()]
@@ -43,7 +43,8 @@ def normalize_candles(
         body_high = result[["open", "close", "low"]].max(axis=1)
         body_low = result[["open", "close", "high"]].min(axis=1)
         valid_ohlc = (result["high"] >= body_high) & (result["low"] <= body_low)
-        valid_volume = result["volume"].isna() | (result["volume"] >= 0)
+        valid_volume = result["volume"].isna() | (np.isfinite(result["volume"]) & (result["volume"] >= 0))
+        valid_ohlc &= (result[["open", "high", "low", "close"]] > 0).all(axis=1)
         result = result.loc[valid_ohlc & valid_volume]
     duplicates = int(result.index.duplicated(keep="last").sum())
     result = result.loc[~result.index.duplicated(keep="last")]
@@ -100,3 +101,15 @@ class MarketDataProvider(ABC):
 
 class ProviderError(RuntimeError):
     """A provider request failed or returned unusable data."""
+
+
+class ProviderRateLimited(ProviderError):
+    """The provider has requested a pause."""
+
+
+class ProviderAccessDenied(ProviderError):
+    """The provider refused access."""
+
+
+class ProviderInvalidInstrument(ProviderError):
+    """The exact requested listing is unsupported or inactive."""

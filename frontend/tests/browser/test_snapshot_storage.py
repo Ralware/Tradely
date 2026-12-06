@@ -24,9 +24,9 @@ def test_indexeddb_upgrade_and_byte_retention(page, tmp_path):
     result = page.evaluate("""async () => {
       const name = 'tradely-prepared-analytics';
       const make = (id, size = 1) => ({
-        instrumentId: id, interval: '1d', schemaVersion: 3,
+        instrumentId: id, interval: '1d', schemaVersion: 4,
         fingerprint: 'fp', syncedAt: '2020-01-01T00:00:00Z',
-        payload: {fingerprint: 'fp', schema_version: 3, interval: '1d',
+        payload: {fingerprint: 'fp', schema_version: 4, interval: '1d',
                   provenance: {instrument_id: id}, values: 'a'.repeat(size)}
       });
       await new Promise((resolve,reject) => {
@@ -34,7 +34,7 @@ def test_indexeddb_upgrade_and_byte_retention(page, tmp_path):
         open.onupgradeneeded = () => {
           const store = open.result.createObjectStore('snapshots', {keyPath:['instrumentId','interval']});
           store.createIndex('syncedAt','syncedAt');
-          store.put(make('legacy'));
+          store.put({ ...make('legacy'), schemaVersion: 3 });
         };
         open.onsuccess = () => { open.result.close(); resolve(); };
         open.onerror = () => reject(open.error);
@@ -49,4 +49,4 @@ def test_indexeddb_upgrade_and_byte_retention(page, tmp_path):
       db.close();
       return { migrated: legacy?.instrumentId, remaining: after.map(v=>v?.instrumentId ?? null), count };
     }""")
-    assert result == {"migrated": "legacy", "remaining": ["legacy", None, "big2"], "count": 2}
+    assert result == {"migrated": None, "remaining": [None, None, "big2"], "count": 1}

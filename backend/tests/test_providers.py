@@ -8,8 +8,8 @@ import pytest
 from app.core.config import Settings
 from app.core.instruments import TRADINGVIEW_PROVIDER
 from app.providers.base import ProviderError, normalize_candles
-from app.providers.tradingview import TradingViewProvider
-from app.services.market import MarketService, _CandleCache
+from app.providers.tradingview import TradingViewArchiveSettings, TradingViewProvider
+from app.services.market import MarketService
 
 
 class FakeResponse:
@@ -43,7 +43,7 @@ def test_tradingview_candle_adapter_uses_exchange_symbol_and_split_adjustment(mo
         return FakeResponse({"candles": [candle_row("2026-11-10T00:00:00Z")]})
 
     monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    provider = TradingViewProvider(Settings(_env_file=None))
+    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
     frame = provider.fetch_candles(
         "RELIANCE", market="india", exchange="NSE", interval="1d",
         start=date(2026, 1, 1), end=date(2026, 11, 10),
@@ -75,7 +75,7 @@ def test_tradingview_keeps_forming_intraday_bar_for_chart_without_adding_it_to_c
         return FakeResponse({"candles": rows})
 
     monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    frame = TradingViewProvider(Settings(_env_file=None)).fetch_candles(
+    frame = TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).fetch_candles(
         "BTCUSDT", market="crypto", exchange="BINANCE", interval="1h",
         start=current_hour.date(), end=current_hour.date(),
     )
@@ -96,7 +96,7 @@ def test_tradingview_candle_adapter_bounds_history_request_when_no_range(monkeyp
 
     monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
     frame = TradingViewProvider(
-        Settings(_env_file=None, tradingview_history_max_bars=20_000)
+        TradingViewArchiveSettings(_env_file=None, tradingview_history_max_bars=20_000)
     ).fetch_candles(
         "AAPL", market="global", exchange="NASDAQ", interval="1d",
         start=None, end=None,
@@ -120,7 +120,7 @@ def test_tradingview_candle_adapter_can_bypass_bridge_cache(monkeypatch):
         return FakeResponse({"candles": [candle_row("2026-11-10T00:00:00Z")]})
 
     monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    TradingViewProvider(Settings(_env_file=None)).fetch_candles(
+    TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).fetch_candles(
         "BTCUSDT", market="crypto", exchange="BINANCE", interval="4h",
         start=date(2026, 11, 1), end=date(2026, 11, 10), bypass_cache=True,
     )
@@ -137,7 +137,7 @@ def test_tradingview_reports_truncation_when_provider_returns_a_full_batch(monke
         lambda *a, **k: FakeResponse({"candles": rows}),
     )
     frame = TradingViewProvider(
-        Settings(_env_file=None, tradingview_history_max_bars=5)
+        TradingViewArchiveSettings(_env_file=None, tradingview_history_max_bars=5)
     ).fetch_candles(
         "AAPL", market="global", exchange="NASDAQ", interval="1d",
         start=None, end=None,
@@ -172,7 +172,7 @@ def test_tradingview_retries_rate_limited_requests(monkeypatch):
     monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
     monkeypatch.setattr("app.providers.tradingview.time.sleep", lambda *_: None)
     frame = TradingViewProvider(
-        Settings(
+        TradingViewArchiveSettings(
             _env_file=None,
             tradingview_request_retries=2,
             tradingview_retry_backoff_seconds=0,
@@ -186,7 +186,7 @@ def test_tradingview_retries_rate_limited_requests(monkeypatch):
 
 
 def test_tradingview_rejects_unsupported_interval():
-    provider = TradingViewProvider(Settings(_env_file=None))
+    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
     with pytest.raises(ProviderError, match="Unsupported TradingView interval"):
         provider.fetch_candles(
             "AAPL", market="global", exchange="NASDAQ", interval="2d",
@@ -195,7 +195,7 @@ def test_tradingview_rejects_unsupported_interval():
 
 
 def test_tradingview_requires_an_exchange():
-    provider = TradingViewProvider(Settings(_env_file=None))
+    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
     with pytest.raises(ProviderError, match="exchange-qualified"):
         provider.fetch_candles(
             "AAPL", market="global", exchange=None, interval="1d",
@@ -226,7 +226,7 @@ def test_tradingview_drops_the_still_forming_final_candle(monkeypatch):
         lambda *a, **k: FakeResponse({"candles": rows}),
     )
     today = datetime.now(UTC).date()
-    frame = TradingViewProvider(Settings(_env_file=None)).fetch_candles(
+    frame = TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).fetch_candles(
         "BTCUSDT", market="crypto", exchange="BINANCE", interval="1m",
         start=today, end=today,
     )
@@ -240,7 +240,7 @@ def test_tradingview_bridge_http_error_is_actionable(monkeypatch):
         lambda *a, **k: FakeResponse({"error": {"message": "symbol not found"}}, status_code=404),
     )
     with pytest.raises(ProviderError, match="HTTP 404: symbol not found"):
-        TradingViewProvider(Settings(_env_file=None)).symbol_info("NASDAQ:MISSING")
+        TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).symbol_info("NASDAQ:MISSING")
 
 
 def test_tradingview_symbol_metadata_and_search(monkeypatch):
@@ -254,35 +254,45 @@ def test_tradingview_symbol_metadata_and_search(monkeypatch):
         raise AssertionError(url)
 
     monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    provider = TradingViewProvider(Settings(_env_file=None))
+    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
     info = provider.symbol_info("NSE:RELIANCE")
     results = provider.search("RELIANCE", limit=5)
     assert info["pricescale"] == 100
     assert results[0]["exchange"] == "NSE"
 
 
-def test_market_cache_normalizes_identity_and_returns_copies(monkeypatch):
-    service = MarketService(Settings(_env_file=None))
+def _closed(frame):
+    from app.providers.base import normalize_candles
+
+    result = normalize_candles(frame)
+    result.attrs["close_times"] = {
+        ts.isoformat(): (ts + pd.Timedelta(hours=20)).isoformat() for ts in result.index
+    }
+    return result
+
+
+def test_market_cache_normalizes_identity_and_returns_copies(monkeypatch, tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "market.sqlite3"), _env_file=None))
     calls = []
     index = pd.to_datetime(["2025-01-02", "2025-01-01", "2025-01-02"], utc=True)
     source_frame = pd.DataFrame({
-        "open": [2, 1, 3], "high": [3, 2, 4], "low": [1, 0, 2],
+        "open": [2, 1, 3], "high": [3, 2, 4], "low": [1, 0.5, 2],
         "close": [2, 1, 3], "volume": [20, 10, 30],
     }, index=index)
     source_frame.attrs["is_adjusted"] = True
 
     def fetch(*args, **kwargs):
         calls.append(kwargs)
-        return source_frame
+        return _closed(source_frame)
 
-    monkeypatch.setattr(service.tradingview, "fetch_candles", fetch)
+    monkeypatch.setattr(service.yahoo, "fetch_candles", fetch)
     first, source = service.candles("AAPL", market="global", exchange="NASDAQ")
     first.iloc[0, first.columns.get_loc("close")] = -1
     second, _ = service.candles(
-        "aapl", market="global", exchange="nasdaq", provider="tradingview"
+        "aapl", market="global", exchange="nasdaq", provider="yahoo_finance"
     )
     assert len(calls) == 1
-    assert source == TRADINGVIEW_PROVIDER
+    assert source == "Yahoo Finance"
     assert second.index.is_monotonic_increasing
     assert not second.index.has_duplicates
     assert second.iloc[-1]["close"] == 3
@@ -298,8 +308,8 @@ def test_explicit_unknown_adjustment_status_overrides_legacy_true_boolean():
     assert get_adjustment_status(frame) == "unknown"
 
 
-def test_market_cache_deduplicates_concurrent_provider_requests(monkeypatch):
-    service = MarketService(Settings(_env_file=None))
+def test_market_cache_deduplicates_concurrent_provider_requests(monkeypatch, tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "market.sqlite3"), _env_file=None))
     entered = threading.Event()
     release = threading.Event()
     calls = []
@@ -312,9 +322,9 @@ def test_market_cache_deduplicates_concurrent_provider_requests(monkeypatch):
         calls.append(1)
         entered.set()
         release.wait(timeout=2)
-        return frame
+        return _closed(frame)
 
-    monkeypatch.setattr(service.tradingview, "fetch_candles", fetch)
+    monkeypatch.setattr(service.yahoo, "fetch_candles", fetch)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(service.candles, "AAPL", market="global")
         assert entered.wait(timeout=2)
@@ -326,14 +336,14 @@ def test_market_cache_deduplicates_concurrent_provider_requests(monkeypatch):
     assert len(calls) == 1
 
 
-def test_market_cache_refreshes_only_the_tail_and_reports_metrics(monkeypatch):
-    service = MarketService(Settings(_env_file=None))
-    index = pd.date_range("2025-01-01", periods=3, tz="UTC")
+def test_market_cache_refreshes_only_the_tail_and_reports_metrics(monkeypatch, tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "market.sqlite3"), _env_file=None))
+    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("D") - pd.Timedelta(days=2), periods=3, tz="UTC")
     base = pd.DataFrame({
-        "open": [1, 2, 3], "high": [2, 3, 4], "low": [0, 1, 2],
+        "open": [1, 2, 3], "high": [2, 3, 4], "low": [0.5, 1, 2],
         "close": [1.5, 2.5, 3.5], "volume": [10, 20, 30],
     }, index=index)
-    tail_index = pd.date_range("2025-01-03", periods=2, tz="UTC")
+    tail_index = pd.date_range(index[-1], periods=2, tz="UTC")
     tail = pd.DataFrame({
         "open": [3, 4], "high": [4, 5], "low": [2, 3],
         "close": [3.5, 4.5], "volume": [30, 40],
@@ -342,14 +352,15 @@ def test_market_cache_refreshes_only_the_tail_and_reports_metrics(monkeypatch):
 
     def fetch(*args, **kwargs):
         calls.append(kwargs)
-        return base if len(calls) == 1 else tail
+        return _closed(base if len(calls) == 1 else tail)
 
-    monkeypatch.setattr(service.tradingview, "fetch_candles", fetch)
-    monkeypatch.setattr(service, "_refresh_after_seconds", lambda _interval: 0)
+    monkeypatch.setattr(service.yahoo, "fetch_candles", fetch)
 
     first, _ = service.candles(
         "AAPL", market="global", exchange="NASDAQ", interval="1d", full_history=False,
     )
+    with service.repository.db.connect() as connection:
+        connection.execute("UPDATE market_series SET last_success='2020-01-01T00:00:00+00:00'")
     second, _ = service.candles(
         "AAPL", market="global", exchange="NASDAQ", interval="1d", full_history=False,
     )
@@ -357,52 +368,48 @@ def test_market_cache_refreshes_only_the_tail_and_reports_metrics(monkeypatch):
     assert len(first) == 3
     assert len(calls) == 2
     assert calls[1]["start"] is not None
-    assert calls[1]["end"] is None
-    assert calls[1]["bypass_cache"] is True
+    assert calls[1]["start"] > calls[0]["start"]
     assert len(second) == 4
     assert second.index.is_monotonic_increasing
     assert not second.index.has_duplicates
     metrics = service.metrics()
-    assert metrics["candles"]["loads"] == 1
+    assert metrics["candles"]["historical_downloads"] == 1
     assert metrics["candles"]["incremental_refreshes"] == 1
-    assert metrics["provider"]["requests"] == 2
 
 
-def test_market_cache_evicts_entries_at_its_capacity():
-    cache = _CandleCache(max_entries=1)
-    frame = pd.DataFrame({
-        "open": [1], "high": [2], "low": [0.5], "close": [1.5], "volume": [10],
-    }, index=pd.date_range("2025-01-01", periods=1, tz="UTC"))
-    calls = []
+def test_market_memory_evicts_range_reads_without_deleting_history(tmp_path):
+    from app.core.candle_repository import epoch
 
-    def load():
-        calls.append(1)
-        return frame, "source"
+    service = MarketService(Settings(database_path=str(tmp_path / "eviction.sqlite3"), _env_file=None))
+    key = service.key("AAPL", "global", "NASDAQ", "1d")
+    series = service.repository.series(key)
+    index = pd.date_range("2025-01-01", periods=2, tz="UTC")
+    frame = _closed(pd.DataFrame({
+        "open": [1, 2], "high": [2, 3], "low": [0.5, 1], "close": [1, 2], "volume": [10, 20],
+    }, index=index))
+    service.repository.merge(series["id"], frame, source="Yahoo Finance")
+    series = service.repository.series(key)
+    first = epoch(index[0])
+    for offset in range(65):
+        assert len(service._read(series, first - offset * 1000)) == 2
+    assert service.metrics()["candles"]["memory_evictions"] == 1
+    assert service.repository.diagnostics()[0]["candle_count"] == 2
+    service.close()
 
-    cache.get_or_load(("first",), 60, load)
-    cache.get_or_load(("second",), 60, load)
-    cache.get_or_load(("first",), 60, load)
-    assert len(calls) == 3
 
-
-def test_market_service_rejects_removed_provider_names():
-    service = MarketService(Settings(_env_file=None))
-    with pytest.raises(ValueError, match="auto or tradingview"):
+def test_market_service_rejects_removed_provider_names(tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "market.sqlite3"), _env_file=None))
+    with pytest.raises(ValueError, match="use yahoo_finance or auto"):
         service.candles("RELIANCE", market="india", provider="yahoo")
 
 
-def test_market_service_quotes_and_health_pass_through(monkeypatch):
-    service = MarketService(Settings(_env_file=None))
-    monkeypatch.setattr(
-        service.tradingview,
-        "quotes",
-        lambda symbols: ({"NSE:RELIANCE": {"lp": 2500}}, {"NSE:BAD": "missing"}),
-    )
-    monkeypatch.setattr(service.tradingview.bridge, "health", lambda: {"status": "ok"})
-    quotes, errors = service.quotes(["NSE:RELIANCE", "NSE:BAD"])
-    assert quotes["NSE:RELIANCE"]["lp"] == 2500
-    assert errors["NSE:BAD"] == "missing"
-    assert service.bridge_health()["status"] == "ok"
+def test_market_service_quote_dispatches_exact_yahoo_symbol(monkeypatch, tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "market.sqlite3"), _env_file=None))
+    monkeypatch.setattr(service.yahoo, "quote", lambda symbol, venue: {"symbol": symbol, "exchange": venue})
+    assert service.quote({"symbol": "RELIANCE", "market": "india", "exchange": "NSE"}) == {
+        "symbol": "RELIANCE.NS", "exchange": "NSE",
+    }
+
 
 @pytest.mark.parametrize("interval,start,before,after", [
     ("1wk", "2024-01-01", "2024-01-07T23:59Z", "2024-01-08T00:00Z"),
@@ -416,72 +423,47 @@ def test_crypto_finality_uses_continuous_utc_sessions(interval, start, before, a
     assert len(_drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(after))) == 1
 
 
-def test_candle_cache_refreshes_only_the_tail_after_the_refresh_window():
-    cache = _CandleCache()
-    base = pd.DataFrame(
-        {
-            "open": [1.0, 2.0],
-            "high": [1.0, 2.0],
-            "low": [1.0, 2.0],
-            "close": [1.0, 2.0],
-            "volume": [1.0, 1.0],
-        },
-        index=pd.to_datetime(["2026-01-01", "2026-01-02"], utc=True),
-    )
-    load_calls = []
-    refresh_calls = []
+def test_repository_correction_changes_only_the_observation_revision(tmp_path):
+    from app.core.candle_repository import epoch
 
-    def loader():
-        load_calls.append(1)
-        return base, "source"
-
-    def refresher(cached):
-        refresh_calls.append(cached.index[-1])
-        tail = pd.DataFrame(
-            {
-                "open": [3.0],
-                "high": [3.0],
-                "low": [3.0],
-                "close": [3.0],
-                "volume": [1.0],
-            },
-            index=pd.to_datetime(["2026-01-03"], utc=True),
-        )
-        return tail, "source"
-
-    key = ("symbol", "1d")
-    first, _ = cache.get_or_load(key, 300, loader, refresh_after_seconds=0, refresher=refresher)
-    assert len(load_calls) == 1
-    assert len(first) == 2
-
-    refreshed, _ = cache.get_or_load(
-        key, 300, loader, refresh_after_seconds=0, refresher=refresher
-    )
-    # History is reused; only the incremental tail is fetched.
-    assert len(load_calls) == 1
-    assert len(refresh_calls) == 1
-    assert len(refreshed) == 3
-    assert refreshed.index.is_monotonic_increasing
-    assert not refreshed.index.has_duplicates
+    service = MarketService(Settings(database_path=str(tmp_path / "revision.sqlite3"), _env_file=None))
+    identity = service.key("AAPL", "global", "NASDAQ", "1d")
+    repo = service.repository
+    series = repo.series(identity)
+    index = pd.date_range("2025-01-01", periods=2, tz="UTC")
+    frame = _closed(pd.DataFrame({
+        "open": [10, 10], "high": [15, 15], "low": [9, 9], "close": [11, 12], "volume": [100, 120],
+    }, index=index))
+    left = epoch(index[0])
+    right = epoch(index[-1] + pd.Timedelta(days=2))
+    for _ in range(2):
+        repo.merge(series["id"], frame, source="Yahoo Finance", coverage=(left, right))
+    assert repo.series(identity)["revision"] == 1
+    corrected = frame.tail(1).copy()
+    corrected.loc[index[-1], "close"] = 14
+    repo.merge(series["id"], corrected, source="Yahoo Finance")
+    assert repo.series(identity)["revision"] == 2
+    assert repo.read(series["id"], left, right).close.tolist() == [11, 14]
+    service.close()
 
 
-def test_candle_cache_keeps_last_good_history_when_refresh_fails():
-    cache = _CandleCache()
-    base = pd.DataFrame(
-        {"open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [1.0]},
-        index=pd.to_datetime(["2026-01-01"], utc=True),
-    )
-    cache.get_or_load(("symbol", "1d"), 300, lambda: (base, "source"))
+def test_repository_failure_does_not_mutate_prior_revision_or_coverage(tmp_path):
+    from app.core.candle_repository import epoch
 
-    def failing_refresher(cached):
-        raise RuntimeError("provider down")
-
-    frame, source = cache.get_or_load(
-        ("symbol", "1d"),
-        300,
-        lambda: (base, "source"),
-        refresh_after_seconds=0,
-        refresher=failing_refresher,
-    )
-    assert len(frame) == 1
-    assert source == "source"
+    service = MarketService(Settings(database_path=str(tmp_path / "failure.sqlite3"), _env_file=None))
+    identity = service.key("BTCUSDT", "crypto", "BINANCE", "1d")
+    repo = service.repository
+    series = repo.series(identity)
+    index = pd.date_range("2025-01-01", periods=1, tz="UTC")
+    left, right = epoch(index[0]), epoch(index[0] + pd.Timedelta(days=2))
+    frame = _closed(pd.DataFrame({"open": [1], "high": [1], "low": [1], "close": [1], "volume": [10]}, index=index))
+    repo.merge(series["id"], frame, source="Binance Spot", coverage=(left, right))
+    prior = repo.series(identity)
+    repo.attempt(series["id"], right, right + 1000, "provider down")
+    state = repo.series(identity)
+    assert state["last_error"] == "provider down"
+    assert state["last_success"] == prior["last_success"]
+    assert state["revision"] == prior["revision"]
+    assert repo.coverage(series["id"]) == [(left, right)]
+    assert len(repo.read(series["id"], left, right)) == 1
+    service.close()

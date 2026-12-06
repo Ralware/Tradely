@@ -160,7 +160,7 @@ def test_worker_publishes_coherent_market_indicators_and_ratings(tmp_path):
     assert len(snapshot["analysis"]["candles"]) == 260
     assert snapshot["indicator_series"]["fingerprint"] == snapshot["technical_ratings"]["fingerprint"] == snapshot["fingerprint"]
     with db.connect() as connection:
-        assert connection.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0] == 260
+        assert connection.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM market_analytics_snapshots WHERE status='READY'").fetchone()[0] == 1
 
 
@@ -428,18 +428,16 @@ def test_explicit_unknown_adjustment_status_is_not_promoted_by_legacy_boolean(tm
     assert snapshot["provenance"]["adjustment_status"] == "unknown"
 
 
-def test_snapshot_republication_updates_adjustment_and_preserves_unchanged_bars(tmp_path):
+def test_snapshot_republication_is_idempotent_and_preserves_price_basis(tmp_path):
     db = Database(tmp_path / "revision.sqlite3")
     instrument = db.resolve_instrument("MSFT", "global", exchange="NASDAQ")
     market = FrameMarket(_valid_frame())
     engine = AnalyticsPrecompute(db, market)
     engine._compute_and_publish(instrument.instrument_id, "1d")
     original = engine.get_snapshot(instrument.instrument_id, "1d")
-    with db.connect() as conn:
-        conn.execute("UPDATE market_bars SET updated_at='baseline'")
     engine._compute_and_publish(instrument.instrument_id, "1d")
     with db.connect() as conn:
-        assert conn.execute("SELECT DISTINCT updated_at FROM market_bars").fetchall()[0][0] == "baseline"
+        assert conn.execute("SELECT COUNT(*) FROM market_analytics_snapshots").fetchone()[0] == 1
     market.frame.attrs["adjustment_status"] = "unknown"
     engine._compute_and_publish(instrument.instrument_id, "1d")
     updated = engine.get_snapshot(instrument.instrument_id, "1d")

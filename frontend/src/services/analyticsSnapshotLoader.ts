@@ -5,7 +5,7 @@ import { snapshotStore } from './snapshotStore';
 import type { PreparedSnapshot } from './snapshotStore';
 import { isTimestampFresh } from '../utils/freshness';
 
-export const ANALYTICS_SCHEMA_VERSION = 3;
+export const ANALYTICS_SCHEMA_VERSION = 4;
 
 export function isCompleteSnapshot(value: PreparedSnapshot | undefined): value is PreparedSnapshot {
   if (!value || value.schema_version !== ANALYTICS_SCHEMA_VERSION || !value.fingerprint) return false;
@@ -170,14 +170,14 @@ export async function loadAnalyticsSnapshot(
   }
 
   if (options.signal?.aborted) {
-    const pending = inFlight.get(`${key}${options.forceRefresh ? '\u0000force' : ''}`);
+    const pending = inFlight.get(`${key}${options.refreshLatest ? '\u0000latest' : options.forceRefresh ? '\u0000force' : ''}`);
     if (!pending) {
       cacheEvent('cancel', { kind: 'snapshot', key });
       throw new DOMException('The operation was aborted.', 'AbortError');
     }
   }
 
-  const requestKey = `${key}${options.forceRefresh ? '\u0000force' : ''}`;
+  const requestKey = `${key}${options.refreshLatest ? '\u0000latest' : options.forceRefresh ? '\u0000force' : ''}`;
   let pending = inFlight.get(requestKey);
   if (pending) {
     cacheEvent('dedupe', { kind: 'snapshot', key });

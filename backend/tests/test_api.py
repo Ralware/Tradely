@@ -183,7 +183,7 @@ def test_backtest_accepts_selected_intraday_interval_and_excludes_newest_candle(
     assert response.status_code == 200
     body = response.json()
     assert received["full_history"] is True
-    assert received["bypass_cache"] is True
+    assert received.get("bypass_cache", False) is False
     assert received["interval"] == "2h"
     assert body["interval"] == "2h"
     assert body["excluded_latest_candle"] is True
@@ -287,16 +287,13 @@ def test_removed_endpoints_return_not_found():
     assert client.post("/api/instruments/catalogue/refresh").status_code == 404
 
 
-def test_provider_status_reports_only_tradingview_and_bridge():
-    response = client.get("/api/providers/status")
+def test_provider_status_reports_binance_and_yahoo():
+    response = loopback_client(app).get("/api/providers/status")
     assert response.status_code == 200
-    body = response.json()
-    providers = body["providers"]
-    assert [provider["name"] for provider in providers] == ["TradingView (unofficial)"]
-    assert providers[0]["configured"] is True
-    assert "TradingView bridge" in providers[0]["note"] or "bridge" in providers[0]["note"]
-    assert "bridge" in body
-    assert "checked_at" in body
+    providers = response.json()["providers"]
+    assert [provider["id"] for provider in providers] == ["binance", "yahoo_finance"]
+    assert all(provider["configured"] for provider in providers)
+    assert all(isinstance(provider["requests"], int) for provider in providers)
 
 
 def test_legacy_news_route_returns_explicit_yahoo_only_empty_result(monkeypatch):

@@ -1,7 +1,7 @@
 import { isOlderSnapshot, type PreparedSnapshot } from './snapshotStore';
 
 const DB_NAME = 'tradely-prepared-analytics';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE = 'snapshots';
 const META = 'snapshotAccess';
 const MAX_BUNDLES = 64;
@@ -57,23 +57,11 @@ function openDatabase(): Promise<IDBDatabase> {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
+      if (db.objectStoreNames.contains(META)) db.deleteObjectStore(META);
+      if (db.objectStoreNames.contains(STORE)) db.deleteObjectStore(STORE);
       const meta = db.createObjectStore(META, { keyPath: ['instrumentId', 'interval'] });
       meta.createIndex('accessed', 'accessed');
-      if (!db.objectStoreNames.contains(STORE)) {
-        db.createObjectStore(STORE, { keyPath: ['instrumentId', 'interval'] });
-      } else {
-        const cursor = request.transaction!.objectStore(STORE).openCursor();
-        cursor.onsuccess = () => {
-          const row = cursor.result;
-          if (!row) return;
-          const bundle: StoredBundle = row.value;
-          if (validBundle(bundle)) {
-            meta.put({ instrumentId: bundle.instrumentId, interval: bundle.interval,
-              bytes: measure(bundle), accessed: Date.parse(bundle.syncedAt) || 0 });
-          } else row.delete();
-          row.continue();
-        };
-      }
+      db.createObjectStore(STORE, { keyPath: ['instrumentId', 'interval'] });
     };
     request.onsuccess = () => {
       const db = request.result;

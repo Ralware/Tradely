@@ -1,413 +1,427 @@
 from __future__ import annotations
 
-import logging
 import threading
-import time
-from collections import OrderedDict
-from collections.abc import Callable
-from concurrent.futures import Future
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from collections import Counter, OrderedDict
+from decimal import Decimal
 from typing import Any
 
 import pandas as pd
 
+from app.core.candle_repository import COLUMNS, CandleRepository, SeriesKey, epoch, stamp
 from app.core.config import Settings
-from app.core.instruments import instrument_id_for, normalize_symbol, resolve_exchange
-from app.providers.base import (
-    MarketDataProvider,
-    ProviderError,
-    get_adjustment_status,
-    normalize_candles,
+from app.core.database import Database
+from app.core.instruments import (
+    YAHOO_VENUES,
+    instrument_id_for,
+    normalize_symbol,
+    provider_symbol_for,
+    resolve_exchange,
 )
-from app.providers.tradingview import INTERVAL_SECONDS, TradingViewProvider
-
-logger = logging.getLogger(__name__)
-
-ALLOWED_PROVIDERS = {"auto", "tradingview"}
-_METADATA_TTL_SECONDS = 6 * 60 * 60
-_TAIL_LOOKBACK_DAYS = {
-    "1m": 2,
-    "3m": 2,
-    "5m": 2,
-    "15m": 3,
-    "30m": 4,
-    "45m": 4,
-    "1h": 5,
-    "2h": 7,
-    "4h": 10,
-    "6h": 14,
-    "8h": 18,
-    "12h": 21,
-    "1d": 10,
-    "3d": 21,
-    "1wk": 42,
-    "1mo": 90,
-}
-
-
-@dataclass
-class _CacheValue:
-    expires: float
-    loaded_at: float
-    frame: pd.DataFrame
-    source: str
-
-
-def _merge_candles(base: pd.DataFrame, tail: pd.DataFrame) -> pd.DataFrame:
-    """Merge an incremental tail into cached history without duplicate bars."""
-    if base is None or base.empty:
-        return normalize_candles(tail)
-    if tail is None or tail.empty:
-        return base.copy()
-    truncated = bool(base.attrs.get("history_truncated")) or bool(
-        tail.attrs.get("history_truncated")
-    )
-    combined = pd.concat([base, tail])
-    combined.attrs.update({**base.attrs, **tail.attrs})
-    merged = normalize_candles(combined)
-    merged.attrs["history_truncated"] = truncated
-    merged.attrs["forming_bar_excluded"] = bool(
-        tail.attrs.get("forming_bar_excluded", base.attrs.get("forming_bar_excluded", False))
-    )
-    return merged
-
-
-class _CandleCache:
-    """Small LRU cache with request coalescing and incremental tail refresh.
-
-    Historical rows are reused for the full TTL. When the entry is older than
-    ``refresh_after_seconds`` the caller's ``refresher`` fetches only the newest
-    window and merges it, so a chart is not pinned to the full cache TTL.
-    """
-
-    def __init__(self, max_entries: int = 128) -> None:
-        self.max_entries = max_entries
-        self._values: OrderedDict[tuple[object, ...], _CacheValue] = OrderedDict()
-        self._inflight: dict[tuple[object, ...], Future[tuple[pd.DataFrame, str]]] = {}
-        self._refreshing: set[tuple[object, ...]] = set()
-        self._lock = threading.Lock()
-        self._stats: dict[str, float] = {
-            "hits": 0,
-            "misses": 0,
-            "deduplicated": 0,
-            "loads": 0,
-            "load_seconds": 0.0,
-            "incremental_refreshes": 0,
-            "incremental_refresh_seconds": 0.0,
-            "incremental_refresh_failures": 0,
-            "evictions": 0,
-        }
-
-    def _bump(self, name: str, amount: float = 1.0) -> None:
-        self._stats[name] = self._stats.get(name, 0.0) + amount
-
-    def stats(self) -> dict[str, float]:
-        with self._lock:
-            return dict(self._stats)
-
-    def clear(self) -> None:
-        with self._lock:
-            self._values.clear()
-
-    def get_or_load(
-        self,
-        key: tuple[object, ...],
-        ttl_seconds: int,
-        loader: Callable[[], tuple[pd.DataFrame, str]],
-        *,
-        refresh_after_seconds: int | None = None,
-        refresher: Callable[[pd.DataFrame], tuple[pd.DataFrame, str]] | None = None,
-        force_refresh_latest: bool = False,
-    ) -> tuple[pd.DataFrame, str]:
-        now = time.monotonic()
-        base_frame: pd.DataFrame | None = None
-        base_source = ""
-        is_loader = False
-
-        with self._lock:
-            cached = self._values.get(key)
-            if cached is not None and cached.expires > now:
-                self._values.move_to_end(key)
-                should_refresh = (
-                    refresher is not None
-                    and refresh_after_seconds is not None
-                    and (force_refresh_latest or now - cached.loaded_at >= max(0, refresh_after_seconds))
-                    and key not in self._refreshing
-                )
-                if not should_refresh:
-                    self._bump("hits")
-                    return cached.frame.copy(), cached.source
-                self._bump("incremental_refreshes")
-                self._refreshing.add(key)
-                base_frame = cached.frame
-                base_source = cached.source
-            elif cached is not None:
-                self._values.pop(key, None)
-
-            if base_frame is None:
-                future = self._inflight.get(key)
-                is_loader = future is None
-                if future is None:
-                    self._bump("misses")
-                    future = Future()
-                    self._inflight[key] = future
-                else:
-                    self._bump("deduplicated")
-
-        if base_frame is not None and refresher is not None:
-            started = time.monotonic()
-            try:
-                tail, source = refresher(base_frame)
-                merged = _merge_candles(base_frame, tail)
-                with self._lock:
-                    self._bump("incremental_refresh_seconds", time.monotonic() - started)
-                    self._values[key] = _CacheValue(
-                        expires=time.monotonic() + max(1, ttl_seconds),
-                        loaded_at=time.monotonic(),
-                        frame=merged,
-                        source=source or base_source,
-                    )
-                    self._values.move_to_end(key)
-                    while len(self._values) > self.max_entries:
-                        self._values.popitem(last=False)
-                        self._bump("evictions")
-                return merged.copy(), source or base_source
-            except Exception as exc:  # keep serving the last good history
-                logger.warning("[MARKET] incremental refresh failed key=%s: %s", key, exc)
-                # Back off until the next refresh window instead of retrying a
-                # failing provider on every request.
-                with self._lock:
-                    self._bump("incremental_refresh_failures")
-                    current = self._values.get(key)
-                    if current is not None:
-                        self._values[key] = _CacheValue(
-                            expires=current.expires,
-                            loaded_at=time.monotonic(),
-                            frame=current.frame,
-                            source=current.source,
-                        )
-                return base_frame.copy(), base_source
-            finally:
-                with self._lock:
-                    self._refreshing.discard(key)
-
-        if not is_loader:
-            frame, source = future.result()
-            return frame.copy(), source
-
-        started = time.monotonic()
-        try:
-            frame, source = loader()
-            elapsed = time.monotonic() - started
-            with self._lock:
-                self._bump("loads")
-                self._bump("load_seconds", elapsed)
-                self._values[key] = _CacheValue(
-                    expires=time.monotonic() + max(1, ttl_seconds),
-                    loaded_at=time.monotonic(),
-                    frame=frame.copy(),
-                    source=source,
-                )
-                self._values.move_to_end(key)
-                while len(self._values) > self.max_entries:
-                    self._values.popitem(last=False)
-                    self._bump("evictions")
-            future.set_result((frame.copy(), source))
-            return frame.copy(), source
-        except Exception as exc:
-            future.set_exception(exc)
-            raise
-        finally:
-            with self._lock:
-                if self._inflight.get(key) is future:
-                    self._inflight.pop(key, None)
+from app.core.sessions import (
+    exchange_timezone,
+    has_regular_session,
+    regular_session_schedule,
+    session_status,
+)
+from app.core.timeframes import (
+    BINANCE_TIMEFRAMES,
+    HISTORY_DAYS,
+    INTERVAL_SECONDS,
+    YAHOO_TIMEFRAMES,
+    canonical_interval,
+)
+from app.instruments.provider_mapping import provider_key_for
+from app.providers.base import (
+    ProviderError,
+)
+from app.providers.binance import BinanceProvider
+from app.providers.yahoo_finance import YahooFinanceProvider
+from app.services.aggregation import AGGREGATION_VERSION, aggregate_candles
 
 
 class MarketService:
-    """Single TradingView-backed market-data service for every instrument."""
+    """Share one persistent source across chart, analytics and historical replay."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, db: Database | None = None, *,
+                 binance: BinanceProvider | None = None, yahoo: YahooFinanceProvider | None = None):
         self.settings = settings
-        self.tradingview = TradingViewProvider(settings)
-        self.cache = _CandleCache()
-        self._metadata: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
-        self._metadata_lock = threading.Lock()
-        # The unofficial bridge is the shared bottleneck. Bound concurrent
-        # provider calls independently of the analytics worker pool so adding
-        # workers cannot flood the bridge or exhaust its HTTP connection pool.
-        self._provider_limit = max(1, int(settings.market_provider_max_concurrency))
-        self._provider_slots = threading.BoundedSemaphore(self._provider_limit)
-        self._provider_lock = threading.Lock()
-        self._provider_metrics: dict[str, float] = {
-            "requests": 0,
-            "errors": 0,
-            "latency_seconds": 0.0,
-            "max_concurrency": float(self._provider_limit),
-        }
+        self.repository = CandleRepository(db or Database(settings.database_file))
+        self.binance = binance or BinanceProvider(concurrency=settings.market_provider_max_concurrency)
+        self.yahoo = yahoo or YahooFinanceProvider(concurrency=2)
+        self.providers = {"binance": self.binance, "yahoo_finance": self.yahoo}
+        self._guard = threading.Lock()
+        self._locks = [threading.RLock() for _ in range(127)]
+        self._forming: OrderedDict[SeriesKey, dict] = OrderedDict()
+        self._frames: OrderedDict[tuple, pd.DataFrame] = OrderedDict()
+        self._frame_bytes = 0
+        self._metrics: Counter = Counter()
 
-    def _provider_call(self, operation: Callable[[], pd.DataFrame]) -> pd.DataFrame:
-        """Run one upstream call under the shared provider-concurrency limit."""
-        started = time.monotonic()
-        try:
-            with self._provider_slots:
-                return operation()
-        except Exception:
-            with self._provider_lock:
-                self._provider_metrics["errors"] += 1
-            raise
-        finally:
-            with self._provider_lock:
-                self._provider_metrics["requests"] += 1
-                self._provider_metrics["latency_seconds"] += time.monotonic() - started
+    def _record(self, name: str) -> None:
+        with self._guard:
+            self._metrics[name] += 1
 
     def metrics(self) -> dict[str, Any]:
-        """Structured, secret-free diagnostics for the market-data layer."""
-        with self._provider_lock:
-            provider = dict(self._provider_metrics)
-            requests = provider.get("requests", 0.0)
-            provider["average_latency_seconds"] = (
-                provider.get("latency_seconds", 0.0) / requests if requests else 0.0
-            )
-        with self._metadata_lock:
-            metadata_entries = len(self._metadata)
-        return {
-            "candles": self.cache.stats(),
-            "provider": provider,
-            "metadata_cache_entries": metadata_entries,
-        }
+        with self._guard:
+            metrics = dict(self._metrics)
+            metrics.update(memory_bytes=self._frame_bytes, forming_series=len(self._forming))
+        return {"candles": metrics, "providers": {key: adapter.metrics() for key, adapter in self.providers.items()}}
 
-    def _refresh_after_seconds(self, interval: str) -> int:
-        configured = max(1, int(self.settings.market_latest_refresh_seconds))
-        seconds = INTERVAL_SECONDS.get(interval)
-        if seconds is None:
-            return configured
-        # Refresh often enough for intraday charts, but keep it well inside the
-        # cache TTL so deep history is reused and only the tail is fetched.
-        return max(configured, min(120, seconds // 4))
+    def key(self, symbol: str, market: str, exchange: str | None, interval: str,
+            provider: str = "auto", adjustment_mode: str | None = None) -> SeriesKey:
+        exchange = resolve_exchange(market, exchange)
+        symbol = normalize_symbol(symbol, market)
+        selected = provider_key_for({"market": market})
+        if provider not in {"auto", selected}:
+            raise ValueError(f"{provider} cannot serve {market}; use {selected} or auto")
+        table = BINANCE_TIMEFRAMES if market == "crypto" else YAHOO_TIMEFRAMES
+        interval = canonical_interval(interval)
+        if interval not in table:
+            raise ValueError(f"{selected} does not support {interval}")
+        adjustments = {"unadjusted"} if market == "crypto" else {"split_adjusted", "total_return"}
+        mode = adjustment_mode or ("unadjusted" if market == "crypto" else "split_adjusted")
+        if mode not in adjustments:
+            raise ValueError(f"Unsupported adjustment mode {mode} for {selected}")
+        return SeriesKey(
+            instrument_id_for(symbol, market, exchange), selected, provider_symbol_for(symbol, market, exchange),
+            interval, mode, "utc" if market == "crypto" else f"regular:{exchange}",
+            AGGREGATION_VERSION if table[interval].kind == "DERIVED" else "native",
+        )
 
-    def _tail_start(self, interval: str, last_timestamp: pd.Timestamp) -> date:
-        days = _TAIL_LOOKBACK_DAYS.get(interval, 10)
-        return (last_timestamp - timedelta(days=days)).date()
+    def _remember_forming(self, key: SeriesKey, item: dict) -> None:
+        with self._guard:
+            previous = self._forming.get(key)
+            if previous:
+                if (item["timestamp"], item["observed_at"]) <= (previous["timestamp"], previous["observed_at"]):
+                    return
+                if (previous["source"] == "websocket" and item["source"] != "websocket"
+                        and previous["timestamp"] == item["timestamp"]
+                        and pd.Timestamp(item["observed_at"]) - pd.Timestamp(previous["observed_at"]) < pd.Timedelta(seconds=15)):
+                    return
+            self._forming[key] = item
+            self._forming.move_to_end(key)
+            if len(self._forming) > 4096:
+                self._forming.popitem(last=False)
+
+    def forming(self, key: SeriesKey) -> dict | None:
+        with self._guard:
+            value = self._forming.get(key)
+            return dict(value) if value else None
+
+    def _forget_confirmed(self, key: SeriesKey, latest: str) -> None:
+        with self._guard:
+            item = self._forming.get(key)
+            if item and item["timestamp"] <= latest:
+                self._forming.pop(key, None)
+
+    def _partition(self, key: SeriesKey, frame: pd.DataFrame, observed: pd.Timestamp,
+                   *, source: str, confirmed: bool | None = None) -> pd.DataFrame:
+        closes = frame.attrs["close_times"]
+        incomplete = set(frame.attrs.get("incomplete_times", ()))
+        final, provisional = [], []
+        # Allow Yahoo an explicit publication buffer, and require a later observation for same-session
+        # intraday bars unless a subsequent refresh occurs beyond the publication buffer.
+        lag = pd.Timedelta(minutes=20) if key.provider_id == "yahoo_finance" else pd.Timedelta(0)
+        for ts in frame.index:
+            label = ts.isoformat()
+            end = closes.get(label)
+            if not end or ts > observed:
+                continue
+            if (confirmed is True or (confirmed is None and pd.Timestamp(end) + lag <= observed)) and label not in incomplete:
+                final.append(ts)
+            elif pd.Timestamp(end) + lag > observed or confirmed is False:
+                provisional.append(ts)
+        if final:
+            self._forget_confirmed(key, final[-1].isoformat())
+        if provisional:
+            ts = provisional[-1]
+            row = frame.loc[ts]
+            self._remember_forming(key, {
+                "timestamp": ts.isoformat(), "expected_close_at": closes[ts.isoformat()],
+                "observed_at": observed.isoformat(), "provider_observation_at": (
+                    observed.isoformat() if source == "websocket" else None),
+                "retrieved_at": pd.Timestamp.now(tz="UTC").isoformat(), "source": source,
+                "freshness": "live" if source == "websocket" else
+                    "delayed" if key.provider_id == "yahoo_finance" else "provider-dependent",
+                "is_final": False, "is_partial_duration": ts.isoformat() in frame.attrs.get("partial_times", ()),
+                **{name: None if pd.isna(value) else float(value) for name, value in row.items()},
+            })
+        if len(final) == len(frame):
+            return frame
+        return frame.loc[final]
+
+    def _read(self, series: dict, left: int, right: int = 2**62) -> pd.DataFrame:
+        key = (series["id"], series["revision"], left, right)
+        with self._guard:
+            frame = self._frames.get(key)
+            if frame is not None:
+                self._frames.move_to_end(key)
+                self._metrics["memory_hits"] += 1
+                return frame.copy()
+            self._metrics["memory_misses"] += 1
+        frame = self.repository.read(series["id"], left, right)
+        self._record("sqlite_misses" if frame.empty else "sqlite_hits")
+        size = len(frame) * 48
+        if frame.empty or size > 40_000_000:
+            return frame
+        with self._guard:
+            if key not in self._frames:
+                self._frames[key] = frame
+                self._frame_bytes += size
+            while self._frame_bytes > 80_000_000 or len(self._frames) > 64:
+                _, old = self._frames.popitem(last=False)
+                self._frame_bytes -= len(old) * 48
+                self._metrics["memory_evictions"] += 1
+        return frame.copy()
+
+    @staticmethod
+    def _coverage_issues(raw: pd.DataFrame, final: pd.DataFrame, market: str, exchange: str,
+                         interval: str, left: int, right: int) -> tuple:
+        issues = []
+        if invalid := raw.attrs.get("invalid_rows"):
+            issues.append((left, right, "invalid_observations", int(invalid)))
+        if len(final) < 2:
+            return tuple(issues)
+        if market == "crypto" and interval != "1mo":
+            width = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+            differences = final.index[1:] - final.index[:-1]
+            for index in (differences > width).nonzero()[0]:
+                start, end = final.index[index] + width, final.index[index + 1]
+                issues.append((epoch(start), epoch(end), "missing_observations", int((end - start) // width)))
+        elif market != "crypto" and interval == "1d":
+            schedule = regular_session_schedule(market, exchange)
+            if schedule is not None:
+                expected = schedule.loc[final.index[0].date():final.index[-1].date()].index.tz_localize("UTC")
+                missing = expected.difference(final.index)
+                issues.extend((epoch(ts), epoch(ts + pd.Timedelta(days=1)), "missing_observations", 1) for ts in missing)
+        closed = final.attrs.get("close_times", {})
+        for label in raw.attrs.get("incomplete_times", ()):
+            boundary = closed.get(label)
+            if boundary and pd.Timestamp(boundary) <= final.index[-1]:
+                issues.append((epoch(pd.Timestamp(label)), epoch(pd.Timestamp(boundary)), "incomplete_aggregation", 1))
+        return tuple(issues)
 
     def candles(
-        self,
-        symbol: str,
-        *,
-        market: str,
-        exchange: str | None = None,
-        interval: str = "1d",
-        days: int = 365,
-        provider: str = "auto",
-        full_history: bool = True,
-        bypass_cache: bool = False,
-        refresh_latest: bool = False,
+        self, symbol: str, *, market: str, exchange: str | None = None, interval: str = "1d",
+        days: int = 365, provider: str = "auto", full_history: bool = True, bypass_cache: bool = False,
+        refresh_latest: bool = False, adjustment_mode: str | None = None, end_at: pd.Timestamp | None = None,
     ) -> tuple[pd.DataFrame, str]:
-        if days < 1 or days > 3650:
+        if not 1 <= days <= 3650:
             raise ValueError("days must be between 1 and 3650")
-        if provider not in ALLOWED_PROVIDERS:
-            raise ValueError("provider must be auto or tradingview")
-        if full_history:
-            # Ask for bounded deep history; the provider caps the request so a
-            # symbol with millions of minute bars cannot time out the bridge.
-            start = end = None
-        else:
-            end = datetime.now(UTC).date()
-            start = end - timedelta(days=days)
-        canonical_id = instrument_id_for(
-            normalize_symbol(symbol, market), market, resolve_exchange(market, exchange)
-        )
-        adapter: MarketDataProvider = self.tradingview
-        max_bars = max(1, int(self.settings.tradingview_history_max_bars))
-
-        def fetch() -> tuple[pd.DataFrame, str]:
-            try:
-                frame = self._provider_call(
-                    lambda: adapter.fetch_candles(
-                        symbol,
-                        market=market,
-                        exchange=exchange,
-                        interval=interval,
-                        start=start,
-                        end=end,
-                        **({"bypass_cache": True} if bypass_cache else {}),
-                    )
-                )
-                frame = normalize_candles(frame)
-                frame.attrs.setdefault("source", adapter.name)
-                status = get_adjustment_status(frame, adapter.adjustment_status)
-                frame.attrs["adjustment_status"] = status
-                frame.attrs["is_adjusted"] = True if status == "adjusted" else False if status == "unadjusted" else None
-                return frame, adapter.name
-            except ProviderError:
-                raise
-            except Exception as exc:
-                raise ProviderError(f"{adapter.name}: {exc}") from exc
-
-        def refresh_tail(cached: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-            if cached.empty:
-                return fetch()
-            tail_start = self._tail_start(interval, cached.index[-1])
-            tail = self._provider_call(
-                lambda: adapter.fetch_candles(
-                    symbol,
-                    market=market,
-                    exchange=exchange,
-                    interval=interval,
-                    start=tail_start,
-                    end=None,
-                    bypass_cache=True,
-                )
+        exchange = resolve_exchange(market, exchange)
+        key = self.key(symbol, market, exchange, interval, provider, adjustment_mode)
+        interval = key.timeframe
+        adapter = self.providers[key.provider_id]
+        table = BINANCE_TIMEFRAMES if market == "crypto" else YAHOO_TIMEFRAMES
+        capability = table[interval]
+        now = pd.Timestamp.now(tz="UTC")
+        end = min(end_at, now) if end_at is not None else now
+        left = end.normalize() - pd.Timedelta(days=HISTORY_DAYS[interval] if full_history else days)
+        if interval == "1mo":
+            left = left.replace(day=1)
+        elif interval == "1wk":
+            left -= pd.Timedelta(days=left.weekday())
+        wanted = epoch(left)
+        available = epoch(now.normalize() - pd.Timedelta(days=capability.history_days) + pd.Timedelta(days=1)) if capability.history_days else wanted
+        obtainable = max(wanted, available)
+        # Derived and native series for an instrument share one reentrant lock. A derivation can
+        # request its source without lock inversion, while different instruments can progress.
+        lock = self._locks[hash(key.instrument_id) % len(self._locks)]
+        if not lock.acquire(blocking=False):
+            self._record("coalesced")
+            lock.acquire()
+        try:
+            series = self.repository.series(key)
+            covered = self.repository.coverage(series["id"])
+            right = epoch(end)
+            latest_scan = max((stop for _, stop in covered), default=0)
+            old_attempt = pd.Timestamp(series["last_attempt"]) if series["last_attempt"] else None
+            old_success = pd.Timestamp(series["last_success"]) if series["last_success"] else None
+            recent_failure = bool(series["last_error"] and old_attempt is not None
+                                  and (now - old_attempt).total_seconds() < 30)
+            windows = []
+            if right > obtainable:
+                cursor = obtainable
+                history_end = min(latest_scan, right)
+                for start, stop in covered:
+                    if stop <= cursor or start >= history_end:
+                        continue
+                    if start > cursor:
+                        windows.append((cursor, min(start, history_end)))
+                    cursor = max(cursor, stop)
+                if cursor < history_end:
+                    windows.append((cursor, history_end))
+                # Query closed equities infrequently, while allowing the close publication window
+                # and at least one recovery attempt when the service has been stopped.
+                if market == "crypto":
+                    wait = max(self.settings.market_latest_refresh_seconds, min(120, INTERVAL_SECONDS[interval] // 4))
+                else:
+                    wait = 60 if session_status(market, now.to_pydatetime(), exchange) == "open" else 900
+                elapsed = (now - old_success).total_seconds() if old_success is not None else float("inf")
+                if latest_scan == 0:
+                    windows.append((obtainable, right))
+                elif right > latest_scan and elapsed >= (min(wait, 20) if refresh_latest else wait):
+                    overlap = max(INTERVAL_SECONDS[interval] * 2000, 25 * 60_000 if market != "crypto" else 0)
+                    windows.append((max(obtainable, latest_scan - overlap), right))
+                elif end_at is not None and right > latest_scan + 60_000:
+                    windows.append((max(obtainable, latest_scan), right))
+                if capability.kind == "DERIVED" and latest_scan:
+                    source_key = self.key(symbol, market, exchange, capability.upstream, provider, key.adjustment_mode)
+                    source_series = self.repository.series(source_key)
+                    changed_start, changed_end = self.repository.changed_source_range(series["id"], source_series["id"], obtainable)
+                    if changed_start is not None and changed_start < min(right, latest_scan):
+                        padding = INTERVAL_SECONDS[interval] * 1000
+                        windows.append((max(obtainable, changed_start - padding), min(right, changed_end + padding)))
+                if bypass_cache:
+                    windows = [(obtainable, right)]
+            merged_windows = []
+            for start, stop in sorted(windows):
+                if merged_windows and start <= merged_windows[-1][1]:
+                    merged_windows[-1] = (merged_windows[-1][0], max(stop, merged_windows[-1][1]))
+                else:
+                    merged_windows.append((start, stop))
+            error = series["last_error"] if recent_failure else None
+            for start, stop in ([] if recent_failure and not bypass_cache else merged_windows):
+                self.repository.attempt(series["id"], start, stop)
+                self._record("historical_downloads" if start < latest_scan - 2 * INTERVAL_SECONDS[interval] * 1000
+                             or not latest_scan else "incremental_refreshes")
+                try:
+                    dependency = None
+                    if (market != "crypto" and INTERVAL_SECONDS[interval] < 86_400
+                            and not has_regular_session(market, exchange, stamp(start), stamp(stop))):
+                        empty = pd.DataFrame(columns=COLUMNS, index=pd.DatetimeIndex([], tz="UTC"))
+                        self.repository.merge(series["id"], empty, source=adapter.name, coverage=(start, stop),
+                                              available_start=available if capability.history_days else None,
+                                              issues=((start, stop, "expected_closure", 1),))
+                        error = None
+                        continue
+                    if capability.kind == "DERIVED":
+                        source, _ = self.candles(
+                            symbol, market=market, exchange=exchange, interval=capability.upstream,
+                            days=min(3650, max(1, (stamp(stop) - stamp(start)).days + 2)),
+                            provider=provider, full_history=False, refresh_latest=refresh_latest,
+                            adjustment_mode=key.adjustment_mode, end_at=stamp(stop),
+                        )
+                        source_key = self.key(symbol, market, exchange, capability.upstream, provider, key.adjustment_mode)
+                        source_identity = self.repository.series(source_key)
+                        dependency = (source_identity["id"], source_identity["revision"])
+                        forming = self.forming(source_key)
+                        provisional_source = None
+                        source_error = source.attrs.get("sync_error")
+                        if forming and pd.Timestamp(forming["timestamp"]) < stamp(stop):
+                            provisional_source = pd.Timestamp(forming["timestamp"])
+                            tail = pd.DataFrame([{column: forming[column] for column in ("open","high","low","close","volume")}],
+                                                index=[pd.Timestamp(forming["timestamp"])])
+                            source = pd.concat([source.loc[source.index < tail.index[0]], tail])
+                        raw = aggregate_candles(source, market, exchange, capability.upstream, interval)
+                        raw = raw[(raw.index >= stamp(start)) & (raw.index < stamp(stop))]
+                        if provisional_source is not None:
+                            for ts, closed in raw.attrs.get("close_times", {}).items():
+                                if pd.Timestamp(ts) <= provisional_source < pd.Timestamp(closed):
+                                    raw.attrs["incomplete_times"].append(ts)
+                        if source_error:
+                            raise ProviderError(source_error)
+                        observed = pd.Timestamp(source.attrs.get("retrieval_clock") or now)
+                    else:
+                        kwargs = {"adjustment_mode": key.adjustment_mode} if market != "crypto" else {}
+                        raw = adapter.fetch_candles(
+                            key.provider_symbol, market=market, exchange=exchange, interval=interval,
+                            start=stamp(start), end=stamp(stop), **kwargs,
+                        )
+                        if market != "crypto" and covered:
+                            earliest, _ = self.repository.bounds(series["id"])
+                            if earliest is not None and start > earliest and self.repository.has_revised_split(
+                                series["id"], raw.attrs.get("corporate_actions", {}), earliest,
+                            ):
+                                if capability.history_days and earliest < available:
+                                    raise ProviderError("Split revision requires older intraday data outside Yahoo Finance availability")
+                                start = earliest
+                                raw = adapter.fetch_candles(
+                                    key.provider_symbol, market=market, exchange=exchange, interval=interval,
+                                    start=stamp(start), end=stamp(stop), **kwargs,
+                                )
+                        observed = pd.Timestamp(raw.attrs.get("observed_at") or now)
+                    raw = raw[(raw.index >= stamp(start)) & (raw.index < stamp(stop))]
+                    final = self._partition(key, raw, observed, source="rest")
+                    self.repository.merge(series["id"], final, source=adapter.name, coverage=(start, stop),
+                                          available_start=available if capability.history_days else None,
+                                          dependency=dependency,
+                                          issues=self._coverage_issues(raw, final, market, exchange, interval, start, stop))
+                    error = None
+                except (ProviderError, ValueError, KeyError) as exc:
+                    error = str(exc)
+                    self.repository.attempt(series["id"], start, stop, error)
+                    if not covered and self.repository.bounds(series["id"])[0] is None:
+                        raise ProviderError(error) from exc
+            series = self.repository.series(key)
+            frame = self._read(series, wanted, right if end_at is not None else 2**62)
+            live = self.forming(key)
+            if frame.empty:
+                raise ProviderError(error or f"No completed {interval} candles available for {key.provider_symbol}")
+            truncated = wanted < obtainable and frame.index[0] > left
+            frame.attrs.update(
+                source=adapter.name, provider_id=key.provider_id, provider_symbol=key.provider_symbol,
+                adjustment_mode=key.adjustment_mode, session_policy=key.session_policy,
+                aggregation_version=key.aggregation_version, data_revision=series["revision"],
+                adjustment_status=adapter.adjustment_status, is_adjusted=adapter.is_adjusted,
+                history_truncated=truncated, coverage=self.repository.coverage(series["id"]),
+                coverage_quality=self.repository.quality(series["id"], wanted, right),
+                sync_error=error or series["last_error"], last_bar_confirmed=True,
+                freshness="stale" if error or series["last_error"] else "confirmed",
+                forming_candle=live, forming_bar_excluded=live is not None,
+                retrieval_clock=(pd.Timestamp.now(tz="UTC").isoformat()),
             )
-            tail = normalize_candles(tail)
-            tail.attrs.setdefault("source", adapter.name)
-            status = get_adjustment_status(tail, adapter.adjustment_status)
-            tail.attrs["adjustment_status"] = status
-            tail.attrs["is_adjusted"] = True if status == "adjusted" else False if status == "unadjusted" else None
-            return tail, adapter.name
+            return frame, adapter.name
+        finally:
+            lock.release()
 
-        if bypass_cache:
-            return fetch()
-        cache_key = (
-            canonical_id, interval, adapter.adjustment_status,
-            (adapter.__class__.__module__, adapter.__class__.__qualname__, adapter.name),
-            start, end, max_bars,
-        )
-        return self.cache.get_or_load(
-            cache_key,
-            self.settings.market_cache_seconds,
-            fetch,
-            refresh_after_seconds=self._refresh_after_seconds(interval),
-            refresher=refresh_tail,
-            force_refresh_latest=refresh_latest,
-        )
+    def live_candle(self, instrument: dict, interval: str) -> dict:
+        market, exchange = instrument["market"], instrument["exchange"]
+        key = self.key(instrument["symbol"], market, exchange, interval)
+        series = self.repository.series(key)
+        now = pd.Timestamp.now(tz="UTC")
+        frame = self.repository.recent(series["id"], 4)
+        item = self.forming(key)
+        if item and not frame.empty and pd.Timestamp(item["timestamp"]) <= frame.index[-1]:
+            item = None
+        status = session_status(market, now.to_pydatetime(), exchange)
+        if item:
+            item["freshness"] = (
+                "awaiting_confirmation" if pd.Timestamp(item["expected_close_at"]) <= now else
+                "reconnecting" if item["source"] == "websocket" and now - pd.Timestamp(item["observed_at"]) > pd.Timedelta(seconds=15)
+                else item["freshness"]
+            )
+        return {
+            "instrument_id": key.instrument_id, "interval": key.timeframe, "server_time": now.isoformat(),
+            "exchange_timezone": exchange_timezone(market, exchange), "market_status": status,
+            "forming_candle": item, "forming_bar_excluded": item is not None,
+            "candles": [{"timestamp": ts.isoformat(), **{k: None if pd.isna(v) else v for k, v in row.items()}}
+                        for ts, row in frame.iterrows()],
+        }
+
+    def quote(self, instrument: dict) -> dict:
+        key = self.key(instrument["symbol"], instrument["market"], instrument["exchange"], "1d")
+        return self.providers[key.provider_id].quote(key.provider_symbol, instrument["exchange"])
+
+    def symbol_info(self, provider_symbol: str) -> dict:
+        return self.binance.symbol_info(provider_symbol)
 
     def price_metadata(self, symbol: str, exchange: str | None) -> dict[str, Any]:
-        """Provider display precision, cached separately from candle data."""
-        if not exchange:
+        if exchange in YAHOO_VENUES:
+            market = YAHOO_VENUES[exchange][0]
+            return self.yahoo.price_metadata(provider_symbol_for(symbol, market, exchange))
+        if exchange != "BINANCE":
             return {}
-        key = (exchange.upper(), symbol.upper())
-        now = time.monotonic()
-        with self._metadata_lock:
-            cached = self._metadata.get(key)
-            if cached is not None and cached[0] > now:
-                return dict(cached[1])
-        metadata = self.tradingview.price_metadata(symbol, exchange)
-        # Cache successful metadata for hours; retry missing metadata sooner so
-        # a transient bridge failure does not pin the wrong precision.
-        ttl = _METADATA_TTL_SECONDS if metadata else 300
-        with self._metadata_lock:
-            self._metadata[key] = (now + ttl, dict(metadata))
-        return dict(metadata)
+        try:
+            info = self.binance.symbol_info(symbol)
+            tick = next(item["tickSize"] for item in info["filters"] if item["filterType"] == "PRICE_FILTER")
+            step = Decimal(tick).normalize()
+            if step <= 0:
+                return {}
+            return {"min_move": float(step), "price_precision": max(0, -step.as_tuple().exponent),
+                    "price_scale": 10 ** max(0, -step.as_tuple().exponent), "source": "Binance PRICE_FILTER"}
+        except (ProviderError, KeyError, StopIteration):
+            return {}
 
-    # ------------------------------------------------------------------
-    # Quotes and metadata (bridge-backed)
-    # ------------------------------------------------------------------
-    def quotes(self, provider_symbols: list[str]) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-        return self.tradingview.quotes(provider_symbols)
-
-    def symbol_info(self, provider_symbol: str) -> dict[str, Any]:
-        return self.tradingview.symbol_info(provider_symbol)
-
-    def bridge_health(self) -> dict[str, Any]:
-        return self.tradingview.bridge.health()
+    def close(self) -> None:
+        for provider in self.providers.values():
+            provider.close()

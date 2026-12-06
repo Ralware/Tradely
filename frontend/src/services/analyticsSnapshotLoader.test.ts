@@ -7,7 +7,7 @@ function snapshot(overrides: Record<string, unknown> = {}): PreparedSnapshot {
   const fp = typeof overrides.fingerprint === 'string' ? overrides.fingerprint : 'fingerprint-1';
   const now = new Date().toISOString();
   return {
-    schema_version: 3,
+    schema_version: 4,
     interval: '1d',
     fingerprint: fp,
     generated_at: now,
@@ -54,8 +54,8 @@ describe('loadAnalyticsSnapshot', () => {
   });
 
   it('keeps the cached chart visible while requesting the selected stock latest candle', async () => {
-    const local = snapshot({ schema_version: 3 });
-    const latest = snapshot({ schema_version: 3, fingerprint: 'latest-fingerprint' });
+    const local = snapshot({ schema_version: 4 });
+    const latest = snapshot({ schema_version: 4, fingerprint: 'latest-fingerprint' });
     latest.analysis.fingerprint = 'latest-fingerprint';
     latest.technical_ratings.fingerprint = 'latest-fingerprint';
     const io = dependencies({

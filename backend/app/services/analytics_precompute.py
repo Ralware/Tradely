@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,6 +18,8 @@ import numpy as np
 import pandas as pd
 
 from app.core.database import Database
+from app.core.sessions import session_status
+from app.core.timeframes import HISTORY_DAYS, canonical_interval
 from app.providers.base import get_adjustment_status
 from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
@@ -33,13 +35,8 @@ from app.services.tv_technical_rating import (
 )
 
 logger = logging.getLogger(__name__)
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 INDICATOR_VERSION = "tradely-indicators-v1"
-# Explicit bounded ranges; provider limits and session availability still apply.
-HISTORY_DAYS = {"1m": 30, "3m": 90, "5m": 180, "15m": 365, "30m": 730,
-                "45m": 730, "1h": 1095, "2h": 1095, "4h": 1825,
-                "6h": 1825, "8h": 1825, "12h": 1825, "1d": 3650,
-                "1wk": 3650, "1mo": 3650}
 
 
 def _now() -> str:
@@ -81,6 +78,7 @@ class AnalyticsPrecompute:
         self.market_service = market_service
         self.worker_id = f"analytics-{uuid.uuid4().hex[:12]}"
         settings = getattr(market_service, "settings", None)
+        self.snapshot_bars = max(300, int(getattr(settings, "analytics_max_snapshot_bars", 20_000)))
         self.worker_concurrency = max(
             1, int(getattr(settings, "analytics_worker_concurrency", 1))
         )
@@ -107,7 +105,7 @@ class AnalyticsPrecompute:
         self._active = 0
         self._active_lock = threading.Lock()
         self._last_error: str | None = None
-        self._provider_requests = 0
+        self._market_service_loads = 0
         self._load_locks: dict[tuple[str, str], tuple[threading.Lock, int]] = {}
         self._load_locks_guard = threading.Lock()
         self._metrics_lock = threading.Lock()
@@ -148,7 +146,7 @@ class AnalyticsPrecompute:
                 job_type: str = "FULL_REFRESH") -> str:
         now = _now()
         job_id = uuid.uuid4().hex
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             active = conn.execute(
                 "SELECT job_id,job_type,status FROM analytics_jobs "
@@ -213,16 +211,16 @@ class AnalyticsPrecompute:
         self._record("enqueued")
         return str(row["job_id"] if row else job_id)
 
-    def enqueue_watchlist(self) -> int:
+    def enqueue_watchlist(self, *, force: bool = False, periodic: bool = False) -> int:
         count = 0
         for instrument in self.db.get_watchlist():
             identity = instrument.get("instrument_id")
             if not identity:
                 continue
-            count += self.register_watchlist_instrument(str(identity))["queued"]
+            count += self.register_watchlist_instrument(str(identity), force=force, periodic=periodic)["queued"]
         return count
 
-    def register_watchlist_instrument(self, instrument_id: str) -> dict[str, Any]:
+    def register_watchlist_instrument(self, instrument_id: str, *, force: bool = False, periodic: bool = False) -> dict[str, Any]:
         """Reconcile one persisted watchlist member without recomputing valid data."""
         instrument = self.db.instrument_for_id(instrument_id)
         if instrument is None:
@@ -233,18 +231,40 @@ class AnalyticsPrecompute:
                 configured = json.loads(configured)
             except ValueError:
                 configured = []
+        if instrument.get("status") not in {None, "", "active", "listed"}:
+            return {"instrument_id": instrument_id, "registered": False, "intervals": [], "reused": 0, "queued": 0}
         intervals = [value for value in (configured or ("1d", "1wk", "1mo")) if value in HISTORY_DAYS]
-        queued = 0
-        reused = 0
+        queued = reused = 0
+        market = instrument["market"]
+        exchange = instrument["exchange"]
+        repository = getattr(self.market_service, "repository", None)
+        now = pd.Timestamp.now(tz="UTC")
         for interval in intervals:
-            snapshot = self.get_snapshot(instrument_id, interval)
-            if snapshot is not None and not self._snapshot_is_stale(snapshot):
+            due = force
+            if not due and repository is not None:
+                key = self.market_service.key(instrument["symbol"], market, exchange, interval)
+                series = repository.series(key)
+                if periodic:
+                    previous = series["last_attempt"]
+                    if market == "crypto":
+                        delay = 600
+                    elif session_status(market, now.to_pydatetime(), exchange) == "open":
+                        delay = 60 if interval in {"1m", "3m", "5m", "15m", "30m", "45m", "1h", "2h", "4h", "1d"} else 300
+                    else:
+                        delay = 900
+                    if series["last_error"]:
+                        delay = max(delay, 300)
+                    due = previous is None or (now - pd.Timestamp(previous)).total_seconds() >= delay
+                else:
+                    due = True
+            elif not due:
+                snapshot = self.get_snapshot(instrument_id, interval)
+                due = snapshot is None or self._snapshot_is_stale(snapshot)
+            if not due:
                 reused += 1
                 continue
-            self.enqueue(
-                instrument_id, interval, priority=10,
-                job_type="WATCHLIST_REFRESH" if snapshot is not None else "WATCHLIST_PREFETCH",
-            )
+            self.enqueue(instrument_id, interval, priority=20 if interval == "1d" else 10,
+                         job_type="WATCHLIST_REFRESH")
             queued += 1
         logger.info(
             "[PREFETCH] registration complete instrument=%s reused=%d queued=%d",
@@ -255,7 +275,7 @@ class AnalyticsPrecompute:
 
     def cancel_watchlist_jobs(self, instrument_id: str) -> int:
         """Cancel queued watchlist-specific jobs while retaining all cached data."""
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             cursor = conn.execute(
                 "UPDATE analytics_jobs SET status='CANCELLED',updated_at=? "
                 "WHERE instrument_id=? AND job_type IN ('INITIAL_COMPUTATION','WATCHLIST_PREFETCH',"
@@ -264,11 +284,11 @@ class AnalyticsPrecompute:
             )
         return cursor.rowcount
 
-    def _claim(self, worker_id: str | None = None) -> sqlite3.Row | None:
+    def _claim(self, worker_id: str | None = None, *, crypto_only: bool | None = None) -> sqlite3.Row | None:
         worker_id = worker_id or self.worker_id
         now = datetime.now(UTC)
         lease = (now + timedelta(seconds=self.lease_seconds)).isoformat()
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             # Recover leases from crashed processes. A live worker renews its
             # lease while computing, so only genuinely expired work is requeued.
@@ -279,7 +299,9 @@ class AnalyticsPrecompute:
             )
             row = conn.execute(
                 """SELECT * FROM analytics_jobs WHERE status='QUEUED' AND scheduled_at<=?
-                   ORDER BY priority DESC,created_at LIMIT 1""", (now.isoformat(),)
+                   AND (? IS NULL OR (instrument_id LIKE 'crypto:%') = ?)
+                   ORDER BY CASE WHEN created_at<? THEN 0 ELSE 1 END, priority DESC,created_at LIMIT 1""",
+                (now.isoformat(), crypto_only, crypto_only, (now - timedelta(minutes=10)).isoformat())
             ).fetchone()
             if row is None:
                 conn.commit()
@@ -308,7 +330,7 @@ class AnalyticsPrecompute:
             return row
 
     def _renew_lease(self, job_id: str, worker_id: str) -> None:
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             conn.execute(
                 "UPDATE analytics_jobs SET lease_until=?,updated_at=? "
                 "WHERE job_id=? AND status='RUNNING' AND worker_id=?",
@@ -334,9 +356,9 @@ class AnalyticsPrecompute:
         threading.Thread(target=beat, daemon=True, name="analytics-lease").start()
         return stop
 
-    def run_one(self, worker_id: str | None = None) -> bool:
+    def run_one(self, worker_id: str | None = None, *, crypto_only: bool | None = None) -> bool:
         worker_id = worker_id or self.worker_id
-        job = self._claim(worker_id)
+        job = self._claim(worker_id, crypto_only=crypto_only)
         if job is None:
             return False
         with self._active_lock:
@@ -349,7 +371,7 @@ class AnalyticsPrecompute:
             if job_type in {"INITIAL_COMPUTATION", "WATCHLIST_PREFETCH", "WATCHLIST_REFRESH"}:
                 watched = any(item.get("instrument_id") == job["instrument_id"] for item in self.db.get_watchlist())
                 if not watched:
-                    with self.db.connect() as conn:
+                    with closing(self.db.connect()) as conn, conn:
                         conn.execute(
                             "UPDATE analytics_jobs SET status='CANCELLED',lease_until=NULL,updated_at=? WHERE job_id=?",
                             (_now(), job_id),
@@ -358,8 +380,10 @@ class AnalyticsPrecompute:
                     return True
             identity = (str(job["instrument_id"]), str(job["interval"]))
             with self._snapshot_load_lock(identity):
-                existing = self.get_snapshot(*identity)
-                if (job_type in {"INITIAL_COMPUTATION", "WATCHLIST_PREFETCH", "WATCHLIST_REFRESH"}
+                persistent = hasattr(self.market_service, "repository")
+                existing = self.get_snapshot(*identity) if not persistent else None
+                if (not persistent
+                        and job_type in {"INITIAL_COMPUTATION", "WATCHLIST_PREFETCH", "WATCHLIST_REFRESH"}
                         and existing is not None and not self._snapshot_is_stale(existing)):
                     logger.info("[PREFETCH] skipped valid dataset instrument=%s interval=%s", *identity)
                 else:
@@ -369,8 +393,9 @@ class AnalyticsPrecompute:
                     self._compute_and_publish(
                         *identity,
                         bypass_cache=job_type == "FULL_REFRESH",
+                        refresh_latest=job_type == "WATCHLIST_REFRESH",
                     )
-            with self.db.connect() as conn:
+            with closing(self.db.connect()) as conn, conn:
                 conn.execute(
                     "UPDATE analytics_jobs SET status='COMPLETED',completed_at=?,lease_until=NULL,updated_at=? WHERE job_id=?",
                     (_now(), _now(), job_id),
@@ -382,7 +407,7 @@ class AnalyticsPrecompute:
             attempts = int(job["attempts"]) + 1
             retry = attempts < int(job["max_attempts"])
             delay = min(3600, 15 * (2 ** max(0, attempts - 1)))
-            with self.db.connect() as conn:
+            with closing(self.db.connect()) as conn, conn:
                 conn.execute(
                     """UPDATE analytics_jobs SET status=?,last_error=?,lease_until=NULL,
                        scheduled_at=?,updated_at=? WHERE job_id=?""",
@@ -413,19 +438,40 @@ class AnalyticsPrecompute:
         except Exception:  # metadata is optional; never block analytics
             logger.debug("[MARKET] price metadata unavailable for %s", instrument_id)
         days = HISTORY_DAYS[interval]
+        repository = getattr(self.market_service, "repository", None)
+        if repository is not None:
+            series_key = self.market_service.key(instrument["symbol"], instrument["market"], instrument["exchange"], interval)
+            series = repository.series(series_key)
+            days = max(days, repository.requested_history(series["id"]))
         frame, source = self.market_service.candles(
             instrument["symbol"], market=instrument["market"], exchange=instrument.get("exchange"),
             interval=interval, days=days, provider="auto", full_history=False,
             bypass_cache=bypass_cache, refresh_latest=refresh_latest,
         )
-        self._provider_requests += 1
+        self._market_service_loads += 1
         if frame.empty:
             raise ValueError("Provider returned no candles")
+        if frame.attrs.get("sync_error") and refresh_latest:
+            raise ValueError(frame.attrs["sync_error"])
+        if hasattr(self.market_service, "repository") and not bypass_cache:
+            with closing(self.db.connect()) as conn, conn:
+                row = conn.execute(
+                    """SELECT payload,payload_checksum FROM market_analytics_snapshots
+                       WHERE instrument_id=? AND interval=? AND provider_identity=? AND schema_version=?
+                       ORDER BY generated_at DESC LIMIT 1""", (instrument_id, interval, source, SCHEMA_VERSION),
+                ).fetchone()
+            if row:
+                old = _decode(row["payload"], row["payload_checksum"]).get("provenance", {})
+                if old.get("dataset_revision") == frame.attrs.get("data_revision"):
+                    self._record("reused_dataset")
+                    return
         frame = frame.sort_index()
         frame = frame[~frame.index.duplicated(keep="last")]
-        if frame[["open", "high", "low", "close", "volume"]].isna().any().any():
+        persisted_count = len(frame)
+        frame = frame.tail(self.snapshot_bars)
+        if frame[["open", "high", "low", "close"]].isna().any().any():
             raise ValueError("OHLCV contains missing values")
-        if not np.isfinite(frame[["open", "high", "low", "close", "volume"]].to_numpy(dtype=float)).all():
+        if not np.isfinite(frame[["open", "high", "low", "close"]].to_numpy(dtype=float)).all():
             raise ValueError("OHLCV contains non-finite values")
         if ((frame["high"] < frame[["open", "close", "low"]].max(axis=1)) |
                 (frame["low"] > frame[["open", "close", "high"]].min(axis=1)) |
@@ -481,7 +527,8 @@ class AnalyticsPrecompute:
                 "forming_bar_excluded": forming_bar_excluded,
                 "price_metadata": price_metadata,
                 "as_of": frame.index[-1].isoformat(), "fingerprint": fingerprint,
-                "latest": {key: float(latest[key]) for key in ("open","high","low","close","volume")},
+                "latest": {key: float(latest[key]) if pd.notna(latest[key]) else None
+                           for key in ("open","high","low","close","volume")},
                 "indicators": values, "candles": _records(frame), "warnings": warnings},
             "indicator_series": {"interval": interval, "source": source, "fingerprint": fingerprint,
                 "instrument": instrument_view, "price_metadata": price_metadata,
@@ -493,6 +540,9 @@ class AnalyticsPrecompute:
             "provenance": {"instrument_id": instrument_id, "source": source, "interval": interval,
                 "is_adjusted": is_adjusted, "adjustment_status": adjustment_status, "ohlcv_fingerprint": fingerprint,
                 "candle_count": len(frame), "latest_candle_timestamp": frame.index[-1].isoformat(),
+                "dataset_revision": frame.attrs.get("data_revision"), "provider_id": frame.attrs.get("provider_id"),
+                "persisted_candle_count": persisted_count, "snapshot_bar_limit": self.snapshot_bars,
+                "adjustment_mode": frame.attrs.get("adjustment_mode"), "session_policy": frame.attrs.get("session_policy"),
                 "last_candle_confirmed": last_bar_confirmed,
                 "candle_status": ("confirmed" if last_bar_confirmed is True
                                   else "unconfirmed" if last_bar_confirmed is False else "unknown"),
@@ -506,26 +556,12 @@ class AnalyticsPrecompute:
         identity = hashlib.sha256(json.dumps(identity_parts).encode()).hexdigest()[:32]
         payload["snapshot_id"] = identity
         blob, checksum = _encode(payload)
-        bar_columns = ["open", "high", "low", "close", "volume"]
-        rows = [
-            (instrument_id, interval, ts.isoformat(), op, high, low, close, volume, source, adjusted, now)
-            for ts, op, high, low, close, volume in frame[bar_columns].astype(float).tz_convert("UTC").itertuples(name=None)
-        ]
         write_started = time.perf_counter()
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            conn.executemany(
-                """INSERT INTO market_bars VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(instrument_id,interval,timestamp,adjustment_status,source) DO UPDATE SET
-                   open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,
-                   volume=excluded.volume,updated_at=excluded.updated_at
-                   WHERE market_bars.open != excluded.open OR market_bars.high != excluded.high
-                      OR market_bars.low != excluded.low OR market_bars.close != excluded.close
-                      OR market_bars.volume != excluded.volume""", rows,
-            )
             conn.execute(
                 """INSERT INTO market_analytics_snapshots VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(instrument_id,interval,ohlcv_fingerprint,schema_version) DO UPDATE SET
+                   ON CONFLICT(instrument_id,interval,provider_identity,adjustment_status,ohlcv_fingerprint,schema_version) DO UPDATE SET
                    snapshot_id=excluded.snapshot_id,indicator_version=excluded.indicator_version,
                    indicator_dependency_version=excluded.indicator_dependency_version,
                    rating_version=excluded.rating_version,provider_identity=excluded.provider_identity,
@@ -585,12 +621,13 @@ class AnalyticsPrecompute:
             return True
 
     def get_snapshot(self, instrument_id: str, interval: str) -> dict[str, Any] | None:
+        interval = canonical_interval(interval)
         started = time.perf_counter()
         try:
-            with self.db.connect() as conn:
+            with closing(self.db.connect()) as conn, conn:
                 rows = conn.execute(
                     """SELECT * FROM market_analytics_snapshots WHERE instrument_id=? AND interval=?
-                       AND status='READY' ORDER BY generated_at DESC""", (instrument_id, interval)
+                       AND status='READY' AND schema_version=? ORDER BY generated_at DESC""", (instrument_id, interval, SCHEMA_VERSION)
                 )
                 for row in rows:
                     try:
@@ -652,6 +689,7 @@ class AnalyticsPrecompute:
         self, instrument_id: str, interval: str, *, refresh_latest: bool = False,
     ) -> dict[str, Any]:
         """Load valid local data, or compute/publish one live snapshot on a miss."""
+        interval = canonical_interval(interval)
         if interval not in HISTORY_DAYS:
             raise ValueError(f"Unsupported interval: {interval}")
         cached = self.get_snapshot(instrument_id, interval)
@@ -757,7 +795,7 @@ class AnalyticsPrecompute:
         interval_placeholders = ",".join("?" for _ in intervals)
         parameters = (*instrument_ids, *intervals)
 
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             snapshot_rows = conn.execute(
                 f"""SELECT * FROM (
                         SELECT snapshot_id,instrument_id,interval,ohlcv_fingerprint,
@@ -841,7 +879,7 @@ class AnalyticsPrecompute:
         }
 
     def status(self) -> dict[str, Any]:
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             counts = {row["status"]: row["count"] for row in conn.execute(
                 "SELECT status,COUNT(*) AS count FROM analytics_jobs GROUP BY status"
             )}
@@ -880,7 +918,7 @@ class AnalyticsPrecompute:
             "running_workers": active,
             "jobs": counts,
             "last_error": self._last_error,
-            "provider_requests": self._provider_requests,
+            "market_service_loads": self._market_service_loads,
             "scheduler_running": any(thread.is_alive() for thread in self._threads),
             "metrics": metrics,
             "market": market_metrics,
@@ -908,8 +946,16 @@ class AnalyticsPrecompute:
             thread.start()
 
     def _serve(self, poll_seconds: float, worker_id: str) -> None:
+        next_scan = time.monotonic() + 10
+        crypto_only = worker_id == self.worker_id if self.worker_concurrency >= 2 and hasattr(self.market_service, "repository") else None
         while not self._stop.is_set():
-            if not self.run_one(worker_id):
+            if worker_id == self.worker_id and hasattr(self.market_service, "repository") and time.monotonic() >= next_scan:
+                try:
+                    self.enqueue_watchlist(periodic=True)
+                except Exception:
+                    logger.exception("Watchlist synchronization scan failed")
+                next_scan = time.monotonic() + max(15, self.market_service.settings.market_watchlist_scan_seconds)
+            if not self.run_one(worker_id, crypto_only=crypto_only):
                 self._stop.wait(poll_seconds)
 
     def stop(self, timeout: float = 15.0) -> None:
@@ -919,7 +965,7 @@ class AnalyticsPrecompute:
         self._threads.clear()
         self._thread = None
         placeholders = ",".join("?" for _ in self._worker_ids)
-        with self.db.connect() as conn:
+        with closing(self.db.connect()) as conn, conn:
             conn.execute(
                 "UPDATE analytics_jobs SET status='QUEUED',worker_id=NULL,lease_until=NULL,"
                 f"updated_at=? WHERE status='RUNNING' AND worker_id IN ({placeholders})",

@@ -1,10 +1,7 @@
 """End-to-end checks against the production bundle and isolated FastAPI process."""
-import json
 import re
-import threading
 import time
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
@@ -298,83 +295,46 @@ def test_combined_factor_presentation(page, site, status, value, display, color)
     expect(factor).to_have_text(display)
     expect(factor).to_have_class(re.compile(f"text-terminal-{color}"))
 
-def test_hedged_algousdt_browser_updates_both_marks_through_sse(page, site, monkeypatch):
+def test_hedged_algousdt_browser_updates_both_marks_through_sse(page, site):
     from app.main import app
 
-    observation: dict = {}
-    publish = threading.Event()
-    finish = threading.Event()
-    connected = threading.Event()
-    requests = []
+    recorded = []
+    try:
+        page.goto(site + "/portfolio")
+        search = page.locator("form").get_by_role("combobox", name="Instrument Search")
+        search.fill("ALGOUSDT")
+        expect(page.get_by_role("option").first).to_contain_text("ALGOUSDT")
+        search.press("Enter")
+        for direction in ("Short", "Long"):
+            page.get_by_role("button", name=direction, exact=True).click()
+            page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
+            submit = page.get_by_role("button", name=f"Open {direction}", exact=True)
+            expect(submit).to_be_enabled(timeout=15000)
+            with page.expect_response(lambda response: response.url.endswith("/transactions") and response.request.method == "POST") as response:
+                submit.click()
+            assert response.value.ok, response.value.text()
+            recorded.append(response.value.json()["transaction"]["id"])
+        rows = page.get_by_role("button", name=re.compile(r"ALGOUSDT (Long|Short)"))
+        expect(rows).to_have_count(2)
+        open_positions = page.locator("section").filter(has=page.get_by_role("heading", name="Open Positions", exact=True))
+        detail = page.locator("section").filter(has=page.get_by_role("heading", name="Position details", exact=True))
+        expect(detail.get_by_role("heading", name="ALGOUSDT", exact=True)).to_be_visible()
+        visible_marks = open_positions.get_by_text("USDT 105", exact=True).or_(detail.get_by_text("USDT 105", exact=True))
+        started = time.monotonic()
+        instrument = app.state.db.instrument_for_id("crypto:BINANCE:ALGOUSDT")
+        assert app.state.market_stream.ingest_trade(instrument, {
+            "s": "ALGOUSDT", "e": "aggTrade", "p": "105", "T": int(datetime.now(UTC).timestamp() * 1000),
+        })
+        expect(visible_marks).to_have_count(3, timeout=2000)
+        print(f"Portfolio fixture trade to three visible marks: {round((time.monotonic() - started) * 1000)} ms")
+        expect(open_positions.get_by_text(re.compile(r"USDT 25"))).to_be_visible()
+        expect(open_positions.get_by_text(re.compile(r"USDT -25"))).to_be_visible()
+        expect(page.get_by_text("Average Opening Proceeds", exact=True)).to_have_count(0)
+    finally:
+        page.goto(site)
+        for transaction_id in recorded:
+            assert page.request.delete(site + f"/api/portfolio/transactions/{transaction_id}").ok
 
-    class BridgeFixture(BaseHTTPRequestHandler):
-        def do_GET(self):
-            requests.append(parse_qs(urlsplit(self.path).query).get("symbols"))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson")
-            self.end_headers()
-            self.wfile.flush()
-            connected.set()
-            if publish.wait(timeout=15) and observation:
-                try:
-                    self.wfile.write(json.dumps(observation).encode() + b"\n")
-                    self.wfile.flush()
-                    finish.wait(15)
-                except OSError:
-                    pass
-
-        def log_message(self, *_args):
-            return
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), BridgeFixture) as bridge:
-        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
-        thread.start()
-        monkeypatch.setattr(app.state.settings, "tradingview_bridge_url", f"http://127.0.0.1:{bridge.server_port}")
-        recorded = []
-        try:
-            page.goto(site + "/portfolio")
-            search = page.locator("form").get_by_role("combobox", name="Instrument Search")
-            search.fill("ALGOUSDT")
-            expect(page.get_by_role("option").first).to_contain_text("ALGOUSDT")
-            search.press("Enter")
-            for direction in ("Short", "Long"):
-                page.get_by_role("button", name=direction, exact=True).click()
-                page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
-                submit = page.get_by_role("button", name=f"Open {direction}", exact=True)
-                expect(submit).to_be_enabled(timeout=15000)
-                with page.expect_response(lambda response: response.url.endswith("/transactions") and response.request.method == "POST") as response:
-                    submit.click()
-                assert response.value.ok, response.value.text()
-                recorded.append(response.value.json()["transaction"]["id"])
-            assert connected.wait(5)
-            rows = page.get_by_role("button", name=re.compile(r"ALGOUSDT (Long|Short)"))
-            expect(rows).to_have_count(2)
-            open_positions = page.locator("section").filter(has=page.get_by_role("heading", name="Open Positions", exact=True))
-            detail = page.locator("section").filter(has=page.get_by_role("heading", name="Position details", exact=True))
-            expect(detail.get_by_role("heading", name="ALGOUSDT", exact=True)).to_be_visible()
-            visible_marks = open_positions.get_by_text("USDT 105", exact=True).or_(detail.get_by_text("USDT 105", exact=True))
-            started = time.monotonic()
-            observation.update({
-                "symbol": "BINANCE:ALGOUSDT",
-                "quote": {"lp": "105", "lp_time": datetime.now(UTC).timestamp(),
-                          "currency_code": "USDT", "delay": 0, "update_mode": "streaming"},
-            })
-            publish.set()
-            expect(visible_marks).to_have_count(3, timeout=1000)
-            latency_ms = round((time.monotonic() - started) * 1000)
-            print(f"Portfolio fixture quote to three visible marks: {latency_ms} ms")
-            expect(open_positions.get_by_text(re.compile(r"USDT 25"))).to_be_visible()
-            expect(open_positions.get_by_text(re.compile(r"USDT -25"))).to_be_visible()
-            assert all(symbols == ["BINANCE:ALGOUSDT"] for symbols in requests)
-            expect(page.get_by_text("Average Opening Proceeds", exact=True)).to_have_count(0)
-        finally:
-            publish.set()
-            finish.set()
-            page.goto(site)
-            for transaction_id in recorded:
-                assert page.request.delete(site + f"/api/portfolio/transactions/{transaction_id}").ok
-            bridge.shutdown()
-            thread.join(timeout=2)
 
 def test_luxalgo_toolbar_and_durable_indicator_preferences(page, site):
     endpoint = site + "/api/indicator-preferences"
@@ -548,3 +508,31 @@ def test_chart_header_shows_white_ohlc_and_enabled_indicator_values(page, site):
     finally:
         for kind, values in initial.items():
             assert page.request.post(endpoint + "/" + kind, data={"changes": values}).ok
+def test_binance_countdown_and_price_ranges_survive_timeframe_switch(page, site):
+    from app.main import app
+
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    start = now_ms // 86_400_000 * 86_400_000
+    assert app.state.market_stream.ingest("BTCUSDT", "1d", {
+        "s": "BTCUSDT", "E": now_ms,
+        "k": {"s": "BTCUSDT", "i": "1d", "t": start, "T": start + 86_400_000 - 1, "x": False,
+              "o": "130", "h": "134", "l": "126", "c": "131", "v": "400"},
+    })
+    page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT")
+    panel = page.get_by_role("region", name="Price ranges")
+    expect(panel.get_by_role("heading", name="Daily range")).to_be_visible(timeout=15_000)
+    countdown = page.get_by_test_id("candle-countdown")
+    expect(countdown).to_be_visible(timeout=15_000)
+    initial = countdown.inner_text()
+    expect(countdown).not_to_have_text(initial, timeout=3500)
+    page.get_by_role("combobox", name="Candle close timezone").select_option("ist")
+    expect(page.get_by_text(re.compile(r"Closes .*(IST|GMT\+5:30)"))).to_be_visible()
+    panel.get_by_text("Period and overlay", exact=True).last.click()
+    chart = page.get_by_label("Price chart", exact=True)
+    before = chart.screenshot()
+    panel.get_by_role("checkbox", name="Show trailing 52 weeks high and low").check()
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert chart.screenshot() != before
+    panel.get_by_role("combobox", name="Yearly range definition").select_option("year_to_date")
+    page.get_by_role("tab", name="1 Hour", exact=True).click()
+    expect(panel.get_by_role("combobox", name="Yearly range definition")).to_have_value("year_to_date")

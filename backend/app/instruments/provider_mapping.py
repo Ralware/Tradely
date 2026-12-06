@@ -2,14 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-# One verified read-only provider serves every supported market. The adapter is
-# selected from the resolved instrument, never from a symbol that happens to
-# exist somewhere else.
-_PROVIDER_KEY_BY_MARKET: dict[str, str] = {
-    "india": "tradingview",
-    "global": "tradingview",
-    "crypto": "tradingview",
-}
+_PROVIDER_KEY_BY_MARKET = {"india": "yahoo_finance", "global": "yahoo_finance", "crypto": "binance"}
 
 
 def provider_key_for(instrument: dict[str, Any] | Any) -> str:

@@ -2,21 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.instruments import normalize_symbol
+from app.core.instruments import YAHOO_VENUES, normalize_symbol
 from app.instruments.catalogue_data import _crypto, _equity
 
-_EQUITY_EXCHANGES = {
-    "NSE": ("india", "INR"),
-    "BSE": ("india", "INR"),
-    "NASDAQ": ("global", "USD"),
-    "NYSE": ("global", "USD"),
-    "AMEX": ("global", "USD"),
-    "NYSEARCA": ("global", "USD"),
-}
+_EQUITY_EXCHANGES = {venue: (fields[0], fields[2]) for venue, fields in YAHOO_VENUES.items()}
 
 
 def entry_from_search_result(result: dict[str, Any]) -> dict[str, Any] | None:
-    """Map one TradingView market-search row to a canonical catalogue entry."""
+    """Map one provider market-search row to a canonical catalogue entry."""
     exchange = str(result.get("exchange") or "").strip().upper()
     symbol = str(result.get("symbol") or "").strip().upper()
     if not symbol:
@@ -39,6 +32,6 @@ def entry_from_search_result(result: dict[str, Any]) -> dict[str, Any] | None:
             entry["display_name"] = description
     else:
         return None
-    entry["catalogue_source"] = "TradingView market search (live)"
+    entry["catalogue_source"] = "Provider market search"
     entry["catalogue_updated_at"] = None
     return entry

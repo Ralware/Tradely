@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Route crypto to Binance Spot and equities to Yahoo Finance. Remove the bridge from normal startup, shutdown and required CI.
+- Persist completed candles and retrieved range metadata in SQLite. Reuse confirmed history for charts, analytics and backtesting.
+- Synchronize supported watchlist series in the background. Expose series progress and actual provider request counters.
+- Render confirmed and forming bars separately with a local close countdown, regular-session price ranges and optional extrema overlays.
+- Use timestamped Binance trades for live valuation. Display Yahoo Finance marks as delayed and support explicitly signed manual-price ledger entries.
+- Back up and migrate database schema 13 to 14. Retain previously recorded financial and TradingView provenance.
+
+
 - Keep local access sign-in-free while validating browser origin, bounding JSON request bodies and limiting API traffic.
 - Render indicator dropdowns, RGB pickers, checkboxes and tooltips with Tradely's styles.
 - Use one backend quote-expiry rule for live valuation and transaction references, and aggregate native-currency P&L from exact decimal marks.

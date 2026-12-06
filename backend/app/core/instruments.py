@@ -3,8 +3,30 @@ from __future__ import annotations
 import re
 
 from app.core.models import Instrument, Market
+from app.core.timeframes import BINANCE_TIMEFRAMES, YAHOO_TIMEFRAMES
 
-TRADINGVIEW_PROVIDER = "TradingView (unofficial)"
+TRADINGVIEW_PROVIDER = "TradingView (unofficial)"  # archived provenance
+BINANCE_PROVIDER = "Binance Spot"
+YAHOO_PROVIDER = "Yahoo Finance"
+
+# Exchange codes returned by Yahoo, with the canonical venue and ticker suffix.
+YAHOO_VENUES = {
+    "NSE": ("india", ".NS", "INR", {"NSI"}),
+    "BSE": ("india", ".BO", "INR", {"BSE", "BOM"}),
+    "NASDAQ": ("global", "", "USD", {"NMS", "NGM", "NCM", "NAS"}),
+    "NYSE": ("global", "", "USD", {"NYQ"}),
+    "AMEX": ("global", "", "USD", {"ASE"}),
+    "NYSEARCA": ("global", "", "USD", {"PCX", "ARC"}),
+    "LSE": ("global", ".L", "GBP", {"LSE"}),
+    "TSX": ("global", ".TO", "CAD", {"TOR"}),
+    "XETRA": ("global", ".DE", "EUR", {"GER"}),
+    "TSE": ("global", ".T", "JPY", {"JPX", "TYO"}),
+    "HKEX": ("global", ".HK", "HKD", {"HKG"}),
+    "ASX": ("global", ".AX", "AUD", {"ASX"}),
+}
+
+
+
 
 # Exchange and provider routing is deliberately explicit. A symbol is never
 # looked up on a different exchange merely because it exists there.
@@ -13,25 +35,25 @@ MARKET_DEFAULTS: dict[str, dict[str, str]] = {
         "exchange": "NSE",
         "currency": "INR",
         "asset_type": "equity",
-        "provider": TRADINGVIEW_PROVIDER,
+        "provider": YAHOO_PROVIDER,
     },
     "global": {
         "exchange": "NASDAQ",
         "currency": "USD",
         "asset_type": "equity",
-        "provider": TRADINGVIEW_PROVIDER,
+        "provider": YAHOO_PROVIDER,
     },
     "crypto": {
         "exchange": "BINANCE",
         "currency": "USDT",
         "asset_type": "crypto",
-        "provider": TRADINGVIEW_PROVIDER,
+        "provider": BINANCE_PROVIDER,
     },
 }
 
 ALLOWED_EXCHANGES: dict[str, set[str]] = {
     "india": {"NSE", "BSE"},
-    "global": {"NASDAQ", "NYSE", "AMEX", "NYSEARCA"},
+    "global": {venue for venue, fields in YAHOO_VENUES.items() if fields[0] == "global"},
     "crypto": {"BINANCE"},
 }
 
@@ -85,8 +107,13 @@ def provider_for(market: Market, exchange: str) -> str:
 
 
 def provider_symbol_for(symbol: str, market: Market, exchange: str) -> str:
-    """TradingView uses one exchange-qualified ``EXCHANGE:SYMBOL`` identity."""
-    return f"{exchange.upper()}:{symbol.upper()}"
+    value = symbol.upper()
+    if market == "crypto":
+        return value
+    suffix = YAHOO_VENUES[exchange][1]
+    if suffix and value.endswith(suffix):
+        return value
+    return (value.replace(".", "-") if not suffix else value) + suffix
 
 
 def instrument_id_for(symbol: str, market: Market, exchange: str) -> str:
@@ -106,7 +133,7 @@ def canonical_instrument(
 ) -> Instrument:
     exchange_code = resolve_exchange(market, exchange)
     clean_symbol = normalize_symbol(symbol, market)
-    default_currency = MARKET_DEFAULTS[market]["currency"]
+    default_currency = YAHOO_VENUES[exchange_code][2] if market != "crypto" else MARKET_DEFAULTS[market]["currency"]
     resolved_currency = (currency or default_currency).strip().upper()
     resolved_asset_type = asset_type or MARKET_DEFAULTS[market]["asset_type"]
     if resolved_asset_type not in {"equity", "crypto"}:
@@ -148,6 +175,7 @@ def canonical_instrument(
         quote_currency=quote_currency,
         settlement_currency=settlement_currency,
         trading_pair=trading_pair,
+        supported_intervals=list(BINANCE_TIMEFRAMES if market == "crypto" else YAHOO_TIMEFRAMES),
     )
 
 

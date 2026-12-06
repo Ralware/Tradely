@@ -9,6 +9,7 @@ export interface CandlePointColors {
   up: string;
   down: string;
   neutral: string;
+  forming?: string;
   volumeUp: string;
   volumeDown: string;
   volumeNeutral: string;
@@ -47,8 +48,8 @@ export function candlePoint(
     low: candle.low,
     close: candle.close,
     color,
-    borderColor: color,
-    wickColor: color,
+    borderColor: candle.status === 'forming' ? colors.forming ?? color : color,
+    wickColor: candle.status === 'forming' ? colors.forming ?? color : color,
   };
 }
 

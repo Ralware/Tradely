@@ -4,6 +4,7 @@ from typing import Any
 
 from app.core.config import Settings
 from app.core.instruments import split_crypto_pair
+from app.core.timeframes import BINANCE_TIMEFRAMES, INTERVAL_SECONDS, YAHOO_TIMEFRAMES
 from app.instruments.catalogue_data import (
     CRYPTO_INTERVALS,
     GLOBAL_INTERVALS,
@@ -20,11 +21,6 @@ def _get(instrument: dict[str, Any] | Any, key: str) -> Any:
 
 
 def _intervals(instrument: dict[str, Any]) -> list[str]:
-    configured = _get(instrument, "supported_intervals")
-    if isinstance(configured, str):
-        configured = [item for item in configured.split(",") if item]
-    if configured:
-        return list(configured)
     market = _get(instrument, "market")
     if market == "india":
         return list(INDIA_INTERVALS)
@@ -37,73 +33,43 @@ def capabilities_for(
     instrument: dict[str, Any] | Any,
     settings: Settings | None = None,
 ) -> InstrumentCapabilities:
-    """Describe only what the TradingView-backed bridge actually offers."""
     payload = dict(instrument) if isinstance(instrument, dict) else instrument.model_dump()
     market = str(payload.get("market") or "")
     status = str(payload.get("status") or "active").lower()
     provider_key = provider_key_for(payload)
     intervals = _intervals(payload)
     active = status in {"active", "listed"}
-
-    limitations = [
-        "TradingView is an unofficial community API backed by exchange feeds; "
-        "availability and access limits can change without notice.",
-        "Anonymous access is delayed on many exchanges: NSE data is typically "
-        "15 minutes delayed and other venues vary.",
-        "History is split-adjusted; dividend-adjusted history is not enabled.",
-        "No news feed is provided by TradingView.",
-    ]
-    if market == "crypto":
-        limitations.append(
-            "TradingView is used for public market data only; no account or order execution."
-        )
-        quantity = TradingQuantityRules(
-            quantity_step=None,
-            min_quantity=None,
-            fractional=True,
-            min_notional=None,
-            source="TradingView symbol metadata at request time (derived, not exchange filters)",
-        )
-    elif market == "india":
-        limitations.append(
-            "Indian intraday history can be limited or delayed for anonymous sessions."
-        )
-        quantity = TradingQuantityRules(
-            quantity_step=1,
-            min_quantity=1,
-            fractional=False,
-            min_notional=0,
-            source="Indian equity whole-share default",
-        )
-    else:
-        limitations.append(
-            "International equity depth and delay depend on TradingView's anonymous access."
-        )
-        quantity = TradingQuantityRules(
-            quantity_step=1,
-            min_quantity=1,
-            fractional=False,
-            min_notional=0,
-            source="International equity whole-share default",
-        )
-
+    crypto = market == "crypto"
+    registry = BINANCE_TIMEFRAMES if crypto else YAHOO_TIMEFRAMES
+    limitations = (
+        ["Binance public Spot market data and timestamped last trades. Regional availability applies."]
+        if crypto else [
+            "Yahoo Finance equities are provider-dependent and may be delayed.",
+            "Historical prices are split-adjusted. Total-return prices are a separate basis.",
+            "Intraday availability is limited by the provider; locally collected candles are retained.",
+        ]
+    )
+    quantity = TradingQuantityRules(
+        quantity_step=None if crypto else 1 if market == "india" else 0.000001,
+        min_quantity=None if crypto else 1 if market == "india" else 0.000001,
+        fractional=market != "india",
+        min_notional=None if crypto else 1,
+        source="Binance Spot LOT_SIZE and notional filters" if crypto else "Local equity ledger rules",
+    )
     capabilities = InstrumentCapabilities(
-        instrument_id=str(payload.get("instrument_id") or ""),
-        status=status,
-        quote_available=active,
-        real_time_streaming=False,
-        historical_ohlcv=active,
-        supported_intervals=intervals,
-        adjusted_history=True,
-        technicals=active,
-        backtesting_eligible=active,
-        corporate_events=False,
-        news=False,
-        provider=str(payload.get("provider") or ""),
-        provider_key=provider_key,
-        quote_freshness="real_time_or_delayed",
-        quantity=quantity,
-        data_limitations=limitations,
+        instrument_id=str(payload.get("instrument_id") or ""), status=status,
+        quote_available=active, real_time_streaming=active and crypto,
+        historical_ohlcv=active, supported_intervals=intervals if active else [],
+        interval_capabilities={
+            interval: ({"kind": registry[interval].kind, "source_interval": registry[interval].upstream,
+                        "history_days": registry[interval].history_days} if interval in registry and active
+                       else {"kind": "UNSUPPORTED"})
+            for interval in INTERVAL_SECONDS
+        },
+        adjusted_history=not crypto, technicals=active, backtesting_eligible=active,
+        corporate_events=not crypto, news=not crypto, provider=str(payload.get("provider") or ""),
+        provider_key=provider_key, quote_freshness="exchange_timestamp" if crypto else "delayed",
+        quantity=quantity, data_limitations=limitations,
     )
 
     if market == "crypto" and split_crypto_pair(str(payload.get("symbol") or "")) is None:

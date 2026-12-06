@@ -8,7 +8,7 @@ import pandas as pd
 
 from app.core.fills import FeeSchedule
 from app.core.sessions import regular_session_schedule
-from app.providers.tradingview import INTERVAL_SECONDS
+from app.core.timeframes import INTERVAL_SECONDS
 from app.services.indicators import compute_indicators
 from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
 
@@ -89,6 +89,9 @@ def run_trend_breakout_backtest(
     eligible = data[signal_columns].notna().all(axis=1)
     if "is_final" in data.columns:
         eligible &= data["is_final"].eq(True)
+    partial_times = frame.attrs.get("partial_times") or []
+    if partial_times:
+        eligible &= ~data.index.isin(pd.to_datetime(partial_times, utc=True))
     slow_prior = data[slow_sma].shift(20)
     common = eligible & (data["adx"] >= strategy_config.min_adx) & (data[rvol_col] >= strategy_config.min_rvol)
     long_entries = (common & (direction_mode != "short_only")

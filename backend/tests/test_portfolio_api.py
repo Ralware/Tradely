@@ -459,3 +459,25 @@ def test_decimal_input_and_legacy_retry_fingerprint_are_preserved(api):
     assert retry.json()["duplicate"] is True
     conflict = api.client.post("/api/portfolio/transactions", json={**legacy, "amount": "120.00000000000001"})
     assert conflict.status_code == 409
+
+
+def test_manual_recorded_price_uses_signed_preview_and_never_requests_a_quote(api):
+    resolve_btc(api.client)
+    api.quotes.fail = True
+    entry = transaction_payload(recorded_price="120.005", amount="1200.05")
+    preview = api.client.post("/api/portfolio/transactions/preview", json=entry).json()
+    assert preview["valid"]
+    assert preview["quote"]["quote_type"] == "manual"
+    assert preview["quote"]["quote_time"] is None
+    assert preview["quote"]["transaction_eligible"] is False
+    signed = {**entry, "preview_id": preview["preview_id"]}
+    changed = api.client.post("/api/portfolio/transactions", json={**signed, "recorded_price": "120.006"})
+    assert changed.status_code == 409
+    saved = api.client.post("/api/portfolio/transactions", json=signed)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["transaction"]["quote_provider"] == "Manual entry"
+    assert saved.json()["transaction"]["price"] == 120.005
+    assert not api.quotes.calls
+    retried = api.client.post("/api/portfolio/transactions", json=signed)
+    assert retried.json()["duplicate"] is True
+    assert len(api.db.list_transactions()) == 1

@@ -6,8 +6,10 @@ from typing import Any
 
 from app.core.config import Settings
 from app.core.instruments import (
-    TRADINGVIEW_PROVIDER,
+    normalize_symbol,
     parse_instrument_id,
+    provider_for,
+    provider_symbol_for,
     split_crypto_pair,
 )
 from app.instruments.capabilities import capabilities_payload
@@ -25,13 +27,7 @@ from app.instruments.search import (
     is_equivalent_listing,
     rank_instruments,
 )
-from app.providers.tradingview import TradingViewBridge
-
-LEGACY_PROVIDER_NAMES = {
-    "TejHQ",
-    "Yahoo Finance (yfinance; unofficial)",
-    "Binance Spot Public Market Data",
-}
+from app.providers.base import ProviderError
 
 NO_MATCH_MESSAGE = "No Supported Instrument Found"
 UNAVAILABLE_MESSAGE = "Instrument Recognized — Market Data Unavailable"
@@ -83,63 +79,46 @@ def instrument_payload(row: dict[str, Any]) -> dict[str, Any]:
     payload["status"] = payload.get("status") or "active"
     payload["supported_intervals"] = _parse_intervals(payload.get("supported_intervals"))
     payload["aliases"] = list(payload.get("aliases") or [])
-    if not payload.get("provider") or payload.get("provider") in LEGACY_PROVIDER_NAMES:
-        payload["provider"] = TRADINGVIEW_PROVIDER
-    exchange = str(payload.get("exchange") or "").upper()
-    symbol = str(payload.get("symbol") or "").upper()
-    provider_symbol = str(payload.get("provider_symbol") or "").strip()
-    if ":" not in provider_symbol:
-        provider_symbol = f"{exchange}:{symbol}" if exchange and symbol else provider_symbol
-    payload["provider_symbol"] = provider_symbol
+    market = payload["market"]
+    exchange = str(payload["exchange"]).upper()
+    symbol = str(payload["symbol"]).upper()
+    payload["provider"] = provider_for(market, exchange)
+    payload["provider_symbol"] = provider_symbol_for(symbol, market, exchange)
     return payload
 
 
 class InstrumentResolver:
     """Single source of truth for instrument recognition and provider routing."""
 
-    def __init__(self, settings: Settings, db: Any, bridge: TradingViewBridge | None = None):
+    def __init__(self, settings: Settings, db: Any, market_service: Any = None):
         self.settings = settings
         self.db = db
         self._snapshot: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None
         self._snapshot_at = 0.0
-        self._bridge = bridge
+        self.market_service = market_service
 
-    def _tradingview(self) -> TradingViewBridge:
-        if self._bridge is None:
-            self._bridge = TradingViewBridge(self.settings)
-        return self._bridge
-
-    def _live_search(
-        self,
-        query: str,
-        *,
-        market: str | None = None,
-        limit: int = 20,
-    ) -> bool:
-        """Import exact TradingView search matches not present in the catalogue.
-
-        Failures are deliberately silent: local catalogue resolution must still
-        work when the bridge or TradingView is unavailable.
-        """
-        if not self.settings.tradingview_live_search_enabled or len(query.strip()) < 2:
+    def _live_search(self, query: str, *, market: str | None = None, limit: int = 20) -> bool:
+        if self.market_service is None or not self.settings.market_discovery_enabled or len(query.strip()) < 2:
             return False
-        try:
-            results = self._tradingview().search(query, limit=min(max(limit, 1), 50))
-        except Exception:
-            return False
-        entries = [
-            entry
-            for entry in (entry_from_search_result(item) for item in results)
-            if entry is not None and (market is None or entry.get("market") == market)
-        ]
-        if not entries:
-            return False
-        try:
+        results = []
+        pair = query.replace("/", "").replace("-", "").replace("_", "").upper()
+        if market in {None, "crypto"} and split_crypto_pair(pair):
+            try:
+                info = self.market_service.binance.symbol_info(normalize_symbol(pair, "crypto"))
+                results.append({"symbol": info["symbol"], "exchange": "BINANCE"})
+            except (ProviderError, ValueError):
+                pass
+        if market in {None, "india", "global"} and not results:
+            try:
+                results.extend(self.market_service.yahoo.search(query, min(limit, 25)))
+            except ProviderError:
+                pass
+        entries = [entry for item in results if (entry := entry_from_search_result(item)) is not None
+                   and (market is None or entry["market"] == market)]
+        if entries:
             self.db.upsert_catalogue_entries(entries)
-        except Exception:
-            return False
-        self.invalidate_cache()
-        return True
+            self.invalidate_cache()
+        return bool(entries)
 
     # ------------------------------------------------------------------
     # Catalogue
@@ -153,7 +132,7 @@ class InstrumentResolver:
                 version=CATALOGUE_VERSION,
                 source=CATALOGUE_SOURCE,
             )
-        self.invalidate_cache()
+            self.invalidate_cache()
 
     def invalidate_cache(self) -> None:
         self._snapshot = None

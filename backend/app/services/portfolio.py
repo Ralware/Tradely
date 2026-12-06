@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation, getcontext
 from typing import Any
 
 from app.core.models import HOLDING_QUANTITY_TOLERANCE, POSITION_OPERATIONS, position_key
-from app.services.quotes import live_quote_price
+from app.services.quotes import valuation_quote_price
 
 getcontext().prec = 28
 
@@ -388,7 +388,7 @@ def position_view(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     quantity = account.quantity
-    price, price_error = live_quote_price(quote, vars(account), now=now or datetime.now(UTC))
+    price, price_error = valuation_quote_price(quote, vars(account), now=now or datetime.now(UTC))
     market_value = price * abs(quantity) if price is not None else None
     unrealised = (
         (account.cost_basis - market_value if account.position_side == "SHORT"

@@ -22,7 +22,7 @@ def make_resolver(tmp_path, **settings_overrides) -> InstrumentResolver:
     settings = Settings(
         _env_file=None,
         database_path=str(tmp_path / "catalogue.sqlite3"),
-        tradingview_live_search_enabled=False,
+        market_discovery_enabled=False,
         **settings_overrides,
     )
     db = Database(tmp_path / "catalogue.sqlite3")
@@ -176,7 +176,7 @@ def test_canonical_identity_is_shared_by_search_watchlist_and_market_target(reso
 
     target = resolver.market_target(instrument_id=instrument_id)
     assert target["instrument_id"] == instrument_id
-    assert target["provider_symbol"] == "NSE:RELIANCE"
+    assert target["provider_symbol"] == "RELIANCE.NS"
 
     fetched = resolver.get(instrument_id)
     assert fetched["instrument_id"] == instrument_id
@@ -217,36 +217,41 @@ def test_catalogue_seed_is_versioned_and_repeatable(resolver):
 # ----------------------------------------------------------------------
 # Provider routing and capabilities
 # ----------------------------------------------------------------------
-@pytest.mark.parametrize("query", ["RELIANCE", "AAPL", "BTCUSDT"])
-def test_provider_routing_is_derived_from_the_resolved_instrument(resolver, query):
+@pytest.mark.parametrize(("query", "provider", "key", "symbol"), [
+    ("RELIANCE", "Yahoo Finance", "yahoo_finance", "RELIANCE.NS"),
+    ("AAPL", "Yahoo Finance", "yahoo_finance", "AAPL"),
+    ("BTCUSDT", "Binance Spot", "binance", "BTCUSDT"),
+    ("SHEL.L", "Yahoo Finance", "yahoo_finance", "SHEL.L"),
+])
+def test_provider_routing_is_derived_from_the_resolved_instrument(resolver, query, provider, key, symbol):
     instrument = resolver.resolve(query)["instrument"]
-    assert instrument["provider"] == "TradingView (unofficial)"
-    assert instrument["capabilities"]["provider_key"] == "tradingview"
-    assert ":" in instrument["provider_symbol"]
+    assert instrument["provider"] == provider
+    assert instrument["capabilities"]["provider_key"] == key
+    assert instrument["provider_symbol"] == symbol
 
 
-def test_capabilities_reflect_the_single_tradingview_provider(resolver):
+def test_capabilities_reflect_the_authorized_providers(resolver):
     india = resolver.get("india:NSE:RELIANCE")["capabilities"]
-    assert india["provider_key"] == "tradingview"
+    assert india["provider_key"] == "yahoo_finance"
     assert {"1d", "1h", "1m"} <= set(india["supported_intervals"])
     assert india["real_time_streaming"] is False
     assert india["adjusted_history"] is True
     assert india["backtesting_eligible"] is True
-    assert india["news"] is False
-    assert any("15 minutes delayed" in item for item in india["data_limitations"])
+    assert india["news"] is True
+    assert any("may be delayed" in item for item in india["data_limitations"])
 
     global_caps = resolver.get("global:NASDAQ:AAPL")["capabilities"]
-    assert global_caps["provider_key"] == "tradingview"
+    assert global_caps["provider_key"] == "yahoo_finance"
     assert global_caps["adjusted_history"] is True
     assert global_caps["backtesting_eligible"] is True
 
     crypto = resolver.get("crypto:BINANCE:BTCUSDT")["capabilities"]
-    assert crypto["provider_key"] == "tradingview"
-    assert crypto["real_time_streaming"] is False
+    assert crypto["provider_key"] == "binance"
+    assert crypto["real_time_streaming"] is True
     assert crypto["backtesting_eligible"] is True
     assert {"1m", "4h", "1d"} <= set(crypto["supported_intervals"])
     assert crypto["quantity"]["fractional"] is True
-    assert "TradingView symbol metadata" in crypto["quantity"]["source"]
+    assert "LOT_SIZE" in crypto["quantity"]["source"]
 
 
 def test_india_history_is_always_split_adjusted(tmp_path):
@@ -254,7 +259,7 @@ def test_india_history_is_always_split_adjusted(tmp_path):
     capabilities = resolver.get("india:NSE:RELIANCE")["capabilities"]
     assert capabilities["adjusted_history"] is True
     assert capabilities["backtesting_eligible"] is True
-    assert capabilities["quote_freshness"] == "real_time_or_delayed"
+    assert capabilities["quote_freshness"] == "delayed"
 
 
 def test_inactive_instrument_is_recognized_but_unavailable(resolver):
@@ -276,7 +281,7 @@ def test_capabilities_are_explicit_for_equity_quantity_rules(resolver):
     capabilities = capabilities_for(instrument, resolver.settings)
     assert capabilities.quantity.quantity_step == 1
     assert capabilities.quantity.fractional is False
-    assert capabilities.quote_freshness == "real_time_or_delayed"
+    assert capabilities.quote_freshness == "delayed"
 
 
 # ----------------------------------------------------------------------
@@ -291,7 +296,7 @@ def instrument_api(tmp_path):
     settings = Settings(
         _env_file=None,
         database_path=str(tmp_path / "api.sqlite3"),
-        tradingview_live_search_enabled=False,
+        market_discovery_enabled=False,
     )
     db = Database(tmp_path / "api.sqlite3")
     resolver = InstrumentResolver(settings, db)

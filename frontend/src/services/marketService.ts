@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import { canonicalInterval } from '../utils/timeframes';
 import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
 import { cacheEvent } from './cacheDiagnostics';
 import type {
@@ -75,10 +76,9 @@ function candleKey(query: CandleQuery): string {
     query.instrumentId ?? query.symbol ?? '',
     query.market ?? '',
     query.exchange ?? '',
-    query.interval ?? '1d',
+    canonicalInterval(query.interval ?? '1d'),
     query.days ?? 365,
     query.provider ?? 'auto',
-    Boolean(query.refreshLatest),
   ]);
 }
 
@@ -120,7 +120,7 @@ function normalizeQuery(query: CandleQuery) {
     symbol: query.symbol ?? undefined,
     market: query.market ?? undefined,
     exchange: query.exchange ?? undefined,
-    interval: query.interval ?? '1d',
+    interval: canonicalInterval(query.interval ?? '1d'),
     days: query.days ?? 365,
     provider: query.provider ?? 'auto',
     refresh_latest: query.refreshLatest ?? false,
@@ -145,12 +145,14 @@ export const marketService = {
     const key = candleKey(requestQuery);
     const interval = requestQuery.interval ?? '1d';
     const cached = candleCache.get(key);
-    if (!options.force && cached && Date.now() - cached.fetchedAt < candleTtl(interval)) {
+    if (!options.force && !requestQuery.refreshLatest && cached && Date.now() - cached.fetchedAt < candleTtl(interval)) {
       analyticsMemory.touch(budgetKey(key));
       cacheEvent('hit', { kind: 'candles', key });
       return Promise.resolve(cached.data);
     }
-    const pending = candleInFlight.get(key);
+    const refreshKey = key + ':latest';
+    const requestKey = requestQuery.refreshLatest ? refreshKey : key;
+    const pending = candleInFlight.get(refreshKey) ?? candleInFlight.get(requestKey);
     if (pending && !pending.controller.signal.aborted) {
       cacheEvent('dedupe', { kind: 'candles', key });
       return subscribe(pending, signal);
@@ -163,9 +165,10 @@ export const marketService = {
       timeoutMs: options.timeoutMs ?? LONG_TIMEOUT,
       signal: controller.signal,
     }).then((data) => {
-      if (!controller.signal.aborted && candleInFlight.get(key) === request) {
+      if (!controller.signal.aborted && candleInFlight.get(requestKey) === request) {
         const current = candleCache.get(key);
-        if (current && Date.parse(data.last_candle_at) < Date.parse(current.data.last_candle_at)) return current.data;
+        if (current && ((data.data_revision ?? 0) < (current.data.data_revision ?? 0)
+          || Date.parse(data.last_candle_at) < Date.parse(current.data.last_candle_at))) return current.data;
         if (!analyticsMemory.reserve(budgetKey(key), {
           bytes: estimateAnalyticsBytes(data) + 64,
           evict: () => { candleCache.delete(key); },
@@ -175,10 +178,10 @@ export const marketService = {
       }
       return data;
     }).finally(() => {
-      if (candleInFlight.get(key) === request) candleInFlight.delete(key);
+      if (candleInFlight.get(requestKey) === request) candleInFlight.delete(requestKey);
     });
     const request = { promise, controller, consumers: 0 };
-    candleInFlight.set(key, request);
+    candleInFlight.set(requestKey, request);
     return subscribe(request, signal);
   },
 
@@ -196,6 +199,8 @@ export const marketService = {
       candleCache.delete(key);
       candleInFlight.get(key)?.controller.abort();
       candleInFlight.delete(key);
+      candleInFlight.get(key + ':latest')?.controller.abort();
+      candleInFlight.delete(key + ':latest');
       return;
     }
     for (const key of candleCache.keys()) analyticsMemory.remove(budgetKey(key));

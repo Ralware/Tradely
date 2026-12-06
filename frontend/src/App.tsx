@@ -1,8 +1,9 @@
-import { lazy } from "react";
+import { lazy, useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
 import { WatchlistPage } from "./pages/WatchlistPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { apiRequest } from "./services/api";
 
 const AnalysisPage = lazy(() => import("./pages/AnalysisPage").then(module => ({ default: module.AnalysisPage })));
 const PortfolioPage = lazy(() => import("./pages/PortfolioPage").then(module => ({ default: module.PortfolioPage })));
@@ -10,6 +11,16 @@ const BacktestingPage = lazy(() => import("./pages/BacktestingPage").then(module
 const NewsPage = lazy(() => import("./pages/NewsPage").then(module => ({ default: module.NewsPage })));
 
 export function App() {
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiRequest('/api/market/synchronization', {
+      method: 'POST', query: { verify: true }, signal: controller.signal,
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted && import.meta.env.DEV) console.warn('Market synchronization status unavailable', error);
+    });
+    return () => controller.abort();
+  }, []);
+
   return (
     <Routes>
       <Route element={<AppShell />}>
