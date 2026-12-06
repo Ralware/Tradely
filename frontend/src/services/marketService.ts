@@ -2,6 +2,7 @@ import { apiRequest } from './api';
 import { canonicalInterval } from '../utils/timeframes';
 import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
 import { cacheEvent } from './cacheDiagnostics';
+import { isDatasetIdentity, readDataset, sameDataset, samePolicy } from './datasetIdentity';
 import type {
   CandlesResponse,
   Market,
@@ -15,6 +16,7 @@ export interface CandleQuery {
   interval?: string;
   days?: number;
   provider?: string;
+  adjustmentMode?: string;
   refreshLatest?: boolean;
 }
 
@@ -79,6 +81,7 @@ function candleKey(query: CandleQuery): string {
     canonicalInterval(query.interval ?? '1d'),
     query.days ?? 365,
     query.provider ?? 'auto',
+    query.adjustmentMode ?? 'default',
   ]);
 }
 
@@ -123,6 +126,7 @@ function normalizeQuery(query: CandleQuery) {
     interval: canonicalInterval(query.interval ?? '1d'),
     days: query.days ?? 365,
     provider: query.provider ?? 'auto',
+    adjustment_mode: query.adjustmentMode,
     refresh_latest: query.refreshLatest ?? false,
   };
 }
@@ -146,9 +150,18 @@ export const marketService = {
     const interval = requestQuery.interval ?? '1d';
     const cached = candleCache.get(key);
     if (!options.force && !requestQuery.refreshLatest && cached && Date.now() - cached.fetchedAt < candleTtl(interval)) {
-      analyticsMemory.touch(budgetKey(key));
-      cacheEvent('hit', { kind: 'candles', key });
-      return Promise.resolve(cached.data);
+      const instrumentId = requestQuery.instrumentId ?? cached.data.instrument?.instrument_id;
+      if (instrumentId && isDatasetIdentity(cached.data.dataset_identity)) {
+        return readDataset(instrumentId, canonicalInterval(interval), requestQuery.adjustmentMode).then((identity) => {
+          if (signal?.aborted) throw abortError();
+          if (!sameDataset(cached.data.dataset_identity, identity)) {
+            return this.getCandles(query, signal, { ...options, force: true });
+          }
+          analyticsMemory.touch(budgetKey(key));
+          cacheEvent('hit', { kind: 'candles', key });
+          return cached.data;
+        });
+      }
     }
     const refreshKey = key + ':latest';
     const requestKey = requestQuery.refreshLatest ? refreshKey : key;
@@ -167,8 +180,11 @@ export const marketService = {
     }).then((data) => {
       if (!controller.signal.aborted && candleInFlight.get(requestKey) === request) {
         const current = candleCache.get(key);
-        if (current && ((data.data_revision ?? 0) < (current.data.data_revision ?? 0)
-          || Date.parse(data.last_candle_at) < Date.parse(current.data.last_candle_at))) return current.data;
+        const identity = data.dataset_identity;
+        const prior = current?.data.dataset_identity;
+        if (!isDatasetIdentity(identity) || identity.price_basis_status === 'pending') return data;
+        if (current && isDatasetIdentity(prior) && samePolicy(identity, prior)
+          && identity.dataset_revision < prior.dataset_revision) return current.data;
         if (!analyticsMemory.reserve(budgetKey(key), {
           bytes: estimateAnalyticsBytes(data) + 64,
           evict: () => { candleCache.delete(key); },
@@ -188,8 +204,9 @@ export const marketService = {
   getCachedCandles(query: CandleQuery): CandlesResponse | null {
     const key = candleKey(query);
     const result = candleCache.get(key);
-    if (result) analyticsMemory.touch(budgetKey(key));
-    return result?.data ?? null;
+    if (!result || !isDatasetIdentity(result.data.dataset_identity)) return null;
+    analyticsMemory.touch(budgetKey(key));
+    return result.data;
   },
 
   invalidateCandles(query?: CandleQuery): void {

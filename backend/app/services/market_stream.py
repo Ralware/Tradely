@@ -49,7 +49,8 @@ class MarketStream:
     def stop(self) -> None:
         self._stop.set()
         if self._thread:
-            self._thread.join(5)
+            self._thread.join()
+            self._thread = None
 
     async def _serve(self) -> None:
         signature: tuple[str, ...] = ()

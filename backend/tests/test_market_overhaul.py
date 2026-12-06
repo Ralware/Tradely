@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pandas as pd
@@ -221,7 +222,8 @@ def test_ranges_reuse_confirmed_daily_history_and_forming_extremes():
     labels = pd.date_range("2025-01-01", "2026-01-10", freq="D", tz="UTC")
     frame = pd.DataFrame([[100, 105, 95, 100, 10]] * len(labels), index=labels, columns=COLUMNS)
     frame.loc["2025-10-05", "high"] = 120
-    frame.attrs.update(data_revision=1, forming_candle={"timestamp": "2026-01-11T00:00:00Z", "low": 92, "high": 110})
+    frame.attrs.update(data_revision=1, forming_candle={"timestamp": "2026-01-11T00:00:00Z",
+                                                        "low": 92, "high": 110, "open": 100, "close": 100})
 
     class Market:
         key = MarketService.key
@@ -323,9 +325,76 @@ def test_market_gap_is_recorded_without_filling_the_missing_observations(tmp_pat
     service.close()
 
 
-def test_api_lifespan_starts_the_watchlist_worker_without_chart_requests(tmp_path, monkeypatch):
-    from types import SimpleNamespace
+def test_worker_repairs_durable_gap_only_after_observation_is_returned(tmp_path, monkeypatch):
+    path = tmp_path / "repair.sqlite3"
+    service = MarketService(Settings(database_path=str(path), _env_file=None))
+    key = service.key("BTCUSDT", "crypto", "BINANCE", "1d")
+    now = pd.Timestamp.now(tz="UTC")
+    index = pd.date_range(now.floor("D") - pd.Timedelta(days=3), periods=3, freq="D")
+    original = pd.DataFrame([[100, 105, 90, 103, 10]] * 3, columns=COLUMNS, index=index)
+    series = service.repository.series(key)
+    left, right = epoch(index[0]), epoch(now)
+    gap = (epoch(index[1]), epoch(index[2]), "missing_observations", 1)
+    service.repository.merge(series["id"], original.drop(index[1]), source="Binance Spot",
+                             coverage=(left, right), issues=(gap,))
+    service.close()
+    service = MarketService(Settings(database_path=str(path), _env_file=None))
+    assert service.repository.repair_status(series["id"]) == {"pending": 1}
+    responses = iter((original.iloc[:0], original.iloc[1:2]))
+    monkeypatch.setattr(service.binance, "fetch_candles", lambda *_, **__: next(responses))
+    for expected in ({"pending": 1}, {"repaired": 1}):
+        with service.repository.db.connect() as con:
+            con.execute("UPDATE market_gap_repairs SET retry_at=0")
+        _, _ = service.candles("BTCUSDT", market="crypto", exchange="BINANCE", days=3,
+                               full_history=False, refresh_latest=True)
+        assert service.repository.repair_status(series["id"]) == expected
+    assert len(service.repository.read(series["id"], left, right)) == 3
+    service.close()
 
+
+def test_expired_yahoo_gap_is_retired_and_holiday_is_not_missing(tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "holiday.sqlite3"), _env_file=None))
+    key = service.key("AAPL", "global", "NASDAQ", "5m")
+    series = service.repository.series(key)
+    labels = pd.DatetimeIndex(["2025-11-26", "2025-11-28"], tz="UTC")
+    frame = pd.DataFrame([[100, 105, 90, 103, 10]] * 2, columns=COLUMNS, index=labels)
+    left, right = epoch(labels[0]), epoch(labels[-1] + pd.Timedelta(days=1))
+    assert not service._coverage_issues(frame, frame, "global", "NASDAQ", "1d", left, right,
+                                         pd.Timestamp("2025-11-29T00:00:00Z"))
+    service.repository.merge(series["id"], frame, source="Yahoo Finance", coverage=(left, right),
+                             issues=((left, left + 300_000, "missing_observations", 1),))
+    # Use a gap outside the represented rows so the ingest cannot repair it immediately.
+    with service.repository.db.connect() as con:
+        con.execute("UPDATE market_gap_repairs SET status='pending'")
+    assert not service.repository.due_repairs(series["id"], left, right, right + 200_000, left + 300_000)
+    assert service.repository.repair_status(series["id"]) == {"unavailable": 1}
+    service.close()
+
+
+def test_range_coverage_distinguishes_open_delay_and_missing_closed_session():
+    frame = pd.DataFrame([[100, 105, 95, 101, 10]], columns=COLUMNS,
+                         index=pd.DatetimeIndex(["2026-11-23"], tz="UTC"))
+    frame.attrs["data_revision"] = 1
+    class RangeMarket:
+        key = MarketService.key
+
+        def candles(self, *args, **kwargs):
+            return frame, "Yahoo Finance"
+
+    market = RangeMarket()
+    ranges = PriceRanges(market, SimpleNamespace(quote_for=lambda _: {"price": 103}))
+    instrument = {"symbol": "AAPL", "market": "global", "exchange": "NASDAQ", "currency": "USD"}
+    opened = ranges.get(instrument, pd.Timestamp("2026-11-24T14:35Z"))["ranges"]
+    assert opened["daily"]["coverage_status"] == "pending" and opened["daily"]["missing_sessions"] == 0
+    cooling = ranges.get(instrument, pd.Timestamp("2026-11-24T21:05Z"))["ranges"]
+    assert cooling["daily"]["awaiting_confirmation"]
+    missing = ranges.get(instrument, pd.Timestamp("2026-11-24T21:30Z"))["ranges"]
+    assert missing["daily"]["missing_sessions"] == 1
+    assert missing["month_to_date"]["coverage_status"] == "partial"
+    assert missing["year_to_date"]["coverage_status"] == "partial"
+
+
+def test_api_lifespan_starts_the_watchlist_worker_without_chart_requests(tmp_path, monkeypatch):
     from app import main
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -400,7 +469,43 @@ def test_yahoo_split_revision_refreshes_older_daily_prices_without_double_adjust
     assert requests[-1]["start"] == before.index[0]
     assert len(requests) == 3
     assert after.close.eq(50).all()
-    assert after.attrs["data_revision"] == before.attrs["data_revision"] + 1
+    assert after.attrs["data_revision"] > before.attrs["data_revision"]
+    assert after.attrs["action_basis_revision"] > before.attrs["action_basis_revision"]
+    assert after.attrs["price_basis_status"] == "verified"
+    service.close()
+
+
+def test_intraday_split_hides_expired_prices_in_native_and_derived_series(tmp_path, monkeypatch):
+    from app.core.sessions import regular_session_schedule
+
+    service = MarketService(Settings(database_path=str(tmp_path / "intraday-basis.sqlite3"), _env_file=None))
+    repo = service.repository
+    now = pd.Timestamp.now(tz="UTC")
+    schedule = regular_session_schedule("global", "NASDAQ")
+    recent_session = schedule[schedule.close < now - pd.Timedelta(hours=1)].iloc[-1]
+    old_open = recent_session.open - pd.Timedelta(days=100)
+    old = pd.DataFrame([[100, 103, 99, 102, 10]], columns=COLUMNS, index=pd.DatetimeIndex([old_open]))
+    keys = [service.key("AAPL", "global", "NASDAQ", interval) for interval in ("15m", "45m")]
+    for key in keys:
+        row = repo.series(key)
+        repo.merge(row["id"], old, source="Yahoo Finance", coverage=(epoch(old_open), epoch(now)))
+    repo.record_actions(keys[0].instrument_id, {recent_session.open.isoformat(): {"stock_splits": 2}},
+                        "America/New_York", False)
+    assert service.dataset_identity(keys[1])["price_basis_status"] == "pending"
+
+    index = pd.date_range(recent_session.open, periods=6, freq="15min")
+    new = pd.DataFrame([[50, 52, 49, 51, 10]] * 6, columns=COLUMNS, index=index)
+    new.attrs["observed_at"] = now.isoformat()
+    monkeypatch.setattr(service.yahoo, "fetch_candles", lambda *_, **__: new.copy())
+    derived, _ = service.candles("AAPL", market="global", exchange="NASDAQ", interval="45m", days=60,
+                                 full_history=False, refresh_latest=True)
+    assert len(derived) == 2 and derived.close.eq(51).all()
+    assert derived.attrs["price_basis_status"] == "incomplete"
+    for key in keys:
+        row = repo.series(key)
+        assert repo.bounds(row["id"])[0] == epoch(old_open)
+        assert old_open not in repo.read(row["id"], epoch(old_open), epoch(now)).index
+        assert service.dataset_identity(key)["action_basis_revision"] == derived.attrs["action_basis_revision"]
     service.close()
 
 

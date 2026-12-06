@@ -19,6 +19,7 @@ import { EmptyState, ErrorState, LoadingPanel, Notice } from '../common/States';
 import { PriceChart } from '../charts/PriceChart';
 import { MarketSyncStatus } from './MarketSyncStatus';
 import { PriceRangeDashboard, type RangeLevel } from './PriceRangeDashboard';
+import { isDatasetIdentity, samePolicy } from '../../services/datasetIdentity';
 import { ProvisionalRating } from './ProvisionalRating';
 import type { OverlayToggles } from '../charts/PriceChart';
 import { TechnicalGauge } from './TechnicalGauge';
@@ -153,8 +154,16 @@ export function AnalysisWorkspace({
   }, [instrumentId, interval]);
 
   const snapshot = instrumentId ? snapshotStore.getSnapshot(instrumentId, interval) : undefined;
-  const usableSnapshot = isCompleteSnapshot(snapshot) ? snapshot : undefined;
   const snapshotKey = instrumentId ? `${instrumentId}\u0000${interval}` : '';
+  const [validatedView, setValidatedView] = useState('');
+  const polledIdentity = polledState?.key === snapshotKey ? polledState?.datasetIdentity : undefined;
+  const snapshotIdentity = snapshot?.provenance;
+  const basisMismatch = isDatasetIdentity(polledIdentity) && isDatasetIdentity(snapshotIdentity)
+    && (!samePolicy(snapshotIdentity, polledIdentity)
+      || polledIdentity.action_basis_revision > snapshotIdentity.action_basis_revision
+      || (polledIdentity.action_basis_revision === snapshotIdentity.action_basis_revision
+        && polledIdentity.price_basis_status === 'pending'));
+  const usableSnapshot = validatedView === snapshotKey && !basisMismatch && isCompleteSnapshot(snapshot) ? snapshot : undefined;
   const snapshotLoading = loadState?.key === snapshotKey && loadState.status === 'loading';
   const snapshotError = loadState?.key === snapshotKey && loadState.status === 'error'
     ? loadState.error ?? 'Analytics could not be loaded.'
@@ -174,10 +183,12 @@ export function AnalysisWorkspace({
   const quote = selected.quote;
   const candleKey = `${instrumentId}\u0000${interval}`;
   const activePolledState = polledState?.key === candleKey ? polledState : null;
-  const activeFormingCandle = activePolledState?.formingCandle ?? null;
+  const oldPolledBasis = isDatasetIdentity(polledIdentity) && isDatasetIdentity(usableSnapshot?.provenance)
+    && polledIdentity.action_basis_revision < usableSnapshot?.provenance.action_basis_revision;
+  const activeFormingCandle = oldPolledBasis ? null : activePolledState?.formingCandle ?? null;
   const activePolledCandles = useMemo(
-    () => activePolledState?.candles ?? [],
-    [activePolledState],
+    () => oldPolledBasis ? [] : activePolledState?.candles ?? [],
+    [activePolledState, oldPolledBasis],
   );
   const activePollSequence = activePolledState?.sequence ?? 0;
   const activeLiveQuote = quote && !quote.isStale ? quote : null;
@@ -187,6 +198,12 @@ export function AnalysisWorkspace({
   const updating = refreshing || (snapshotLoading && Boolean(usableSnapshot));
   const missing = !usableSnapshot;
   const error = manifest?.last_error ?? null;
+
+  useEffect(() => {
+    if (!basisMismatch) return;
+    snapshotStore.invalidateSnapshot(instrumentId, interval);
+    setLoadAttempt((value) => value + 1);
+  }, [basisMismatch, instrumentId, interval]);
 
   // Provider candle data supplies the authoritative open, accumulated high/low,
   // close, and cumulative volume. One adaptive poll feeds both the confirmed
@@ -242,11 +259,15 @@ export function AnalysisWorkspace({
           refreshLatest: forceRefresh,
           reuseRecentlyValidated: true,
           onCached: (cached) => {
-            if (active) snapshotStore.setSnapshot(identity, timeframe, cached);
+            if (active) {
+              snapshotStore.setSnapshot(identity, timeframe, cached);
+              setValidatedView(key);
+            }
           },
         });
         if (!active) return;
         snapshotStore.setSnapshot(identity, timeframe, payload);
+        setValidatedView(key);
         setLoadState({ key, status: 'ready' });
       } catch (caught) {
         if (!active || controller.signal.aborted) return;
@@ -359,7 +380,8 @@ export function AnalysisWorkspace({
       ) : null}
 
       {instrumentId && <PriceRangeDashboard key={instrumentId} instrumentId={instrumentId}
-        digits={pricePrecision} onLevels={updateRangeLevels} />}
+        digits={pricePrecision} onLevels={updateRangeLevels} quote={activeLiveQuote}
+        dailyRevision={activePolledState?.dailyRevision} />}
 
       {!instrumentId ? (
         <EmptyState

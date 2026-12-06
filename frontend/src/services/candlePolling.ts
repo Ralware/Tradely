@@ -1,4 +1,5 @@
 import type { Candle } from '../types/api';
+import type { DatasetIdentity } from './datasetIdentity';
 
 export interface CandlePollResponse {
   candles?: Candle[];
@@ -7,6 +8,8 @@ export interface CandlePollResponse {
   server_time?: string;
   market_status?: string;
   exchange_timezone?: string;
+  dataset_identity?: DatasetIdentity;
+  daily_revision?: number;
 }
 
 export interface PolledCandleState {
@@ -20,6 +23,8 @@ export interface PolledCandleState {
   clockOffset?: number;
   marketStatus?: string;
   exchangeTimezone?: string;
+  datasetIdentity?: DatasetIdentity;
+  dailyRevision?: number;
 }
 
 export interface CandlePollControllerOptions {
@@ -115,6 +120,8 @@ export function createCandlePollController(
         clockOffset: Number.isFinite(serverTime) ? serverTime - (sentAt + receivedAt) / 2 : undefined,
         marketStatus: response.market_status,
         exchangeTimezone: response.exchange_timezone,
+        datasetIdentity: response.dataset_identity,
+        dailyRevision: response.daily_revision,
       });
     } catch (error) {
       if (

@@ -25,11 +25,14 @@ import { snapshotHydrator } from './snapshotHydrator';
 
 const identity = 'global:NASDAQ:MSFT';
 const fingerprint = 'fp-1';
+const dataset = { provider_id: 'yahoo_finance', provider_symbol: 'MSFT', adjustment_mode: 'split_adjusted',
+  session_policy: 'regular:NASDAQ', aggregation_version: 'native', dataset_revision: 1,
+  action_basis_revision: 0, price_basis_status: 'verified', instrument_id: identity, interval: '1d' };
 
 function snapshot(): PreparedSnapshot {
   return {
     snapshot_id: 'snap-1',
-    schema_version: 4,
+    schema_version: 5,
     interval: '1d',
     fingerprint,
     generated_at: '2026-11-24T10:00:00Z',
@@ -41,8 +44,7 @@ function snapshot(): PreparedSnapshot {
     },
     indicator_series: { fingerprint, series: [{ close: 12 }] },
     technical_ratings: { fingerprint, summary: { overall: { available: 1 } } },
-    provenance: { ohlcv_fingerprint: fingerprint,
-      instrument_id: identity,
+    provenance: { ...dataset, ohlcv_fingerprint: fingerprint,
       latest_candle_timestamp: '2026-11-24T10:00:00Z',
     },
   } as PreparedSnapshot;
@@ -78,6 +80,7 @@ beforeEach(() => {
   mocks.getMany.mockResolvedValue([undefined]);
   mocks.put.mockResolvedValue(undefined);
   mocks.apiRequest.mockImplementation((path: string) => {
+    if (path.endsWith('/dataset')) return Promise.resolve(dataset);
     if (path.endsWith('/index')) {
       return Promise.resolve({ items: [manifestItem] });
     }
@@ -114,7 +117,7 @@ describe('snapshotHydrator', () => {
       instrumentId: identity,
       interval: '1d',
       fingerprint,
-      schemaVersion: 4,
+      schemaVersion: 5,
       syncedAt: '2026-11-24T10:00:00Z',
       payload: snapshot(),
     }]);
@@ -131,7 +134,7 @@ describe('snapshotHydrator', () => {
     await snapshotHydrator.start();
     mocks.apiRequest.mockImplementation(async (path: string) => path.endsWith('/index')
       ? { items: [{ ...manifestItem, snapshot_id: 'revised' }] }
-      : { ...snapshot(), snapshot_id: 'revised' });
+      : path.endsWith('/dataset') ? dataset : { ...snapshot(), snapshot_id: 'revised' });
     await snapshotHydrator.refresh(false);
     expect(snapshotCalls()).toBe(2);
     expect(snapshotStore.getSnapshot(identity, '1d')?.snapshot_id).toBe('revised');

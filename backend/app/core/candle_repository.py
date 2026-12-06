@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS market_candles (
     volume_available INTEGER GENERATED ALWAYS AS (volume IS NOT NULL) VIRTUAL,
     is_final INTEGER NOT NULL DEFAULT 1 CHECK (is_final = 1), partial INTEGER NOT NULL,
     source TEXT NOT NULL, provider_observed INTEGER, retrieved_at TEXT NOT NULL, revision INTEGER NOT NULL,
+    action_basis INTEGER NOT NULL DEFAULT 0,
     CHECK (closed > opened), PRIMARY KEY(series_id, opened)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS market_coverage (
@@ -46,6 +47,23 @@ CREATE TABLE IF NOT EXISTS market_series_dependencies (
     series_id INTEGER PRIMARY KEY REFERENCES market_series(id),
     source_series_id INTEGER NOT NULL REFERENCES market_series(id),
     source_revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS market_gap_repairs (
+    series_id INTEGER NOT NULL REFERENCES market_series(id),
+    start INTEGER NOT NULL, end INTEGER NOT NULL, expected_count INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER NOT NULL, last_error TEXT,
+    PRIMARY KEY(series_id,start,end)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_market_gap_due ON market_gap_repairs(series_id,status,retry_at);
+CREATE TABLE IF NOT EXISTS market_action_revisions (
+    id INTEGER PRIMARY KEY, instrument_id TEXT NOT NULL, session_date TEXT NOT NULL,
+    kind TEXT NOT NULL, value REAL NOT NULL, observed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_market_action_revisions ON market_action_revisions(instrument_id,kind,session_date,id);
+CREATE TABLE IF NOT EXISTS market_price_basis (
+    series_id INTEGER PRIMARY KEY REFERENCES market_series(id),
+    action_revision INTEGER NOT NULL, status TEXT NOT NULL, reason TEXT
 );
 """
 
@@ -94,11 +112,49 @@ class CandleRepository:
                 "SELECT start,end FROM market_coverage WHERE series_id=? ORDER BY start", (series_id,)
             )]
 
+    def due_repairs(self, series_id: int, left: int, right: int, instant: int,
+                    availability: int | None) -> list[dict]:
+        with closing(self.db.connect()) as con, con:
+            if availability is not None:
+                con.execute(
+                    """UPDATE market_gap_repairs SET status='unavailable',last_error='Outside provider retention'
+                       WHERE series_id=? AND status IN ('pending','exhausted') AND start<?""",
+                    (series_id, availability),
+                )
+            return [dict(row) for row in con.execute(
+                """SELECT * FROM market_gap_repairs WHERE series_id=? AND status='pending'
+                   AND start>=? AND end<=? AND retry_at<=? ORDER BY retry_at,start LIMIT 4""",
+                (series_id, left, right, instant),
+            )]
+
+    def attempt_repair(self, gap: dict, instant: int) -> None:
+        attempts = gap["attempts"] + 1
+        with closing(self.db.connect()) as con, con:
+            con.execute(
+                """UPDATE market_gap_repairs SET attempts=?,retry_at=?,status=?
+                   WHERE series_id=? AND start=? AND end=? AND status='pending'""",
+                (attempts, instant + min(86_400_000, 120_000 * 4 ** attempts),
+                 "exhausted" if attempts >= 4 else "pending", gap["series_id"], gap["start"], gap["end"]),
+            )
+
+    def repair_failure(self, gap: dict, error: str) -> None:
+        with closing(self.db.connect()) as con, con:
+            con.execute("UPDATE market_gap_repairs SET last_error=? WHERE series_id=? AND start=? AND end=?",
+                        (error, gap["series_id"], gap["start"], gap["end"]))
+
+    def repair_status(self, series_id: int) -> dict[str, int]:
+        with closing(self.db.connect()) as con:
+            return dict(con.execute(
+                "SELECT status,count(*) FROM market_gap_repairs WHERE series_id=? GROUP BY status", (series_id,)
+            ).fetchall())
+
     def read(self, series_id: int, start: int, end: int) -> pd.DataFrame:
         with closing(self.db.connect()) as con:
             rows = con.execute(
                 """SELECT opened,open,high,low,close,volume,partial,closed FROM market_candles
-                   WHERE series_id=? AND opened>=? AND opened<? AND closed<=? ORDER BY opened""",
+                   WHERE market_candles.series_id=? AND opened>=? AND opened<? AND closed<=?
+                     AND action_basis=coalesce((SELECT action_revision FROM market_price_basis WHERE series_id=market_candles.series_id),0)
+                   ORDER BY opened""",
                 (series_id, start, end, end),
             ).fetchall()
         return self._frame(rows)
@@ -107,7 +163,9 @@ class CandleRepository:
         with closing(self.db.connect()) as con:
             rows = con.execute(
                 """SELECT opened,open,high,low,close,volume,partial,closed FROM market_candles
-                   WHERE series_id=? ORDER BY opened DESC LIMIT ?""", (series_id, limit)
+                   WHERE market_candles.series_id=?
+                     AND action_basis=coalesce((SELECT action_revision FROM market_price_basis WHERE series_id=market_candles.series_id),0)
+                   ORDER BY opened DESC LIMIT ?""", (series_id, limit)
             ).fetchall()
         return self._frame(rows[::-1])
 
@@ -126,6 +184,55 @@ class CandleRepository:
             return tuple(con.execute(
                 "SELECT min(opened),max(opened) FROM market_candles WHERE series_id=?", (series_id,)
             ).fetchone())
+
+    def record_actions(self, instrument_id: str, actions: dict, timezone: str, daily_labels: bool) -> None:
+        if not actions:
+            return
+        observed = pd.Timestamp.now(tz="UTC").isoformat()
+        with closing(self.db.connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            for timestamp, action in actions.items():
+                date = pd.Timestamp(timestamp) if daily_labels else pd.Timestamp(timestamp).tz_convert(timezone)
+                for kind, value in action.items():
+                    if kind not in {"stock_splits", "dividends"} or not 0 < value < float("inf"):
+                        continue
+                    identity = (instrument_id, date.date().isoformat(), kind)
+                    previous = con.execute(
+                        """SELECT value FROM market_action_revisions WHERE instrument_id=?
+                           AND session_date=? AND kind=? ORDER BY id DESC LIMIT 1""", identity,
+                    ).fetchone()
+                    if previous is None or previous[0] != value:
+                        con.execute(
+                            """INSERT INTO market_action_revisions(instrument_id,session_date,kind,value,observed_at)
+                               VALUES(?,?,?,?,?)""", (*identity, value, observed),
+                        )
+
+    def latest_split(self, instrument_id: str) -> tuple[int, str | None]:
+        with closing(self.db.connect()) as con:
+            row = con.execute(
+                """SELECT id,session_date FROM market_action_revisions WHERE instrument_id=? AND kind='stock_splits'
+                   ORDER BY id DESC LIMIT 1""", (instrument_id,),
+            ).fetchone()
+        return tuple(row) if row else (0, None)
+
+    def basis(self, series_id: int) -> tuple[int, str, str | None]:
+        with closing(self.db.connect()) as con:
+            row = con.execute("SELECT action_revision,status,reason FROM market_price_basis WHERE series_id=?",
+                              (series_id,)).fetchone()
+        return tuple(row) if row else (0, "verified", None)
+
+    def quarantine(self, series_id: int, action_revision: int) -> None:
+        with closing(self.db.connect()) as con, con:
+            con.execute("BEGIN IMMEDIATE")
+            updated = con.execute(
+                """INSERT INTO market_price_basis VALUES (?,?,'pending','Rebuilding after a verified split')
+                   ON CONFLICT(series_id) DO UPDATE SET action_revision=excluded.action_revision,
+                   status='pending',reason=excluded.reason
+                   WHERE market_price_basis.action_revision < excluded.action_revision""",
+                (series_id, action_revision),
+            )
+            if updated.rowcount:
+                con.execute("UPDATE market_series SET revision=revision+1 WHERE id=?", (series_id,))
 
     def request_history(self, series_id: int, days: int) -> None:
         with closing(self.db.connect()) as con, con:
@@ -173,7 +280,8 @@ class CandleRepository:
     def merge(self, series_id: int, frame: pd.DataFrame, *, source: str,
               coverage: tuple[int, int] | None = None, available_start: int | None = None,
               dependency: tuple[int, int] | None = None,
-              issues: tuple[tuple[int, int, str, int], ...] = ()) -> None:
+              issues: tuple[tuple[int, int, str, int], ...] = (), action_basis: int = 0,
+              basis_reason: str | None = None) -> None:
         now = pd.Timestamp.now(tz="UTC").isoformat()
         attrs = frame.attrs
         close_times = attrs.get("close_times", {})
@@ -186,20 +294,21 @@ class CandleRepository:
             con.executemany(
                 """INSERT INTO market_candles
                    (series_id,opened,closed,open,high,low,close,volume,partial,source,
-                    provider_observed,retrieved_at,revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    provider_observed,retrieved_at,revision,action_basis) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(series_id,opened) DO UPDATE SET
                    closed=excluded.closed,open=excluded.open,high=excluded.high,low=excluded.low,
                    close=excluded.close,volume=excluded.volume,partial=excluded.partial,
                    provider_observed=excluded.provider_observed,retrieved_at=excluded.retrieved_at,
-                   revision=excluded.revision
+                   revision=excluded.revision,action_basis=excluded.action_basis
                    WHERE (market_candles.provider_observed IS NULL OR excluded.provider_observed IS NULL
                           OR excluded.provider_observed >= market_candles.provider_observed)
                      AND (market_candles.closed IS NOT excluded.closed OR market_candles.open IS NOT excluded.open
                        OR market_candles.high IS NOT excluded.high OR market_candles.low IS NOT excluded.low
                        OR market_candles.close IS NOT excluded.close OR market_candles.volume IS NOT excluded.volume
-                       OR market_candles.partial IS NOT excluded.partial)""",
+                       OR market_candles.partial IS NOT excluded.partial
+                       OR market_candles.action_basis IS NOT excluded.action_basis)""",
                 ((series_id, epoch(ts), epoch(pd.Timestamp(close_times[ts.isoformat()])), op, hi, lo, cl,
-                  None if pd.isna(vol) else vol, ts.isoformat() in partial, source, observed, now, revision)
+                  None if pd.isna(vol) else vol, ts.isoformat() in partial, source, observed, now, revision, action_basis)
                  for ts, op, hi, lo, cl, vol in frame[COLUMNS].itertuples(name=None)),
             )
             con.executemany(
@@ -211,6 +320,14 @@ class CandleRepository:
                  for ts, action in attrs.get("corporate_actions", {}).items()),
             )
             updated = con.total_changes != changes
+            if action_basis and len(frame):
+                con.execute(
+                    """UPDATE market_price_basis SET
+                       status=CASE WHEN ? IS NOT NULL OR status='incomplete' THEN 'incomplete' ELSE 'verified' END,
+                       reason=coalesce(?,CASE WHEN status='incomplete' THEN reason END)
+                       WHERE series_id=? AND action_revision=?""",
+                    (basis_reason, basis_reason, series_id, action_basis),
+                )
             if coverage and coverage[0] < coverage[1]:
                 left, right = coverage
                 con.execute(
@@ -220,6 +337,15 @@ class CandleRepository:
                 con.executemany(
                     "INSERT OR REPLACE INTO market_coverage_issues VALUES(?,?,?,?,?,?)",
                     ((series_id, start, end, kind, count, now) for start, end, kind, count in issues),
+                )
+                con.executemany(
+                    """INSERT INTO market_gap_repairs (series_id,start,end,expected_count,retry_at)
+                       VALUES (?,?,?,?,?) ON CONFLICT(series_id,start,end) DO UPDATE SET
+                       expected_count=excluded.expected_count,status='pending',attempts=0,retry_at=excluded.retry_at
+                       WHERE market_gap_repairs.status='repaired'""",
+                    ((series_id, start, end, count, epoch(pd.Timestamp(now)) + 120_000)
+                     for start, end, kind, count in issues
+                     if kind in {"missing_observations", "incomplete_aggregation"} and start < end and count),
                 )
                 bounds = con.execute(
                     "SELECT min(start),max(end) FROM market_coverage WHERE series_id=? AND start<=? AND end>=?",
@@ -237,6 +363,18 @@ class CandleRepository:
                     """UPDATE market_series SET revision=revision+?,last_success=?,last_error=NULL,
                        availability_start=? WHERE id=?""", (int(updated), now, available_start, series_id)
                 )
+            if len(frame):
+                first = epoch(frame.index[0])
+                last = epoch(frame.index[-1])
+                con.execute(
+                    """UPDATE market_gap_repairs AS gap SET status='repaired',last_error=NULL
+                       WHERE gap.series_id=? AND gap.status!='repaired' AND gap.end>? AND gap.start<=?
+                       AND (SELECT count(*) FROM market_candles AS candle
+                            WHERE candle.series_id=gap.series_id AND candle.opened>=gap.start
+                            AND candle.opened<gap.end AND candle.partial=0
+                            AND candle.action_basis=?)>=gap.expected_count""",
+                    (series_id, first, last, action_basis),
+                )
 
             if dependency:
                 con.execute(
@@ -248,11 +386,20 @@ class CandleRepository:
 
     def quality(self, series_id: int, left: int, right: int) -> dict[str, int]:
         with closing(self.db.connect()) as con:
-            return dict(con.execute(
+            result = dict(con.execute(
                 """SELECT kind,sum(observation_count) FROM market_coverage_issues
-                   WHERE series_id=? AND start<? AND end>? GROUP BY kind""",
+                   WHERE series_id=? AND start<? AND end>?
+                   AND kind NOT IN ('missing_observations','incomplete_aggregation') GROUP BY kind""",
                 (series_id, right, left),
             ).fetchall())
+            for status, count in con.execute(
+                """SELECT status,sum(expected_count) FROM market_gap_repairs
+                   WHERE series_id=? AND start<? AND end>? AND status!='repaired' GROUP BY status""",
+                (series_id, right, left),
+            ):
+                key = "unavailable_observations" if status == "unavailable" else "missing_observations"
+                result[key] = result.get(key, 0) + count
+            return result
 
     def diagnostics(self) -> list[dict]:
         with closing(self.db.connect()) as con:

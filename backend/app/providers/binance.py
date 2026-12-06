@@ -33,6 +33,7 @@ class BinanceProvider(MarketDataProvider):
     def __init__(self, client: httpx.Client | None = None, *, concurrency: int = 3):
         self.client = client or httpx.Client(base_url=REST_ORIGIN, timeout=10, follow_redirects=False)
         self._slots = threading.BoundedSemaphore(max(1, concurrency))
+        self._stopping = threading.Event()
         self._lock = threading.Lock()
         self._requests = self._errors = self._limits = self._retries = self._weight = 0
         self._elapsed = self._blocked_until = 0.0
@@ -43,6 +44,8 @@ class BinanceProvider(MarketDataProvider):
     def _get(self, endpoint: str, **params: Any) -> Any:
         for attempt in range(3):
             with self._slots:
+                if self._stopping.is_set():
+                    raise ProviderError("Binance provider is shutting down")
                 with self._lock:
                     if time.monotonic() < self._blocked_until:
                         if self._blocked_status in {403, 451}:
@@ -85,7 +88,7 @@ class BinanceProvider(MarketDataProvider):
                 finally:
                     with self._lock:
                         self._elapsed += time.monotonic() - started
-            time.sleep(0.25 * 2**attempt + random.uniform(0, 0.15))
+            self._stopping.wait(0.25 * 2**attempt + random.uniform(0, 0.15))
 
     @staticmethod
     def _retry_after(response: httpx.Response) -> float:
@@ -202,6 +205,9 @@ class BinanceProvider(MarketDataProvider):
             "provider_session": "market", "is_tradable": True, "adjustment_status": "unadjusted",
             "observation_timestamp_source": "Binance aggTrade.T",
         }
+
+    def stop_requests(self) -> None:
+        self._stopping.set()
 
     def close(self) -> None:
         self.client.close()

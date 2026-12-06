@@ -1,4 +1,5 @@
 import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
+import { ANALYTICS_SCHEMA_VERSION, isDatasetIdentity, samePolicy } from './datasetIdentity';
 
 export type PreparedSnapshot = Record<string, any> & {
   instrument?: { instrument_id?: string };
@@ -56,6 +57,12 @@ function olderRevision(observed: number, generated: number, previousObserved: nu
 }
 
 export function isOlderSnapshot(snapshot: PreparedSnapshot, existing?: PreparedSnapshot): boolean {
+  const nextBasis = snapshot.provenance;
+  const oldBasis = existing?.provenance;
+  if (isDatasetIdentity(nextBasis) && isDatasetIdentity(oldBasis)) {
+    if (!samePolicy(nextBasis, oldBasis)) return false;
+    if (nextBasis.dataset_revision !== oldBasis.dataset_revision) return nextBasis.dataset_revision < oldBasis.dataset_revision;
+  }
   return olderRevision(snapshotTime(snapshot), generatedTime(snapshot), snapshotTime(existing), generatedTime(existing));
 }
 
@@ -76,12 +83,15 @@ export const snapshotStore = {
     return snapshot;
   },
   setSnapshot(instrumentId: string, interval: string, snapshot: PreparedSnapshot): void {
+    if (snapshot.schema_version !== ANALYTICS_SCHEMA_VERSION || snapshot.interval !== interval
+      || snapshot.provenance?.instrument_id !== instrumentId || !isDatasetIdentity(snapshot.provenance)
+      || snapshot.provenance.price_basis_status === 'pending') return;
     const itemKey = key(instrumentId, interval);
     const existing = snapshots.get(itemKey);
     // A late/queued response must never roll the chart back to older candles.
     if (existing === snapshot || isOlderSnapshot(snapshot, existing)) return;
     const previous = manifests.get(itemKey);
-    if (previous?.status === 'READY'
+    if (!existing && previous?.status === 'READY'
       && olderRevision(snapshotTime(snapshot), generatedTime(snapshot),
         Date.parse(previous.latest_candle_at ?? ''), Date.parse(previous.generated_at ?? ''))) return;
     if (!analyticsMemory.reserve(budgetKey(itemKey), {

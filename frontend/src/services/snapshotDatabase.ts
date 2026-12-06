@@ -1,7 +1,8 @@
 import { isOlderSnapshot, type PreparedSnapshot } from './snapshotStore';
+import { ANALYTICS_SCHEMA_VERSION, isDatasetIdentity } from './datasetIdentity';
 
 const DB_NAME = 'tradely-prepared-analytics';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE = 'snapshots';
 const META = 'snapshotAccess';
 const MAX_BUNDLES = 64;
@@ -90,7 +91,8 @@ function validBundle(value: StoredBundle | undefined): value is StoredBundle {
   // independent. Comparing them (the previous behaviour) discarded every
   // valid payload whose analytics schema had advanced, forcing a refetch.
   const payloadSchema = Number(value.payload.schema_version);
-  return Number.isFinite(payloadSchema)
+  return payloadSchema === ANALYTICS_SCHEMA_VERSION
+    && isDatasetIdentity(value.payload.provenance) && value.payload.provenance.price_basis_status !== 'pending'
     && payloadSchema === value.schemaVersion
     && value.instrumentId === value.payload.provenance?.instrument_id
     && value.interval === value.payload.interval

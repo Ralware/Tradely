@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../services/api';
 import { formatNumber } from '../../utils/format';
+import type { SelectedQuote } from '../../contexts/SelectedInstrumentContext';
 
 const titles = {
   daily: 'Daily range', month_to_date: 'Month to date', trailing_month: 'Trailing month',
@@ -36,6 +37,8 @@ interface PriceRangesResponse {
   current_price_timestamp: string | null;
   quote_freshness: string;
   adjustment_mode: string;
+  data_revision?: number;
+  price_basis_warning?: string | null;
   ranges: Record<Period, PriceRange>;
 }
 
@@ -49,10 +52,29 @@ function storedPeriods(): Period[] {
   return [];
 }
 
-export function PriceRangeDashboard({ instrumentId, digits, onLevels }: {
+export function rangeAtPrice(range: PriceRange, price: number | null): PriceRange {
+  const { low, high } = range;
+  const above = price != null && low != null ? price - low : null;
+  const below = price != null && high != null ? high - price : null;
+  const span = high != null && low != null ? high - low : null;
+  return {
+    ...range,
+    range_position_percent: above != null && span ? above * 100 / span : null,
+    absolute_distance_from_low: above, absolute_distance_from_high: below,
+    percent_above_low: above != null && low ? above * 100 / low : null,
+    percent_below_high: below != null && high ? below * 100 / high : null,
+    percent_move_to_low: above != null && price ? -above * 100 / price : null,
+    percent_move_to_high: below != null && price ? below * 100 / price : null,
+    outside_range: (above != null && above < 0) || (below != null && below < 0),
+  };
+}
+
+export function PriceRangeDashboard({ instrumentId, digits, onLevels, quote, dailyRevision }: {
   instrumentId: string;
   digits: number;
   onLevels: (levels: RangeLevel[]) => void;
+  quote: SelectedQuote | null;
+  dailyRevision?: number;
 }) {
   const [data, setData] = useState<PriceRangesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +84,11 @@ export function PriceRangeDashboard({ instrumentId, digits, onLevels }: {
     localStorage.getItem('tradely.yearly-range') === 'year_to_date' ? 'year_to_date' : 'trailing_52_weeks');
   const [overlays, setOverlays] = useState(storedPeriods);
   const current = data?.instrument_id === instrumentId ? data : null;
+  const asOf = Date.parse(quote?.asOf ?? '');
+  const rangeAsOf = Date.parse(current?.current_price_timestamp ?? '');
+  const shared = quote && !quote.isStale && quote.last != null && Number.isFinite(quote.last) && quote.last > 0
+    && Number.isFinite(asOf) && (!Number.isFinite(rangeAsOf) || asOf >= rangeAsOf) ? quote : null;
+  const currentPrice = shared?.last ?? current?.current_price ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,7 +119,7 @@ export function PriceRangeDashboard({ instrumentId, digits, onLevels }: {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [instrumentId]);
+  }, [instrumentId, dailyRevision]);
 
   useEffect(() => {
     onLevels(current ? overlays.flatMap((period) => {
@@ -120,15 +147,16 @@ export function PriceRangeDashboard({ instrumentId, digits, onLevels }: {
         <>
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-terminal-text">Price ranges</h2>
-            <span className="text-2xs text-terminal-muted" title={current.current_price_timestamp ?? undefined}>
-              {price(current.current_price)} · {error ? 'STALE' : current.quote_freshness?.toUpperCase() || 'DATA UNAVAILABLE'}
+            <span className="text-2xs text-terminal-muted" title={shared?.asOf ?? current.current_price_timestamp ?? undefined}>
+              {price(currentPrice)} · {shared?.freshness?.toUpperCase() || (error ? 'STALE' : current.quote_freshness?.toUpperCase() || 'DATA UNAVAILABLE')}
             </span>
           </div>
+          {current.price_basis_warning && <p className="mb-1 text-terminal-muted">{current.price_basis_warning}</p>}
           <div className="grid gap-2 md:grid-cols-3">
             {(['daily', monthly, yearly] as const).map((period, index) => {
-              const range = current.ranges[period];
+              const range = rangeAtPrice(current.ranges[period], currentPrice);
               const position = range.range_position_percent;
-              const marker = range.flat && current.current_price === range.low ? 50 : position;
+              const marker = range.flat && currentPrice === range.low ? 50 : position;
               return (
                 <div key={index} className="min-w-0 rounded border border-terminal-border p-2">
                   <div className="flex items-center justify-between gap-2">
@@ -152,7 +180,8 @@ export function PriceRangeDashboard({ instrumentId, digits, onLevels }: {
                     )}
                     <span className="text-2xs text-terminal-muted">
                       {range.coverage_status === 'partial' ? 'PARTIAL RANGE' : range.coverage_status === 'unavailable'
-                        ? 'UNAVAILABLE' : range.flat ? 'FLAT' : position == null ? '' : `${percent(position)} of range`}
+                        ? 'UNAVAILABLE' : range.coverage_status === 'pending' ? 'AWAITING DATA'
+                          : range.flat ? 'FLAT' : position == null ? '' : `${percent(position)} of range`}
                     </span>
                   </div>
                   <div className="relative mx-1 my-2 h-1 rounded bg-terminal-border" aria-hidden="true">

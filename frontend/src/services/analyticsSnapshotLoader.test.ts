@@ -3,19 +3,23 @@ import { loadAnalyticsSnapshot, type SnapshotLoadDependencies } from './analytic
 import type { PreparedSnapshot } from './snapshotStore';
 
 const identity = 'global:NASDAQ:MSFT';
+const dataset = { provider_id: 'yahoo_finance', provider_symbol: 'MSFT', adjustment_mode: 'split_adjusted',
+  session_policy: 'regular:NASDAQ', aggregation_version: 'native', dataset_revision: 1,
+  action_basis_revision: 0, price_basis_status: 'verified' as const };
 function snapshot(overrides: Record<string, unknown> = {}): PreparedSnapshot {
   const fp = typeof overrides.fingerprint === 'string' ? overrides.fingerprint : 'fingerprint-1';
   const now = new Date().toISOString();
   return {
-    schema_version: 4,
+    schema_version: 5,
     interval: '1d',
     fingerprint: fp,
     generated_at: now,
     analysis: { fingerprint: fp, is_stale: false, market: 'global', interval: '1d', as_of: now, candles: [{ close: 12 }] },
     indicator_series: { fingerprint: fp, series: [{ close: 12 }] },
     technical_ratings: { fingerprint: fp, summary: { overall: { available: 1 } } },
-    provenance: { ohlcv_fingerprint: fp, instrument_id: identity, data_freshness: 'fresh', latest_candle_timestamp: now },
     ...overrides,
+    provenance: { ...dataset, ohlcv_fingerprint: fp, instrument_id: identity, data_freshness: 'fresh',
+      latest_candle_timestamp: now, ...(overrides.provenance as object | undefined) },
   } as PreparedSnapshot;
 }
 function dependencies(overrides: Partial<SnapshotLoadDependencies> = {}): SnapshotLoadDependencies {
@@ -28,6 +32,16 @@ function dependencies(overrides: Partial<SnapshotLoadDependencies> = {}): Snapsh
 }
 
 describe('loadAnalyticsSnapshot', () => {
+  it('skips incompatible local history and rejects a late pre-split response', async () => {
+    const local = snapshot();
+    const onCached = vi.fn();
+    const current = { ...dataset, dataset_revision: 2, action_basis_revision: 1 };
+    const io = dependencies({ readIdentity: async () => current, readLocal: async () => local, request: async () => local });
+    await expect(loadAnalyticsSnapshot(identity, '1d', { dependencies: io, onCached }))
+      .rejects.toThrow('outdated or incompatible');
+    expect(onCached).not.toHaveBeenCalled();
+    expect(io.writeLocal).not.toHaveBeenCalled();
+  });
   it('reuses a complete fresh local snapshot without a market request', async () => {
     const local = snapshot();
     const io = dependencies({ readLocal: vi.fn(async () => local) });
@@ -54,8 +68,8 @@ describe('loadAnalyticsSnapshot', () => {
   });
 
   it('keeps the cached chart visible while requesting the selected stock latest candle', async () => {
-    const local = snapshot({ schema_version: 4 });
-    const latest = snapshot({ schema_version: 4, fingerprint: 'latest-fingerprint' });
+    const local = snapshot({ schema_version: 5 });
+    const latest = snapshot({ schema_version: 5, fingerprint: 'latest-fingerprint' });
     latest.analysis.fingerprint = 'latest-fingerprint';
     latest.technical_ratings.fingerprint = 'latest-fingerprint';
     const io = dependencies({

@@ -60,6 +60,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         app.state.market_stream.stop()
+        app.state.market_service.stop_requests()
         app.state.analytics_precompute.stop()
         app.state.news_service.close()
         if settings.maintenance_checkpoint_on_shutdown:

@@ -4,6 +4,7 @@ import { portfolioService } from './portfolioService';
 import { snapshotDatabase } from './snapshotDatabase';
 import type { PreparedSnapshot, SnapshotManifestItem } from './snapshotStore';
 import { snapshotStore } from './snapshotStore';
+import { isDatasetIdentity, readDataset, sameDataset } from './datasetIdentity';
 
 type ManifestResponse = { items: SnapshotManifestItem[] };
 type Progress = {
@@ -108,14 +109,22 @@ async function synchronize(force: boolean): Promise<void> {
     const pending: SnapshotManifestItem[] = [];
 
     for (const item of items) {
-      const cached = snapshotStore.getSnapshot(item.instrument_id, item.interval);
-      if (item.status !== 'READY' || !item.fingerprint
-        || (!force && cached && (cached.snapshot_id ?? cached.fingerprint) === (item.snapshot_id ?? item.fingerprint))) {
+      if (item.status !== 'READY' || !item.fingerprint) {
         completed += 1;
         continue;
       }
       pending.push(item);
     }
+
+    const checked = await Promise.all(pending.map(async (item) => {
+      const expected = await readDataset(item.instrument_id, item.interval).catch((error: unknown) => error);
+      const cached = snapshotStore.getSnapshot(item.instrument_id, item.interval);
+      return { item, expected, reuse: !force && cached && isDatasetIdentity(expected)
+        && sameDataset(cached.provenance, expected)
+        && (cached.snapshot_id ?? cached.fingerprint) === (item.snapshot_id ?? item.fingerprint) };
+    }));
+    const work = checked.filter(({ reuse }) => !reuse);
+    completed += checked.length - work.length;
 
     setProgress({
       phase: 'hydrating',
@@ -127,19 +136,20 @@ async function synchronize(force: boolean): Promise<void> {
 
     // One batched read for every entry that actually needs checking.
     let locals: Array<Awaited<ReturnType<typeof snapshotDatabase.get>>> = [];
-    if (pending.length > 0) {
+    if (work.length > 0) {
       try {
         locals = await snapshotDatabase.getMany(
-          pending.map((item) => [item.instrument_id, item.interval] as const),
+          work.map(({ item }) => [item.instrument_id, item.interval] as const),
         );
       } catch (error) {
         errors.push(`local snapshot read: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
-    await runPool(pending, 2, async (item, index) => {
+    await runPool(work, 2, async ({ item, expected }, index) => {
       try {
         if (currentGeneration !== generation) return;
+        if (!isDatasetIdentity(expected)) throw expected;
         const local = locals[index];
         if (
           local
@@ -147,6 +157,7 @@ async function synchronize(force: boolean): Promise<void> {
           && local.fingerprint === item.fingerprint
           && local.schemaVersion === ANALYTICS_SCHEMA_VERSION
           && isCompleteSnapshot(local.payload)
+          && sameDataset(local.payload.provenance, expected)
           && local.payload.fingerprint === item.fingerprint
           && local.payload.interval === item.interval
           && local.payload.provenance?.instrument_id === item.instrument_id
@@ -156,6 +167,7 @@ async function synchronize(force: boolean): Promise<void> {
         }
         if (item.status === 'READY' && item.fingerprint) {
           const payload = await download(item);
+          if (!sameDataset(payload.provenance, expected)) return;
           const bundle = {
             instrumentId: item.instrument_id,
             interval: item.interval,

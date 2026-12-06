@@ -4,11 +4,13 @@ import { snapshotDatabase } from './snapshotDatabase';
 import { snapshotStore } from './snapshotStore';
 import type { PreparedSnapshot } from './snapshotStore';
 import { isTimestampFresh } from '../utils/freshness';
+import { ANALYTICS_SCHEMA_VERSION, isDatasetIdentity, readDataset, sameDataset, samePolicy } from './datasetIdentity';
 
-export const ANALYTICS_SCHEMA_VERSION = 4;
+export { ANALYTICS_SCHEMA_VERSION } from './datasetIdentity';
 
 export function isCompleteSnapshot(value: PreparedSnapshot | undefined): value is PreparedSnapshot {
   if (!value || value.schema_version !== ANALYTICS_SCHEMA_VERSION || !value.fingerprint) return false;
+  if (!isDatasetIdentity(value.provenance) || value.provenance.price_basis_status === 'pending') return false;
   const candles = value.analysis?.candles;
   const series = value.indicator_series?.series;
   return Array.isArray(candles) && candles.length > 0
@@ -21,12 +23,14 @@ export function isCompleteSnapshot(value: PreparedSnapshot | undefined): value i
 }
 
 export interface SnapshotLoadDependencies {
+  readIdentity?: typeof readDataset;
   readLocal: (instrumentId: string, interval: string) => Promise<PreparedSnapshot | undefined>;
   writeLocal: (instrumentId: string, interval: string, snapshot: PreparedSnapshot) => Promise<void>;
   request: (instrumentId: string, interval: string, signal?: AbortSignal, refreshLatest?: boolean) => Promise<PreparedSnapshot>;
 }
 
 const defaultDependencies: SnapshotLoadDependencies = {
+  readIdentity: readDataset,
   async readLocal(instrumentId, interval) {
     const memory = snapshotStore.getSnapshot(instrumentId, interval);
     if (isCompleteSnapshot(memory)) return memory;
@@ -137,18 +141,19 @@ export async function loadAnalyticsSnapshot(
   const dependencies = options.dependencies ?? defaultDependencies;
   const key = snapshotKey(instrumentId, interval);
 
-  let local: PreparedSnapshot | undefined;
-  try {
-    local = await dependencies.readLocal(instrumentId, interval);
-  } catch (error) {
-    // Browser storage is an optimization; the backend SQLite cache remains authoritative.
-    console.warn('[CACHE] browser snapshot read failed; continuing to backend', error);
-  }
+  const [local, expected] = await Promise.all([
+    dependencies.readLocal(instrumentId, interval).catch((error: unknown) => {
+      console.warn('[CACHE] browser snapshot read failed; continuing to backend', error);
+      return undefined;
+    }),
+    dependencies.readIdentity?.(instrumentId, interval),
+  ]);
 
   if (
     isCompleteSnapshot(local)
     && local.interval === interval
     && local.provenance?.instrument_id === instrumentId
+    && (!expected || sameDataset(local.provenance, expected))
   ) {
     options.onCached?.(local);
     if (!options.forceRefresh) {
@@ -194,6 +199,11 @@ export async function loadAnalyticsSnapshot(
         if (!isCompleteSnapshot(remote) || remote.interval !== interval
           || remote.provenance?.instrument_id !== instrumentId) {
           throw new Error('The server returned an incomplete or mismatched analytics snapshot.');
+        }
+        if (expected && (!samePolicy(remote.provenance, expected)
+          || remote.provenance.dataset_revision < expected.dataset_revision
+          || remote.provenance.action_basis_revision < expected.action_basis_revision)) {
+          throw new Error('The server returned an outdated or incompatible analytics dataset.');
         }
         try {
           await dependencies.writeLocal(instrumentId, interval, remote);

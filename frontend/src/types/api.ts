@@ -194,6 +194,7 @@ export interface Candle {
 }
 
 export interface CandlesResponse {
+  dataset_identity?: import('../services/datasetIdentity').DatasetIdentity;
   symbol: string;
   market: Market;
   exchange: string | null;

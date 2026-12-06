@@ -32,6 +32,7 @@ export interface SelectedQuote {
   low: number | null;
   volume: number | null;
   source: string;
+  freshness?: string;
   asOf: string | null;
   isStale: boolean;
   isAdjusted: boolean | null;
@@ -604,6 +605,7 @@ export function SelectedInstrumentProvider({
       low: live.day_low,
       volume: live.volume,
       source: live.provider,
+      freshness: live.freshness,
       asOf: live.quote_time ?? live.retrieved_at,
       isStale: live.is_stale,
       isAdjusted: live.is_adjusted ?? null,

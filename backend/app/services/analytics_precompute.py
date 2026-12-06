@@ -35,7 +35,7 @@ from app.services.tv_technical_rating import (
 )
 
 logger = logging.getLogger(__name__)
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 INDICATOR_VERSION = "tradely-indicators-v1"
 
 
@@ -453,7 +453,13 @@ class AnalyticsPrecompute:
             raise ValueError("Provider returned no candles")
         if frame.attrs.get("sync_error") and refresh_latest:
             raise ValueError(frame.attrs["sync_error"])
-        if hasattr(self.market_service, "repository") and not bypass_cache:
+        dataset = self.market_service.dataset_identity(series_key) if repository is not None else {}
+        dataset["dataset_revision"] = frame.attrs.get("data_revision", dataset.get("dataset_revision"))
+        dataset["action_basis_revision"] = frame.attrs.get("action_basis_revision", dataset.get("action_basis_revision"))
+        dataset["price_basis_status"] = frame.attrs.get("price_basis_status", dataset.get("price_basis_status"))
+        if dataset.get("price_basis_status") == "pending":
+            raise ValueError("Historical price basis is being rebuilt after a split")
+        if repository is not None and not bypass_cache:
             with closing(self.db.connect()) as conn, conn:
                 row = conn.execute(
                     """SELECT payload,payload_checksum FROM market_analytics_snapshots
@@ -462,7 +468,7 @@ class AnalyticsPrecompute:
                 ).fetchone()
             if row:
                 old = _decode(row["payload"], row["payload_checksum"]).get("provenance", {})
-                if old.get("dataset_revision") == frame.attrs.get("data_revision"):
+                if all(old.get(field) == value for field, value in dataset.items()):
                     self._record("reused_dataset")
                     return
         frame = frame.sort_index()
@@ -494,6 +500,8 @@ class AnalyticsPrecompute:
                   for column, value in latest.items() if column not in {"open","high","low","close","volume"}}
         stale = _stale(frame, instrument["market"], interval)
         warnings: list[str] = []
+        if frame.attrs.get("price_basis_warning"):
+            warnings.append(frame.attrs["price_basis_warning"])
         if stale:
             warnings.append("Latest candle is stale for this market; refresh to retrieve current technical data.")
         if instrument["market"] == "india" and adjustment_status != "adjusted":
@@ -540,9 +548,9 @@ class AnalyticsPrecompute:
             "provenance": {"instrument_id": instrument_id, "source": source, "interval": interval,
                 "is_adjusted": is_adjusted, "adjustment_status": adjustment_status, "ohlcv_fingerprint": fingerprint,
                 "candle_count": len(frame), "latest_candle_timestamp": frame.index[-1].isoformat(),
-                "dataset_revision": frame.attrs.get("data_revision"), "provider_id": frame.attrs.get("provider_id"),
+                **dataset,
                 "persisted_candle_count": persisted_count, "snapshot_bar_limit": self.snapshot_bars,
-                "adjustment_mode": frame.attrs.get("adjustment_mode"), "session_policy": frame.attrs.get("session_policy"),
+                "price_basis_warning": frame.attrs.get("price_basis_warning"),
                 "last_candle_confirmed": last_bar_confirmed,
                 "candle_status": ("confirmed" if last_bar_confirmed is True
                                   else "unconfirmed" if last_bar_confirmed is False else "unknown"),
@@ -551,7 +559,7 @@ class AnalyticsPrecompute:
                 "price_metadata": price_metadata,
                 "snapshot_generated_at": now, "data_freshness": "stale" if stale else "fresh"},
         }
-        identity_parts = (instrument_id, interval, fingerprint, source, adjusted, INDICATOR_VERSION,
+        identity_parts = (instrument_id, interval, fingerprint, source, adjusted, dataset, INDICATOR_VERSION,
                           RATING_DEPENDENCY, RATING_VERSION, SCHEMA_VERSION)
         identity = hashlib.sha256(json.dumps(identity_parts).encode()).hexdigest()[:32]
         payload["snapshot_id"] = identity
@@ -620,10 +628,25 @@ class AnalyticsPrecompute:
         except (TypeError, ValueError):
             return True
 
+    def dataset_identity(self, instrument_id: str, interval: str) -> dict:
+        if not hasattr(self.market_service, "dataset_identity"):
+            return {}
+        instrument = self.db.instrument_for_id(instrument_id)
+        if not instrument:
+            return {}
+        key = self.market_service.key(instrument["symbol"], instrument["market"], instrument["exchange"], interval)
+        return self.market_service.dataset_identity(key)
+
     def get_snapshot(self, instrument_id: str, interval: str) -> dict[str, Any] | None:
         interval = canonical_interval(interval)
         started = time.perf_counter()
         try:
+            try:
+                dataset = self.dataset_identity(instrument_id, interval)
+            except ValueError:
+                return None
+            if dataset.get("price_basis_status") == "pending":
+                return None
             with closing(self.db.connect()) as conn, conn:
                 rows = conn.execute(
                     """SELECT * FROM market_analytics_snapshots WHERE instrument_id=? AND interval=?
@@ -632,7 +655,9 @@ class AnalyticsPrecompute:
                 for row in rows:
                     try:
                         payload = _decode(row["payload"], row["payload_checksum"])
-                        if self._snapshot_complete(payload, instrument_id, interval, row):
+                        compatible = all(payload.get("provenance", {}).get(field) == value
+                                         for field, value in dataset.items())
+                        if compatible and self._snapshot_complete(payload, instrument_id, interval, row):
                             return {**payload, "snapshot_id": row["snapshot_id"]}
                         logger.warning("[CACHE] incomplete snapshot skipped instrument=%s interval=%s", instrument_id, interval)
                     except (ValueError, EOFError, OSError, TypeError, KeyError):
@@ -669,7 +694,9 @@ class AnalyticsPrecompute:
             if ratings.get("summary", {}).get("overall", {}).get("available", 0) <= 0:
                 return False
             latest = payload["analysis"]["latest"]
-            if not all(np.isfinite(float(latest[key])) for key in ("open", "high", "low", "close", "volume")):
+            if not all(np.isfinite(float(latest[key])) for key in ("open", "high", "low", "close")):
+                return False
+            if latest.get("volume") is not None and not np.isfinite(float(latest["volume"])):
                 return False
             if row is not None and (
                 row["schema_version"] != SCHEMA_VERSION
@@ -958,10 +985,12 @@ class AnalyticsPrecompute:
             if not self.run_one(worker_id, crypto_only=crypto_only):
                 self._stop.wait(poll_seconds)
 
-    def stop(self, timeout: float = 15.0) -> None:
+    def stop(self, timeout: float | None = None) -> None:
         self._stop.set()
         for thread in self._threads:
             thread.join(timeout)
+        if any(thread.is_alive() for thread in self._threads):
+            raise TimeoutError("Analytics workers did not stop before the deadline")
         self._threads.clear()
         self._thread = None
         placeholders = ",".join("?" for _ in self._worker_ids)

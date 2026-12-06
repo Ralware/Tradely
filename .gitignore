@@ -7,6 +7,13 @@ __pycache__/
 .coverage*
 htmlcov/
 .venv/
+.venv-broken*/
+.venv-backup*/
+.venv-recovery*/
+node_modules-backup*/
+node_modules-recovery*/
+.tradely-dependency-state.json
+.tradely-startup.lock
 *.egg-info/
 
 # Secrets and local configuration must never be committed.

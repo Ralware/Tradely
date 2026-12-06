@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import re
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -210,8 +213,11 @@ def _cached_tv_rating_snapshot(
 
 @router.get("/health")
 def health() -> dict[str, Any]:
+    path = Path(__file__).resolve().parents[3].as_posix()
+    checkout = hashlib.sha256((path.lower() if os.name == "nt" else path).encode()).hexdigest()
     return {"status": "ok", "application": "Tradely", "mode": "private-single-user", "ai": False,
             "paper_trading": False, "order_execution": False, "access_policy": "loopback", "market_data_version": 2,
+            "checkout_id": checkout, "launch_protocol": 3,
             "timestamp": datetime.now(UTC).isoformat()}
 
 
@@ -378,6 +384,19 @@ def market_price_ranges(request: Request, instrument_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.get("/market/dataset")
+def market_dataset(request: Request, instrument_id: str, interval: str = "1d",
+                   adjustment_mode: str | None = None) -> dict[str, Any]:
+    instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
+    market = request.app.state.market_service
+    try:
+        key = market.key(instrument["symbol"], instrument["market"], instrument["exchange"], interval,
+                         adjustment_mode=adjustment_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"instrument_id": instrument_id, "interval": key.timeframe, **market.dataset_identity(key)}
+
+
 @router.get("/market/live-candle")
 def market_live_candle(request: Request, instrument_id: str, interval: str = "1d") -> dict[str, Any]:
     instrument = _market_target(request, instrument_id=instrument_id, symbol=None, market=None, exchange=None)
@@ -458,7 +477,9 @@ def candles(
         warnings.append(frame.attrs["sync_error"])
         stale = True
     quality = frame.attrs.get("coverage_quality", {})
-    if quality.get("missing_observations") or quality.get("incomplete_aggregation"):
+    if frame.attrs.get("price_basis_warning"):
+        warnings.append(frame.attrs["price_basis_warning"])
+    if quality.get("missing_observations") or quality.get("unavailable_observations"):
         warnings.append("The requested range contains gaps or incomplete aggregation buckets.")
     return {
         "symbol": symbol, "market": market, "exchange": exchange, "interval": interval,
@@ -473,8 +494,16 @@ def candles(
         "provider_id": frame.attrs.get("provider_id"), "provider_symbol": frame.attrs.get("provider_symbol"),
         "data_revision": frame.attrs.get("data_revision"), "adjustment_mode": frame.attrs.get("adjustment_mode"),
         "session_policy": frame.attrs.get("session_policy"), "aggregation_version": frame.attrs.get("aggregation_version"),
+        "dataset_identity": {**{field: frame.attrs.get(field) for field in (
+            "provider_id", "provider_symbol", "adjustment_mode", "session_policy", "aggregation_version",
+            "action_basis_revision", "price_basis_status",
+        )}, "dataset_revision": frame.attrs.get("data_revision")},
         "server_time": datetime.now(UTC).isoformat(), "coverage": frame.attrs.get("coverage"),
-        "coverage_quality": quality,
+        "coverage_quality": quality, "gap_repair_status": frame.attrs.get("gap_repair_status"),
+        "scanned_coverage": frame.attrs.get("coverage"),
+        "verified_available": {"first": frame.index[0].isoformat(), "last": latest.isoformat(), "count": len(frame)},
+        "action_basis_revision": frame.attrs.get("action_basis_revision"),
+        "price_basis_status": frame.attrs.get("price_basis_status"), "price_basis_warning": frame.attrs.get("price_basis_warning"),
         "last_candle_at": latest.isoformat(), "count": len(frame),
         "candles": _to_json_records(frame),
         "warnings": warnings,
@@ -1033,7 +1062,8 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         finality = frame["is_final"].eq(True).fillna(False).to_numpy(dtype=bool).tobytes() if "is_final" in frame else b""
         key = (instrument["instrument_id"], payload.model_dump_json(), BACKTEST_STRATEGY_VERSION,
                source, fingerprint, get_adjustment_status(frame), frame.attrs.get("adjustment_mode"),
-               frame.attrs.get("session_policy"), tuple(frame.attrs.get("partial_times", ())),
+               frame.attrs.get("session_policy"), frame.attrs.get("aggregation_version"),
+               frame.attrs.get("action_basis_revision"), tuple(frame.attrs.get("partial_times", ())),
                str(frame.index.dtype), finality, evaluation_start, evaluation_end)
         result, cache_hit = backtest_cache.get_or_compute(
             key=key, scope=instrument["instrument_id"], ttl_seconds=600,

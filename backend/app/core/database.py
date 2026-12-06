@@ -27,7 +27,7 @@ from app.core.models import (
 )
 from app.services.portfolio import Ledger, build_ledger
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 # Persisted accounting values are duplicated as canonical decimal strings. The
 # original REAL columns remain in place for backwards compatibility, but every
 # new read/write of quantity, price, fees and notional uses the exact text form.
@@ -306,6 +306,14 @@ class Database:
                 connection.execute("INSERT INTO market_analytics_snapshots SELECT * FROM prior_market_analytics_snapshots")
                 connection.execute("DROP TABLE prior_market_analytics_snapshots")
             _execute_schema_sql(connection, CANDLE_SCHEMA)
+            if previous_version < 15:
+                self._add_column(connection, "market_candles", "action_basis", "INTEGER NOT NULL DEFAULT 0")
+                connection.execute(
+                    """INSERT OR IGNORE INTO market_gap_repairs (series_id,start,end,expected_count,retry_at)
+                       SELECT series_id,start,end,observation_count,0 FROM market_coverage_issues
+                       WHERE kind IN ('missing_observations','incomplete_aggregation') AND observation_count>0
+                       AND start<end"""
+                )
             if previous_version < 14:
                 from app.core.timeframes import BINANCE_TIMEFRAMES, YAHOO_TIMEFRAMES
 

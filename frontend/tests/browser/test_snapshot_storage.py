@@ -24,10 +24,13 @@ def test_indexeddb_upgrade_and_byte_retention(page, tmp_path):
     result = page.evaluate("""async () => {
       const name = 'tradely-prepared-analytics';
       const make = (id, size = 1) => ({
-        instrumentId: id, interval: '1d', schemaVersion: 4,
+        instrumentId: id, interval: '1d', schemaVersion: 5,
         fingerprint: 'fp', syncedAt: '2020-01-01T00:00:00Z',
-        payload: {fingerprint: 'fp', schema_version: 4, interval: '1d',
-                  provenance: {instrument_id: id}, values: 'a'.repeat(size)}
+        payload: {fingerprint: 'fp', schema_version: 5, interval: '1d',
+                  provenance: {instrument_id: id, provider_id: 'binance', provider_symbol: id,
+                    adjustment_mode: 'unadjusted', session_policy: 'utc', aggregation_version: 'native',
+                    dataset_revision: 1, action_basis_revision: 0, price_basis_status: 'verified'},
+                  values: 'a'.repeat(size)}
       });
       await new Promise((resolve,reject) => {
         const open = indexedDB.open(name,1);

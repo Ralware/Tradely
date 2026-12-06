@@ -61,6 +61,7 @@ class YahooFinanceProvider(MarketDataProvider):
         self.session = _MeasuredSession() if ticker is None else None
         self._ticker = ticker or (lambda symbol: yf.Ticker(symbol, session=self.session))
         self._slots = threading.BoundedSemaphore(max(1, concurrency))
+        self._stopping = threading.Event()
         self._lock = threading.Lock()
         self._retry_at = 0.0
         self._retries = 0
@@ -69,6 +70,8 @@ class YahooFinanceProvider(MarketDataProvider):
     def _call(self, operation: Callable[[], Any]) -> Any:
         for attempt in range(2):
             with self._slots:
+                if self._stopping.is_set():
+                    raise ProviderError("Yahoo Finance provider is shutting down")
                 with self._lock:
                     if time.monotonic() < self._retry_at:
                         raise ProviderRateLimited("Yahoo Finance is cooling down after throttling")
@@ -88,7 +91,7 @@ class YahooFinanceProvider(MarketDataProvider):
                         raise ProviderError(f"Yahoo Finance request failed ({type(exc).__name__})") from exc
                     with self._lock:
                         self._retries += 1
-            time.sleep(0.3 + random.uniform(0, 0.2))
+            self._stopping.wait(0.3 + random.uniform(0, 0.2))
 
     def _remember_metadata(self, symbol: str, metadata: dict) -> None:
         with self._lock:
@@ -252,6 +255,9 @@ class YahooFinanceProvider(MarketDataProvider):
             return {"requests": self.session.requests, "errors": self.session.errors,
                     "rate_limits": self.session.limits, "request_seconds": self.session.seconds,
                     "retries": self._retries}
+
+    def stop_requests(self) -> None:
+        self._stopping.set()
 
     def close(self) -> None:
         if self.session is not None:

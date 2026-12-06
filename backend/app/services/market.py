@@ -87,6 +87,32 @@ class MarketService:
             AGGREGATION_VERSION if table[interval].kind == "DERIVED" else "native",
         )
 
+    def series_state(self, key: SeriesKey) -> tuple[dict, tuple[int, str, str | None]]:
+        series = self.repository.series(key)
+        basis = self.repository.basis(series["id"])
+        if key.provider_id == "yahoo_finance":
+            action, _ = self.repository.latest_split(key.instrument_id)
+            if action > basis[0]:
+                self.repository.quarantine(series["id"], action)
+                with self._guard:
+                    self._forming.pop(key, None)
+                series = self.repository.series(key)
+                basis = self.repository.basis(series["id"])
+        return series, basis
+
+    def dataset_identity(self, key: SeriesKey) -> dict:
+        series, basis = self.series_state(key)
+        return self._dataset_identity(key, series, basis)
+
+    @staticmethod
+    def _dataset_identity(key: SeriesKey, series: dict, basis: tuple) -> dict:
+        return {
+            "provider_id": key.provider_id, "provider_symbol": key.provider_symbol,
+            "adjustment_mode": key.adjustment_mode, "session_policy": key.session_policy,
+            "aggregation_version": key.aggregation_version, "dataset_revision": series["revision"],
+            "action_basis_revision": basis[0], "price_basis_status": basis[1],
+        }
+
     def _remember_forming(self, key: SeriesKey, item: dict) -> None:
         with self._guard:
             previous = self._forming.get(key)
@@ -175,29 +201,55 @@ class MarketService:
 
     @staticmethod
     def _coverage_issues(raw: pd.DataFrame, final: pd.DataFrame, market: str, exchange: str,
-                         interval: str, left: int, right: int) -> tuple:
+                         interval: str, left: int, right: int, observed: pd.Timestamp | None = None,
+                         first_verified: int | None = None) -> tuple:
         issues = []
         if invalid := raw.attrs.get("invalid_rows"):
             issues.append((left, right, "invalid_observations", int(invalid)))
-        if len(final) < 2:
+        if final.empty and (first_verified is None or observed is None):
             return tuple(issues)
+        width = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+        anchor = stamp(first_verified) if first_verified is not None else final.index[0]
+        first = max(stamp(left), min(anchor, final.index[0])) if len(final) else max(stamp(left), anchor)
+        last = final.index[-1] if len(final) else first - width
+        stop = stamp(right)
+        settled = min(stop, observed) if observed is not None else last + width
         if market == "crypto" and interval != "1mo":
-            width = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
-            differences = final.index[1:] - final.index[:-1]
+            # A valid scan may omit completed candles at the right edge. Use the
+            # verified exchange interval and never count the still-forming bar.
+            first_bucket = anchor - ((anchor - first) // width) * width
+            boundary = anchor + ((settled - anchor) // width) * width
+            dates = pd.DatetimeIndex([first_bucket - width]).append(final.index).append(
+                pd.DatetimeIndex([max(last + width, boundary)]))
+            differences = dates[1:] - dates[:-1]
             for index in (differences > width).nonzero()[0]:
-                start, end = final.index[index] + width, final.index[index + 1]
-                issues.append((epoch(start), epoch(end), "missing_observations", int((end - start) // width)))
-        elif market != "crypto" and interval == "1d":
+                start, end = dates[index] + width, dates[index + 1]
+                # Separate very large blocks so a changing retention boundary
+                # can retire old segments while later ones remain obtainable.
+                for offset in range(0, int((end - start) // width), 1000):
+                    block_start = start + offset * width
+                    block_end = min(end, block_start + 1000 * width)
+                    issues.append((epoch(block_start), epoch(block_end), "missing_observations",
+                                   int((block_end - block_start) // width)))
+        elif market != "crypto" and (interval == "1d" or INTERVAL_SECONDS[interval] < 86_400):
             schedule = regular_session_schedule(market, exchange)
+            lag_cutoff = observed - pd.Timedelta(minutes=20) if observed is not None else settled
+            cutoff = min(stop, lag_cutoff)
             if schedule is not None:
-                expected = schedule.loc[final.index[0].date():final.index[-1].date()].index.tz_localize("UTC")
-                missing = expected.difference(final.index)
-                issues.extend((epoch(ts), epoch(ts + pd.Timedelta(days=1)), "missing_observations", 1) for ts in missing)
-        closed = final.attrs.get("close_times", {})
-        for label in raw.attrs.get("incomplete_times", ()):
-            boundary = closed.get(label)
-            if boundary and pd.Timestamp(boundary) <= final.index[-1]:
-                issues.append((epoch(pd.Timestamp(label)), epoch(pd.Timestamp(boundary)), "incomplete_aggregation", 1))
+                for session in schedule.loc[(first - pd.Timedelta(days=1)).date():settled.date()].itertuples():
+                    if interval == "1d":
+                        buckets = [(pd.Timestamp(session.Index).tz_localize("UTC"), session.close)]
+                    else:
+                        segments = [(session.open, session.close)] if pd.isna(session.break_start) else [
+                            (session.open, session.break_start), (session.break_end, session.close),
+                        ]
+                        buckets = ((opened, min(opened + width, segment_end))
+                                   for segment_start, segment_end in segments
+                                   for opened in pd.date_range(segment_start, segment_end, freq=width, inclusive="left")
+                                   .difference(final.index))
+                    for opened, closed in buckets:
+                        if first <= opened < stop and closed <= cutoff and (interval != "1d" or opened not in final.index):
+                            issues.append((epoch(opened), epoch(closed), "missing_observations", 1))
         return tuple(issues)
 
     def candles(
@@ -230,7 +282,10 @@ class MarketService:
             self._record("coalesced")
             lock.acquire()
         try:
-            series = self.repository.series(key)
+            series, basis = self.series_state(key)
+            action_revision, basis_status, basis_reason = basis
+            if basis_status == "pending":
+                basis_reason = None
             covered = self.repository.coverage(series["id"])
             right = epoch(end)
             latest_scan = max((stop for _, stop in covered), default=0)
@@ -273,6 +328,21 @@ class MarketService:
                         windows.append((max(obtainable, changed_start - padding), min(right, changed_end + padding)))
                 if bypass_cache:
                     windows = [(obtainable, right)]
+            def basis_window(start: int, stop: int) -> tuple[int, int, str | None]:
+                earliest, _ = self.repository.bounds(series["id"])
+                if earliest is None or earliest >= start:
+                    return start, stop, None
+                rebuild = max(earliest, available) if capability.history_days else earliest
+                warning = ("Older intraday prices were preserved separately because Yahoo Finance no longer "
+                           "supplies their revised split basis.") if rebuild > earliest else None
+                return rebuild, epoch(now), warning
+
+            if basis_status == "pending":
+                start, stop, basis_reason = basis_window(obtainable, right)
+                windows = [(start, stop)]
+            due = self.repository.due_repairs(series["id"], available if capability.history_days else 0, right, epoch(now),
+                                              available if capability.history_days else None) if refresh_latest else []
+            windows.extend((gap["start"], gap["end"]) for gap in due)
             merged_windows = []
             for start, stop in sorted(windows):
                 if merged_windows and start <= merged_windows[-1][1]:
@@ -281,6 +351,9 @@ class MarketService:
                     merged_windows.append((start, stop))
             error = series["last_error"] if recent_failure else None
             for start, stop in ([] if recent_failure and not bypass_cache else merged_windows):
+                repairs = [gap for gap in due if start <= gap["start"] and gap["end"] <= stop]
+                for gap in repairs:
+                    self.repository.attempt_repair(gap, epoch(now))
                 self.repository.attempt(series["id"], start, stop)
                 self._record("historical_downloads" if start < latest_scan - 2 * INTERVAL_SECONDS[interval] * 1000
                              or not latest_scan else "incremental_refreshes")
@@ -295,15 +368,28 @@ class MarketService:
                         error = None
                         continue
                     if capability.kind == "DERIVED":
-                        source, _ = self.candles(
-                            symbol, market=market, exchange=exchange, interval=capability.upstream,
-                            days=min(3650, max(1, (stamp(stop) - stamp(start)).days + 2)),
-                            provider=provider, full_history=False, refresh_latest=refresh_latest,
-                            adjustment_mode=key.adjustment_mode, end_at=stamp(stop),
-                        )
+                        def load_source(left, right):
+                            return self.candles(
+                                symbol, market=market, exchange=exchange, interval=capability.upstream,
+                                days=min(3650, max(1, (stamp(right) - stamp(left)).days + 2)),
+                                provider=provider, full_history=False, refresh_latest=refresh_latest,
+                                adjustment_mode=key.adjustment_mode, end_at=stamp(right),
+                            )[0]
+
+                        source = load_source(start, stop)
                         source_key = self.key(symbol, market, exchange, capability.upstream, provider, key.adjustment_mode)
-                        source_identity = self.repository.series(source_key)
+                        source_identity, source_basis = self.series_state(source_key)
+                        if source_basis[0] > action_revision:
+                            series, basis = self.series_state(key)
+                            action_revision = basis[0]
+                            rebuilt_start, rebuilt_stop, basis_reason = basis_window(start, stop)
+                            if (rebuilt_start, rebuilt_stop) != (start, stop):
+                                start, stop = rebuilt_start, rebuilt_stop
+                                source = load_source(start, stop)
+                                source_identity, source_basis = self.series_state(source_key)
                         dependency = (source_identity["id"], source_identity["revision"])
+                        if source_basis[1] == "incomplete":
+                            basis_reason = source_basis[2]
                         forming = self.forming(source_key)
                         provisional_source = None
                         source_error = source.attrs.get("sync_error")
@@ -327,32 +413,41 @@ class MarketService:
                             key.provider_symbol, market=market, exchange=exchange, interval=interval,
                             start=stamp(start), end=stamp(stop), **kwargs,
                         )
-                        if market != "crypto" and covered:
-                            earliest, _ = self.repository.bounds(series["id"])
-                            if earliest is not None and start > earliest and self.repository.has_revised_split(
-                                series["id"], raw.attrs.get("corporate_actions", {}), earliest,
-                            ):
-                                if capability.history_days and earliest < available:
-                                    raise ProviderError("Split revision requires older intraday data outside Yahoo Finance availability")
-                                start = earliest
-                                raw = adapter.fetch_candles(
-                                    key.provider_symbol, market=market, exchange=exchange, interval=interval,
-                                    start=stamp(start), end=stamp(stop), **kwargs,
-                                )
+                        if market != "crypto":
+                            actions = raw.attrs.get("corporate_actions", {})
+                            self.repository.record_actions(
+                                key.instrument_id, actions, exchange_timezone(market, exchange),
+                                interval in {"1d", "1wk", "1mo"},
+                            )
+                            new_revision, _ = self.repository.latest_split(key.instrument_id)
+                            if new_revision > action_revision:
+                                series, basis = self.series_state(key)
+                                action_revision = basis[0]
+                                rebuilt_start, rebuilt_stop, basis_reason = basis_window(start, stop)
+                                if (rebuilt_start, rebuilt_stop) != (start, stop):
+                                    start, stop = rebuilt_start, rebuilt_stop
+                                    raw = adapter.fetch_candles(
+                                        key.provider_symbol, market=market, exchange=exchange, interval=interval,
+                                        start=stamp(start), end=stamp(stop), **kwargs,
+                                    )
                         observed = pd.Timestamp(raw.attrs.get("observed_at") or now)
                     raw = raw[(raw.index >= stamp(start)) & (raw.index < stamp(stop))]
                     final = self._partition(key, raw, observed, source="rest")
+                    first_verified, _ = self.repository.bounds(series["id"])
                     self.repository.merge(series["id"], final, source=adapter.name, coverage=(start, stop),
                                           available_start=available if capability.history_days else None,
-                                          dependency=dependency,
-                                          issues=self._coverage_issues(raw, final, market, exchange, interval, start, stop))
+                                          dependency=dependency, action_basis=action_revision, basis_reason=basis_reason,
+                                          issues=self._coverage_issues(raw, final, market, exchange, interval, start, stop,
+                                                                       observed, first_verified))
                     error = None
                 except (ProviderError, ValueError, KeyError) as exc:
                     error = str(exc)
                     self.repository.attempt(series["id"], start, stop, error)
+                    for gap in repairs:
+                        self.repository.repair_failure(gap, error)
                     if not covered and self.repository.bounds(series["id"])[0] is None:
                         raise ProviderError(error) from exc
-            series = self.repository.series(key)
+            series, basis = self.series_state(key)
             frame = self._read(series, wanted, right if end_at is not None else 2**62)
             live = self.forming(key)
             if frame.empty:
@@ -365,6 +460,8 @@ class MarketService:
                 adjustment_status=adapter.adjustment_status, is_adjusted=adapter.is_adjusted,
                 history_truncated=truncated, coverage=self.repository.coverage(series["id"]),
                 coverage_quality=self.repository.quality(series["id"], wanted, right),
+                gap_repair_status=self.repository.repair_status(series["id"]),
+                action_basis_revision=basis[0], price_basis_status=basis[1], price_basis_warning=basis[2],
                 sync_error=error or series["last_error"], last_bar_confirmed=True,
                 freshness="stale" if error or series["last_error"] else "confirmed",
                 forming_candle=live, forming_bar_excluded=live is not None,
@@ -377,10 +474,10 @@ class MarketService:
     def live_candle(self, instrument: dict, interval: str) -> dict:
         market, exchange = instrument["market"], instrument["exchange"]
         key = self.key(instrument["symbol"], market, exchange, interval)
-        series = self.repository.series(key)
+        series, basis = self.series_state(key)
         now = pd.Timestamp.now(tz="UTC")
         frame = self.repository.recent(series["id"], 4)
-        item = self.forming(key)
+        item = self.forming(key) if basis[1] != "pending" else None
         if item and not frame.empty and pd.Timestamp(item["timestamp"]) <= frame.index[-1]:
             item = None
         status = session_status(market, now.to_pydatetime(), exchange)
@@ -392,6 +489,9 @@ class MarketService:
             )
         return {
             "instrument_id": key.instrument_id, "interval": key.timeframe, "server_time": now.isoformat(),
+            "dataset_identity": self._dataset_identity(key, series, basis),
+            "daily_revision": series["revision"] if key.timeframe == "1d" else self.series_state(
+                self.key(instrument["symbol"], market, exchange, "1d"))[0]["revision"],
             "exchange_timezone": exchange_timezone(market, exchange), "market_status": status,
             "forming_candle": item, "forming_bar_excluded": item is not None,
             "candles": [{"timestamp": ts.isoformat(), **{k: None if pd.isna(v) else v for k, v in row.items()}}
@@ -421,6 +521,11 @@ class MarketService:
                     "price_scale": 10 ** max(0, -step.as_tuple().exponent), "source": "Binance PRICE_FILTER"}
         except (ProviderError, KeyError, StopIteration):
             return {}
+
+    def stop_requests(self) -> None:
+        for provider in self.providers.values():
+            if stop := getattr(provider, "stop_requests", None):
+                stop()
 
     def close(self) -> None:
         for provider in self.providers.values():
