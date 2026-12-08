@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Candle } from '../../types/api';
 import { formatNumber } from '../../utils/format';
 const localStamp = new Intl.DateTimeFormat(undefined, {
@@ -35,19 +35,35 @@ export function CandleCountdown({
   coordinate?: number | null;
   timeframe: string;
 }) {
+  const statusRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const close = Date.parse(candle?.expected_close_at ?? '');
   const intradayClosed = marketStatus === 'closed' && !['1wk', '1w', '1mo', '1M'].includes(timeframe);
   const active = Number.isFinite(close) && !intradayClosed;
   useEffect(() => {
-    if (!active) return;
+    if (!active || !statusRef.current) return;
+    let visible = false;
+    let timer: number | undefined;
     const tick = () => setNow(Date.now());
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    document.addEventListener('visibilitychange', tick);
+    const update = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+      if (!visible || document.hidden) return;
+      tick();
+      timer = window.setInterval(tick, 1000);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting);
+      update();
+    });
+    // Observe the plot group; scrolling the status row out of view can leave
+    // the countdown badge visible further down the chart.
+    observer.observe(statusRef.current.parentElement ?? statusRef.current);
+    document.addEventListener('visibilitychange', update);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', update);
     };
   }, [active, close]);
   const remaining = close - (now + clockOffset);
@@ -57,16 +73,16 @@ export function CandleCountdown({
     : statuses[candle?.freshness ?? ''] || 'DATA UNAVAILABLE';
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pb-1 text-2xs text-terminal-muted">
+      <div ref={statusRef} className="chart-observation num flex h-5 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap px-1 text-2xs text-terminal-muted">
         <span>{label}</span>
         {active && <span>Closes {localStamp.format(close)}</span>}
         {Number.isFinite(observed) && <span>Observed {localStamp.format(observed)}</span>}
       </div>
       {active && price !== null && (
         <div
-          className="pointer-events-none absolute right-0 z-10 grid min-w-12 place-items-center rounded-l bg-terminal-accent px-1 text-2xs font-semibold leading-tight text-white"
+          className="pointer-events-none absolute right-0 z-10 grid min-w-12 place-items-center rounded-l bg-terminal-accent px-1 text-2xs font-semibold leading-tight text-terminal-bg"
           style={{ top: typeof coordinate === 'number' && Number.isFinite(coordinate)
-            ? `clamp(22px, ${coordinate + 12}px, calc(100% - 34px))` : 24 }}
+            ? `clamp(22px, ${coordinate + 9}px, calc(100% - 34px))` : 24 }}
           aria-label="Current price and candle close countdown"
         >
           <span className="num">{formatNumber(price, digits)}</span>

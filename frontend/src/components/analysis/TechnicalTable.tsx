@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { TechnicalCounts, TechnicalRow } from '../../types/api';
 import { cn, formatNumber } from '../../utils/format';
 import { Icon } from '../common/Icon';
@@ -94,6 +94,7 @@ function FragmentRow({
   entries: Array<[string, number | null]>;
   onToggle: () => void;
 }) {
+  const detailsId = useId();
   return (
     <>
       <tr className="tv-technical-row">
@@ -104,6 +105,7 @@ function FragmentRow({
                 type="button"
                 className="tv-technical-expand"
                 aria-expanded={isOpen}
+                aria-controls={detailsId}
                 aria-label={`${isOpen ? 'Hide' : 'Show'} ${row.name} component values`}
                 onClick={onToggle}
               >
@@ -120,17 +122,19 @@ function FragmentRow({
           {row.action === 'Unavailable' ? '—' : row.action}
         </td>
       </tr>
-      {isOpen && hasDetails ? (
-        <tr className="tv-technical-details-row">
+      {hasDetails ? (
+        <tr className="tv-technical-details-row" aria-hidden={!isOpen}>
           <td colSpan={3}>
-            <dl>
+            <div id={detailsId} className="tv-analysis-disclosure" data-expanded={isOpen} inert={!isOpen}>
+            <div><dl className="px-3 py-1.5">
               {entries.map(([key, value]) => (
                 <div key={key}>
                   <dt>{key.replace(/_/g, ' ')}</dt>
                   <dd className="num">{formatNumber(value, 6)}</dd>
                 </div>
               ))}
-            </dl>
+            </dl></div>
+            </div>
           </td>
         </tr>
       ) : null}

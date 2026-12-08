@@ -17,7 +17,7 @@ export function useWatchlist() {
   const watchlist = useApi(
     (signal, context) => portfolioService.getWatchlist(signal, { force: context.force }),
     [cacheVersion],
-    { getCachedData: () => portfolioService.getCachedWatchlist() },
+    { keepPreviousData: true, getCachedData: () => portfolioService.getCachedWatchlist() },
   );
 
   const reload = useCallback(() => {

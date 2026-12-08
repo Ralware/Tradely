@@ -1,0 +1,94 @@
+.dialog-motion,
+.anchored-popover {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-fast) var(--ease-exit),
+    translate var(--motion-fast) var(--ease-exit),
+    display var(--motion-fast) allow-discrete,
+    overlay var(--motion-fast) allow-discrete;
+}
+
+.dialog-motion {
+  translate: var(--dialog-enter-x, 0px) var(--dialog-enter-y, 4px);
+}
+
+.dialog-motion[open],
+.anchored-popover[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  translate: none;
+  transition-duration: var(--motion-standard);
+  transition-timing-function: var(--ease-enter);
+}
+
+.dialog-motion::backdrop {
+  background-color: rgb(0 0 0 / 0%);
+  pointer-events: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-exit),
+    display var(--motion-fast) allow-discrete,
+    overlay var(--motion-fast) allow-discrete;
+}
+
+.dialog-motion[open]::backdrop {
+  background-color: rgb(0 0 0 / 75%);
+  pointer-events: auto;
+  transition-duration: var(--motion-standard);
+  transition-timing-function: var(--ease-enter);
+}
+
+.anchored-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  translate: 0 -3px;
+}
+
+.anchored-popover[data-placement="above"] { --popover-enter-y: 3px; }
+.anchored-popover[data-placement="left"] { --popover-enter-x: 3px; --popover-enter-y: 0px; }
+.anchored-popover[data-placement="right"] { --popover-enter-x: -3px; --popover-enter-y: 0px; }
+.anchored-popover[data-open="false"] {
+  block-size: var(--popover-last-height, auto);
+  overflow: hidden;
+  translate: var(--popover-enter-x, 0px) var(--popover-enter-y, -3px);
+}
+.anchored-popover[data-interactive="false"] { pointer-events: none; }
+
+@starting-style {
+  .dialog-motion[open] {
+    opacity: 0;
+    translate: var(--dialog-enter-x, 0px) var(--dialog-enter-y, 4px);
+  }
+
+  .dialog-motion[open]::backdrop { background-color: rgb(0 0 0 / 0%); }
+
+  .anchored-popover[data-open="true"] {
+    opacity: 0;
+    translate: var(--popover-enter-x, 0px) var(--popover-enter-y, -3px);
+  }
+}
+
+@supports not selector(:popover-open) {
+  .anchored-popover { z-index: 110; }
+  .anchored-popover[data-open="false"] { display: none; }
+}
+
+.interaction-surface {
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
+}
+
+.interaction-surface:active:not(:disabled) {
+  opacity: .86;
+  transition-duration: var(--motion-press);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-motion, .dialog-motion::backdrop, .anchored-popover { transition: none; }
+}

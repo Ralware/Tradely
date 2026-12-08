@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { apiRequest } from '../../services/api';
 import type { TechnicalCounts } from '../../types/api';
+import { Icon } from '../common/Icon';
 
 interface RatingResponse {
   status: 'ready' | 'unavailable';
@@ -10,7 +11,9 @@ interface RatingResponse {
 
 export function ProvisionalRating({ instrumentId, interval }: { instrumentId: string; interval: string }) {
   const [expanded, setExpanded] = useState(false);
-  const [rating, setRating] = useState<RatingResponse | null>(null);
+  const [response, setResponse] = useState<{ instrumentId: string; interval: string; rating: RatingResponse }>();
+  const rating = response?.instrumentId === instrumentId && response.interval === interval ? response.rating : null;
+  const detailsId = useId();
 
   useEffect(() => {
     if (!expanded) return;
@@ -23,9 +26,9 @@ export function ProvisionalRating({ instrumentId, interval }: { instrumentId: st
         const value = await apiRequest<RatingResponse>('/api/market/provisional-rating', {
           query: { instrument_id: instrumentId, interval }, signal: controller.signal,
         });
-        if (!controller.signal.aborted) setRating(value);
+        if (!controller.signal.aborted) setResponse({ instrumentId, interval, rating: value });
       } catch {
-        if (!controller.signal.aborted) setRating({ status: 'unavailable' });
+        if (!controller.signal.aborted) setResponse({ instrumentId, interval, rating: { status: 'unavailable' } });
       } finally {
         pending = false;
       }
@@ -39,10 +42,14 @@ export function ProvisionalRating({ instrumentId, interval }: { instrumentId: st
   }, [expanded, instrumentId, interval]);
 
   return (
-    <details className="border-t border-terminal-border px-3 py-2 text-xs text-terminal-muted"
-      onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-terminal-text">Provisional technical rating</summary>
-      {expanded && (
+    <div className="border-t border-terminal-border px-3 py-2 text-xs text-terminal-muted">
+      <button type="button" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded((open) => !open)}
+        className="flex items-center gap-1.5 text-terminal-text">
+        <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
+        Provisional technical rating
+      </button>
+      <div id={detailsId} className="tv-analysis-disclosure" data-expanded={expanded} inert={!expanded}>
+        <div>{
         rating?.status === 'ready' && rating.summary
           ? <p className="mt-1">
             Overall {rating.summary.overall.action} · Moving averages {rating.summary.moving_averages.action}
@@ -52,7 +59,8 @@ export function ProvisionalRating({ instrumentId, interval }: { instrumentId: st
           : <p className="mt-1" role="status">
             {rating ? 'An eligible forming candle is unavailable.' : 'Calculating provisional rating…'}
           </p>
-      )}
-    </details>
+        }</div>
+      </div>
+    </div>
   );
 }

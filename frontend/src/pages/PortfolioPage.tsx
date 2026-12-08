@@ -12,6 +12,7 @@ import type {
 import { Dialog } from "../components/common/Dialog";
 import { Button } from "../components/common/Button";
 import { Card } from "../components/common/Card";
+import { PageHeader } from "../components/common/PageHeader";
 import { ErrorState, LoadingPanel, Notice } from "../components/common/States";
 import { TransactionsTable } from "../components/tables/TransactionsTable";
 import { PositionDetailPanel } from "../components/portfolio/PositionDetailPanel";
@@ -26,6 +27,7 @@ import { directionLabel, directionOf, positionActivity, positionIdentity, positi
 import { isLiveValuationQuote, quoteStatus } from "../utils/quoteQuality";
 import { valuePositionAtPrice } from "../utils/portfolioValuation";
 import { ClosePositionDialog } from "../components/portfolio/ClosePositionDialog";
+import "../styles/workspaces.css";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed";
@@ -57,8 +59,8 @@ function Metric({
 }) {
   return (
     <div
-      tabIndex={0} data-tooltip={title}
-      className="rounded-lg border border-terminal-border bg-terminal-surface px-4 py-3"
+      tabIndex={title ? 0 : undefined} data-tooltip={title}
+      className="min-w-0 rounded-sm border border-terminal-border bg-terminal-surface px-3 py-2.5"
     >
       <div className="text-xs text-terminal-muted">{label}</div>
       <div
@@ -136,19 +138,17 @@ export function PortfolioPage() {
     },
   );
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [closePosition, setClosePosition] = useState<Position | null>(null);
+  const [closeOpen, setCloseOpen] = useState(false);
   const pendingKey = useSyncExternalStore(subscribePendingTransaction, pendingTransactionKey);
   const submitting = useSyncExternalStore(subscribePendingTransaction, transactionSubmitting);
   const [checkingSubmission, setCheckingSubmission] = useState(false);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
-  const [valuationClock, setValuationClock] = useState(Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setValuationClock(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const [, tickValuationClock] = useState(0);
   useEffect(() => {
     if (!positionRows.length) {
       setSelectedId(null);
@@ -194,7 +194,7 @@ export function PortfolioPage() {
     setError(null);
     setMessage(savedMessage);
     setRecorded({ positions: saved.positions, summary: saved.summary });
-    setClosePosition(null);
+    setCloseOpen(false);
     if (saved.position) {
       setDetailsHidden(false);
       setSelectedId(positionIdentity(saved.position));
@@ -210,7 +210,7 @@ export function PortfolioPage() {
         `${intentLabel(transaction)} ${transaction.symbol} deleted; ledger revalidated`,
       );
       reloadPortfolio();
-      setPendingDelete(null);
+      setDeleteOpen(false);
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -224,9 +224,12 @@ export function PortfolioPage() {
   function startClosePosition(position: Position) {
     setError(null);
     setClosePosition(position);
+    setCloseOpen(true);
   }
 
   const summary = snapshot?.summary;
+  const valuationClock = Date.now();
+  let nextExpiry = Infinity;
   const marks = positionRows.map((position) => {
     const quote = quotes.get(position.instrument_id) ?? position.quote;
     const price = quote &&
@@ -236,6 +239,7 @@ export function PortfolioPage() {
       ? quote.price
       : null;
     const live = Boolean(quote && price !== null && isLiveValuationQuote(quote, valuationClock));
+    if (live && quote?.valuation_expires_at) nextExpiry = Math.min(nextExpiry, Date.parse(quote.valuation_expires_at));
     const status = quoteStatus(quote, live);
     const valuation = live && price !== null
       ? valuePositionAtPrice(position, price, quote?.price_decimal)
@@ -243,37 +247,36 @@ export function PortfolioPage() {
     const pnl = valuation?.unrealizedPnl ?? null;
     return { position, price, live, quoteStatus: status, pnl, valuation };
   });
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => tickValuationClock((current) => current + 1), Math.max(0, nextExpiry - Date.now() + 1));
+    return () => window.clearTimeout(timer);
+  }, [nextExpiry]);
   const connected =
     Boolean(summary) && marks.every((mark) => mark.live);
   const factor = summary?.combined_profit_factor;
   const infinite = summary?.profit_factor_result === "infinite";
 
   return (
-    <div className="app-page">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">Portfolio</h1>
-
-        </div>
-        <div className="flex items-center gap-3 text-xs">
+    <div className="app-page workstation-page">
+      <PageHeader title="Portfolio" actions={<>
           <span
             className={
               connected ? "text-terminal-green" : "text-terminal-amber"
             }
           >
-            {connected ? "Live" : "Partial / Unavailable"}
+            {positions.refreshing || transactions.refreshing ? "Updating ledger…" : connected ? "Live" : "Partial / Unavailable"}
           </span>
-          <Button size="sm" icon="refresh" onClick={reloadPortfolio}>
+          <Button size="sm" icon="refresh" onClick={reloadPortfolio} loading={positions.refreshing || transactions.refreshing}>
             Refresh
           </Button>
-        </div>
-      </div>
+      </>} />
       {message ? (
         <Notice tone="positive" className="mb-3">
           {message}
         </Notice>
       ) : null}
-      {error ? (
+      {error && !pendingDelete ? (
         <Notice tone="negative" className="mb-3">
           {error}
         </Notice>
@@ -357,23 +360,45 @@ export function PortfolioPage() {
           </span>
         }
       >
-        {positions.loading && !positions.data ? (
+        {positions.error && snapshot ? <Notice tone="warning" className="mb-2">Showing the last available positions. {positions.error}</Notice> : null}
+        {positions.loading && !snapshot ? (
           <LoadingPanel label="Loading positions" rows={4} />
-        ) : positions.error ? (
+        ) : positions.error && !snapshot ? (
           <ErrorState message={positions.error} onRetry={positions.reload} />
         ) : positionRows.length ? (
-          <div className="space-y-1">
+          <div className="workstation-table-scroll" role="region" aria-label="Open positions table" tabIndex={0}>
+            <table className="workstation-table portfolio-table text-xs">
+              <colgroup>
+                <col className="w-[19%]" />
+                <col className="w-[17%]" />
+                <col className="w-[17%]" />
+                <col className="w-[17%]" />
+                <col />
+                <col className="w-[5.25rem]" />
+              </colgroup>
+              <thead><tr>
+                <th scope="col" className="text-left font-medium">Instrument</th>
+                <th scope="col" className="text-right font-medium">{positionLabels.averageEntry}</th>
+                <th scope="col" className="text-right font-medium">{positionLabels.marketPrice}</th>
+                <th scope="col" className="text-right font-medium">{positionLabels.currentNotional}</th>
+                <th scope="col" className="text-right font-medium">{positionLabels.unrealized}</th>
+                <th scope="col"><span className="sr-only">Position actions</span></th>
+              </tr></thead>
+              <tbody>
             {marks.map(({ position, price, live, quoteStatus, pnl, valuation }) => {
+              const selected = selectedId === positionIdentity(position);
               return (
-                <div
+                <tr
                   key={positionIdentity(position)}
                   onClick={() => selectPosition(position)}
-                  className="grid gap-3 border-b border-terminal-borderSoft py-3 last:border-0 md:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_auto] md:items-center"
+                  data-selected={selected}
+                  className="cursor-pointer transition-colors hover:bg-terminal-hover"
                 >
+                  <th scope="row" className="text-left font-normal">
                   <button
                     type="button"
-                    className="text-left"
-                    aria-pressed={selectedId === positionIdentity(position)}
+                    className="w-full text-left"
+                    aria-pressed={selected}
                   >
                     <div className="flex items-center gap-2 font-semibold">
                       {position.symbol}{" "}
@@ -386,37 +411,20 @@ export function PortfolioPage() {
                       {formatNumber(Math.abs(position.quantity), 8)} units
                     </div>
                   </button>
-                  <div>
-                    <div className="text-2xs text-terminal-muted">
-                      {positionLabels.averageEntry}
-                    </div>
-                    <div className="num">
+                  </th>
+                  <td className="num text-right">
                       {formatMoney(position.average_entry_price ?? position.average_cost, position.currency, 6)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 text-2xs text-terminal-muted">
-                      {positionLabels.marketPrice}
-                      {price !== null && !live ? (
-                        <span className="rounded border border-terminal-border px-1.5 py-0.5 text-terminal-amber">
-                          {quoteStatus}
-                        </span>
-                      ) : null}
-                    </div>
+                  </td>
+                  <td className="text-right">
                     <div className="num">
                       {price == null
                         ? "Unavailable"
                         : formatMoney(price, position.currency, 6)}
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-2xs text-terminal-muted">{positionLabels.currentNotional}</div>
-                    <div className="num">{formatMoney(valuation?.marketValue ?? null, position.currency)}</div>
-                  </div>
-                  <div>
-                    <div className="text-2xs text-terminal-muted">
-                      {positionLabels.unrealized}
-                    </div>
+                    <span className={live ? 'text-2xs text-terminal-muted' : 'text-2xs text-terminal-amber'}>{quoteStatus}</span>
+                  </td>
+                  <td className="num text-right">{formatMoney(valuation?.marketValue ?? null, position.currency)}</td>
+                  <td className="text-right">
                     <div className={`num font-semibold ${tone(pnl)}`}>
                       {pnl == null
                         ? "Unavailable"
@@ -433,12 +441,8 @@ export function PortfolioPage() {
                         )
                       </span>
                     </div>
-                    {pnl !== null && !live ? (
-                      <div className="mt-0.5 text-2xs text-terminal-muted">
-                        Calculated from {quoteStatus.toLowerCase()} quote
-                      </div>
-                    ) : null}
-                  </div>
+                  </td>
+                  <td className="text-right">
                   <Button
                     size="sm"
                     variant="secondary"
@@ -446,9 +450,12 @@ export function PortfolioPage() {
                   >
                     Close
                   </Button>
-                </div>
+                  </td>
+                </tr>
               );
             })}
+              </tbody>
+            </table>
           </div>
         ) : (
           <div className="py-8 text-center text-sm text-terminal-muted">
@@ -465,10 +472,11 @@ export function PortfolioPage() {
             onRecorded={handleRecorded}
           />
         </div>
-        <Card className="xl:col-span-7" title="Position details">
+        <Card className="xl:col-span-7" title="Position details" bodyClassName="portfolio-detail-state">
           <PositionDetailPanel
             detail={detail.data}
             loading={detail.loading}
+            refreshing={detail.refreshing}
             error={detail.error}
             mark={marks.find(({ position }) => positionIdentity(position) === selectedId)}
             onReload={() => {
@@ -492,9 +500,10 @@ export function PortfolioPage() {
           </span>
         }
       >
+        {transactions.error && transactions.data ? <Notice tone="warning" className="mb-2">Showing the last available history. {transactions.error}</Notice> : null}
         {transactions.loading && !transactions.data ? (
           <LoadingPanel label="Loading history" rows={4} />
-        ) : transactions.error ? (
+        ) : transactions.error && !transactions.data ? (
           <ErrorState
             message={transactions.error}
             onRetry={transactions.reload}
@@ -502,23 +511,28 @@ export function PortfolioPage() {
         ) : (
           <TransactionsTable
             transactions={transactions.data?.transactions ?? []}
-            onDelete={setPendingDelete}
+            onDelete={(transaction) => {
+              setError(null);
+              setPendingDelete(transaction);
+              setDeleteOpen(true);
+            }}
             deleting={deleting}
           />
         )}
       </Card>
-      {pendingDelete ? <Dialog title="Delete transaction?" onClose={() => setPendingDelete(null)} busy={deleting !== null}>
+      {pendingDelete ? <Dialog open={deleteOpen} title="Delete transaction?" onClose={() => setDeleteOpen(false)} busy={deleting !== null}>
         <p className="text-xs leading-relaxed text-terminal-muted">Delete the {intentLabel(pendingDelete)} for {pendingDelete.symbol}? The ledger will be revalidated.</p>
         {error ? <p role="alert" className="mt-2 text-xs text-terminal-red">{error}</p> : null}
         <div className="mt-4 flex justify-end gap-2">
-          <Button autoFocus onClick={() => setPendingDelete(null)} disabled={deleting !== null}>Cancel</Button>
+          <Button autoFocus onClick={() => setDeleteOpen(false)} disabled={deleting !== null}>Cancel</Button>
           <Button variant="danger" loading={deleting !== null} onClick={() => void deleteTransaction(pendingDelete)}>Delete transaction</Button>
         </div>
       </Dialog> : null}
       <ClosePositionDialog
+        open={closeOpen}
         recoveryPending={Boolean(pendingKey)}
         position={closePosition}
-        onClose={() => setClosePosition(null)}
+        onClose={() => setCloseOpen(false)}
         onRecorded={handleRecorded}
       />
     </div>

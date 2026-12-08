@@ -1,12 +1,30 @@
 import { DateField } from '../components/common/DateField';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ApiError } from '../services/api';
 import { newsService, safeArticleHref } from '../services/newsService';
 import type { NewsArticle, NewsFeedResponse, NewsInstrumentCandidate } from '../services/newsService';
 import { getDefaultNewsDateRange, isCalendarDate, isValidNewsDateRange } from '../services/newsDateRange';
 import { Button } from '../components/common/Button';
+import { AnchoredPopover, revealPopoverOption } from '../components/common/AnchoredPopover';
 import { Icon } from '../components/common/Icon';
+import { PageHeader } from '../components/common/PageHeader';
+import '../styles/workspaces.css';
+
+const PAGE_SIZE = 20;
+const NEWS_REFRESH_MS = 10_000;
+
+interface FeedSnapshot {
+  key: string;
+  response: NewsFeedResponse;
+  articles: NewsArticle[];
+  page: number;
+}
+
+interface FeedRequestResult {
+  request: string;
+  snapshot: FeedSnapshot | null;
+  error: string | null;
+}
 
 function timeLabel(value: string | null): string {
   if (!value) return 'Publication time unavailable';
@@ -18,14 +36,14 @@ function timeLabel(value: string | null): string {
 function ArticleRow({ article }: { article: NewsArticle }) {
   const href = safeArticleHref(article.article_url);
   return (
-    <article className="group flex gap-3 border-b border-terminal-borderSoft py-3 last:border-b-0">
+    <article className="group flex gap-3 border-b border-terminal-border py-2.5 last:border-b-0">
       {article.thumbnail_url ? (
         <img
           src={article.thumbnail_url}
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
-          className="h-[72px] w-[104px] shrink-0 rounded-md border border-terminal-border object-cover sm:h-[82px] sm:w-[124px]"
+          className="news-thumbnail"
         />
       ) : null}
       <div className="min-w-0 flex-1">
@@ -84,108 +102,104 @@ export function NewsPage() {
   const selectedId = searchParams.get('news_instrument_id') ?? '';
   const selectedSymbol = searchParams.get('news_symbol') ?? '';
   const [searchText, setSearchText] = useState('');
-  const [suggestions, setSuggestions] = useState<NewsInstrumentCandidate[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [initialDateRange] = useState(() => {
-    const dateFrom = searchParams.get('news_date_from') ?? '';
-    const dateTo = searchParams.get('news_date_to') ?? '';
-    return isCalendarDate(dateFrom) && isCalendarDate(dateTo)
-      ? { dateFrom, dateTo }
-      : getDefaultNewsDateRange();
-  });
-  const [dateFrom, setDateFrom] = useState(initialDateRange.dateFrom);
-  const [dateTo, setDateTo] = useState(initialDateRange.dateTo);
-  const [feed, setFeed] = useState<NewsFeedResponse | null>(null);
-  const [articles, setArticles] = useState<NewsArticle[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [canLoadMore, setCanLoadMore] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [searchResult, setSearchResult] = useState<{ query: string; items: NewsInstrumentCandidate[]; error: string | null } | null>(null);
+  const searchQuery = searchText.trim();
+  const matchedSearch = searchResult?.query === searchQuery ? searchResult : null;
+  const suggestions = matchedSearch?.items ?? [];
+  const searching = Boolean(searchQuery && !matchedSearch);
+  const searchError = matchedSearch?.error;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchAnchor = useRef<HTMLDivElement>(null);
+  const searchPopup = useRef<HTMLDivElement>(null);
+  const resultsId = useId();
+  const resultsOpen = searchOpen && suggestions.length > 0;
+
+  const [defaultRange] = useState(getDefaultNewsDateRange);
+  const urlStart = searchParams.get('news_date_from') ?? '';
+  const urlEnd = searchParams.get('news_date_to') ?? '';
+  const dateFrom = isCalendarDate(urlStart) ? urlStart : defaultRange.dateFrom;
+  const dateTo = isCalendarDate(urlEnd) ? urlEnd : defaultRange.dateTo;
+  const feedKey = JSON.stringify([selectedId, selectedSymbol, dateFrom, dateTo]);
+  const [requestedPage, setRequestedPage] = useState({ key: '', page: 1 });
+  const page = requestedPage.key === feedKey ? requestedPage.page : 1;
+  const [feedResult, setFeedResult] = useState<FeedRequestResult | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const dateRangeError = !isValidNewsDateRange(dateFrom, dateTo)
     ? 'Start date must be on or before the end date.'
     : null;
+  const requestKey = JSON.stringify([feedKey, page, reloadToken]);
+  const snapshot = feedResult?.snapshot?.key === feedKey && !dateRangeError ? feedResult.snapshot : null;
+  const feed = snapshot?.response ?? null;
+  const articles = snapshot?.articles ?? [];
+  const loading = !dateRangeError && feedResult?.request !== requestKey;
+  const error = feedResult?.request === requestKey ? feedResult.error : null;
+  const canLoadMore = snapshot && snapshot.page * PAGE_SIZE < snapshot.response.count;
 
   useEffect(() => {
-    const value = searchText.trim();
-    if (!value) {
-      setSuggestions([]);
-      setSearching(false);
-      setSearchError(null);
-      return undefined;
-    }
+    setRequestedPage((current) => current.key === feedKey ? current : { key: feedKey, page: 1 });
+  }, [feedKey]);
+
+  useEffect(() => {
+    if (!searchQuery) return;
     const controller = new AbortController();
-    setSearching(true);
-    setSuggestions([]);
-    setSearchError(null);
     const timer = window.setTimeout(() => {
-      void newsService.search(value, controller.signal)
-        .then((result) => { if (!controller.signal.aborted) setSuggestions(result.items); })
+      void newsService.search(searchQuery, controller.signal)
+        .then((result) => { if (!controller.signal.aborted) setSearchResult({ query: searchQuery, items: result.items, error: null }); })
         .catch((caught: unknown) => {
           if (controller.signal.aborted) return;
-          setSuggestions([]);
-          setSearchError(caught instanceof Error ? caught.message : 'Instrument search failed.');
-        })
-        .finally(() => { if (!controller.signal.aborted) setSearching(false); });
+          setSearchResult({ query: searchQuery, items: [], error: caught instanceof Error ? caught.message : 'Instrument search failed.' });
+        });
     }, 250);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [searchText]);
+  }, [searchQuery]);
 
-  // Changing the instrument or date range starts a new feed, so old headlines
-  // must not linger while the replacement request is in flight.
-  useEffect(() => {
-    setFeed(null);
-    setArticles([]);
-    setCanLoadMore(false);
-  }, [selectedId, selectedSymbol, dateFrom, dateTo]);
+  useLayoutEffect(() => {
+    if (activeIndex >= 0 && resultsOpen) {
+      revealPopoverOption(searchPopup.current, document.getElementById(`${resultsId}-${activeIndex}`));
+    }
+  }, [activeIndex, resultsOpen, resultsId]);
 
   useEffect(() => {
+    if (dateRangeError) return;
     let active = true;
-    const pageSize = 20;
-    setError(null);
-    if (dateRangeError) {
-      setFeed(null);
-      setArticles([]);
-      setCanLoadMore(false);
-      setLoading(false);
-      return () => { active = false; };
-    }
-    if (page === 1) {
-      setLoading(true);
-    } else {
-      setLoading(false);
-    }
+    const filters = { page, pageSize: PAGE_SIZE, dateFrom, dateTo };
     const request = selectedId && selectedSymbol
-      ? newsService.symbolFeed(selectedId, selectedSymbol, { page, pageSize, dateFrom, dateTo })
-      : newsService.generalFeed({ page, pageSize, dateFrom, dateTo });
+      ? newsService.symbolFeed(selectedId, selectedSymbol, filters)
+      : newsService.generalFeed(filters);
     void request.then((result) => {
       if (!active) return;
-      setFeed(result);
-      setArticles((current) => page === 1 ? result.items : [...current, ...result.items]);
-      setCanLoadMore(page * pageSize < result.count);
-      setError(null);
+      setFeedResult((current) => {
+        const existing = page > 1 && current?.snapshot?.key === feedKey ? current.snapshot.articles : [];
+        const ids = new Set(existing.map((article) => article.id));
+        const items = result.items.filter((article) => {
+          if (ids.has(article.id)) return false;
+          ids.add(article.id);
+          return true;
+        });
+        return { request: requestKey, snapshot: { key: feedKey, response: result, articles: [...existing, ...items], page }, error: null };
+      });
     }).catch((caught: unknown) => {
       if (!active) return;
-      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : 'News could not be loaded.');
-    }).finally(() => { if (active) setLoading(false); });
+      setFeedResult((current) => ({ request: requestKey, snapshot: current?.snapshot ?? null,
+        error: caught instanceof Error ? caught.message : 'News could not be loaded.' }));
+    });
     return () => { active = false; };
-  }, [selectedId, selectedSymbol, dateFrom, dateTo, dateRangeError, page, reloadToken]);
+  }, [selectedId, selectedSymbol, dateFrom, dateTo, dateRangeError, page, feedKey, requestKey]);
 
   // Keep the first page live without disturbing pagination the user is reading.
   useEffect(() => {
-    if (page !== 1 || dateRangeError) return undefined;
-    const timer = window.setInterval(() => setReloadToken((value) => value + 1), 10_000);
-    return () => window.clearInterval(timer);
-  }, [page, dateRangeError]);
+    if (page !== 1 || dateRangeError || loading) return;
+    const timer = window.setTimeout(() => setReloadToken((value) => value + 1), NEWS_REFRESH_MS);
+    return () => window.clearTimeout(timer);
+  }, [page, dateRangeError, loading, requestKey]);
 
-  const selectedInstrument = feed?.instrument;
-  const heading = useMemo(() => selectedInstrument?.name || selectedSymbol || 'Market feed', [selectedInstrument?.name, selectedSymbol]);
+  const heading = feed?.instrument?.name || selectedSymbol;
 
   function selectInstrument(candidate: NewsInstrumentCandidate) {
-    setSearchText('');
-    setSuggestions([]);
-    setPage(1);
+    clearSearch();
+    setRequestedPage({ key: '', page: 1 });
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       next.set('news_instrument_id', candidate.instrument_id);
@@ -195,7 +209,7 @@ export function NewsPage() {
   }
 
   function clearSelection() {
-    setPage(1);
+    setRequestedPage({ key: '', page: 1 });
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       next.delete('news_instrument_id');
@@ -206,14 +220,23 @@ export function NewsPage() {
 
   function clearSearch() {
     setSearchText('');
-    setSuggestions([]);
-    setSearchError(null);
+    setSearchResult(null);
+    dismissSearch();
+    searchInput.current?.focus({ preventScroll: true });
+  }
+
+  function dismissSearch() {
+    setSearchOpen(false);
+    setActiveIndex(-1);
+  }
+
+  function requestPage(next: number) {
+    setRequestedPage({ key: feedKey, page: next });
+    setReloadToken((value) => value + 1);
   }
 
   function updateDateRange(field: 'news_date_from' | 'news_date_to', value: string) {
-    setPage(1);
-    if (field === 'news_date_from') setDateFrom(value);
-    else setDateTo(value);
+    setRequestedPage({ key: '', page: 1 });
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
       if (value) next.set(field, value);
@@ -223,59 +246,58 @@ export function NewsPage() {
   }
 
   return (
-    <div className="app-page min-w-0 text-terminal-text">
-      <header className="mb-4 border-b border-terminal-border pb-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <p className="mb-1 text-2xs font-semibold uppercase tracking-[0.22em] text-terminal-accent">
-              Yahoo Finance · News Intelligence
-            </p>
-            <h1 className="text-xl font-semibold tracking-tight text-terminal-text">News</h1>
-            <p className="mt-1 max-w-2xl text-xs text-terminal-muted">
-              Company and instrument headlines from Yahoo Finance, with original publisher links.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-          <Button size="sm" variant="secondary" icon="refresh" loading={loading} disabled={Boolean(dateRangeError)}
-            onClick={() => { setPage(1); setReloadToken(value => value + 1); }}>
-            Refresh News
-          </Button>
-          <div className="text-right text-2xs text-terminal-muted">
-            <div>
-              {feed?.last_updated
-                ? `Updated ${timeLabel(feed.last_updated)}`
-                : feed?.last_successful_refresh
-                  ? `Updated ${timeLabel(feed.last_successful_refresh)}`
-                  : 'Waiting for Yahoo Finance cache'}
-            </div>
-            {feed?.stale ? <div className="mt-1 text-terminal-amber">Showing cached / refreshing data</div> : null}
-          </div>
-          </div>
-        </div>
-
-        <div className="mt-4 grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
+    <div className="app-page workstation-page text-terminal-text">
+      <PageHeader title="News" subtitle="Yahoo Finance" actions={
+        <Button size="sm" variant="secondary" icon="refresh" loading={loading && page === 1} disabled={Boolean(dateRangeError)}
+          onClick={() => requestPage(1)}>
+          Refresh News
+        </Button>
+      } />
+      <div className="mb-3 border-b border-terminal-border pb-2" role="region" aria-label="News filters">
+        <div className="grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div className="relative">
             <label className="sr-only" htmlFor="news-instrument-search">Search supported instruments</label>
-            <div className="flex h-9 items-center gap-2 rounded-md border border-terminal-border bg-terminal-panelAlt px-2.5 transition-colors focus-within:border-terminal-accent focus-within:ring-1 focus-within:ring-terminal-accent">
+            <div ref={searchAnchor} className="flex h-9 items-center gap-2 rounded-md border border-terminal-border bg-terminal-input px-2.5 transition-colors focus-within:border-terminal-accent focus-within:ring-1 focus-within:ring-terminal-accent">
               <Icon name="search" size={14} className="shrink-0 text-terminal-muted" />
               <input
                 id="news-instrument-search"
+                ref={searchInput}
                 value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
+                onChange={(event) => {
+                  setSearchText(event.target.value);
+                  setSearchOpen(true);
+                  setActiveIndex(-1);
+                }}
+                onFocus={() => setSearchOpen(true)}
+                onBlur={dismissSearch}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') {
-                    clearSearch();
+                    if (searchOpen) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      dismissSearch();
+                    }
+                  } else if (suggestions.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                    event.preventDefault();
+                    setSearchOpen(true);
+                    setActiveIndex((index) => event.key === 'ArrowDown'
+                      ? (index + 1) % suggestions.length
+                      : index <= 0 ? suggestions.length - 1 : index - 1);
+                  } else if (event.key === 'Enter' && resultsOpen && suggestions[activeIndex]) {
+                    event.preventDefault();
+                    selectInstrument(suggestions[activeIndex]);
                   }
                 }}
-                placeholder="Search ticker or company · AAPL, RELIANCE.NS, BTC-USD"
+                placeholder="Search ticker or company"
                 autoComplete="off"
                 className="min-w-0 flex-1 bg-transparent text-xs text-terminal-text outline-none placeholder:text-terminal-muted/70"
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={suggestions.length > 0}
-                aria-controls="news-search-results"
+                aria-expanded={resultsOpen}
+                aria-controls={resultsId}
+                aria-activedescendant={resultsOpen && activeIndex >= 0 ? `${resultsId}-${activeIndex}` : undefined}
               />
-              {searching ? <span className="shrink-0 text-2xs text-terminal-muted">Searching…</span> : null}
+              {searching ? <span className="sr-only" role="status">Searching…</span> : null}
               {searchText ? (
                 <button
                   type="button"
@@ -287,20 +309,28 @@ export function NewsPage() {
                 </button>
               ) : null}
             </div>
-            {suggestions.length > 0 ? (
-              <div
-                id="news-search-results"
+              <AnchoredPopover
+                ref={searchPopup}
+                anchorRef={searchAnchor}
+                open={resultsOpen}
+                onDismiss={dismissSearch}
+                matchAnchorWidth
+                minWidth={200}
+                id={resultsId}
                 role="listbox"
-                className="absolute z-40 mt-1.5 max-h-80 w-full overflow-y-auto rounded-md border border-terminal-border bg-terminal-panel p-1"
+                aria-label="Supported instruments"
               >
-                {suggestions.map((candidate) => (
+                {suggestions.map((candidate, index) => (
                   <button
                     key={candidate.instrument_id}
+                    id={`${resultsId}-${index}`}
                     type="button"
+                    tabIndex={-1}
                     role="option"
-                    aria-selected={false}
+                    aria-selected={index === activeIndex}
+                    onPointerDown={(event) => event.preventDefault()}
                     onClick={() => selectInstrument(candidate)}
-                    className="flex w-full items-center justify-between gap-3 rounded px-2.5 py-2 text-left transition-colors hover:bg-terminal-hover"
+                    className="flex w-full items-center justify-between gap-3 rounded px-2.5 py-2 text-left transition-colors hover:bg-terminal-hover aria-selected:bg-terminal-selected"
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-semibold text-terminal-text">{candidate.name}</span>
@@ -310,14 +340,7 @@ export function NewsPage() {
                     </span>
                   </button>
                 ))}
-              </div>
-            ) : null}
-            {searchError ? <p role="status" className="mt-1 px-1 text-2xs text-terminal-amber">{searchError}</p> : null}
-            {searchText.trim() && !searching && !searchError && suggestions.length === 0 ? (
-              <p role="status" className="mt-1 px-1 text-2xs text-terminal-muted">
-                No matching Yahoo Finance listings are supported by Tradely.
-              </p>
-            ) : null}
+              </AnchoredPopover>
           </div>
 
           <div className="flex flex-wrap items-end gap-2">
@@ -325,36 +348,39 @@ export function NewsPage() {
             <DateField label="To" value={dateTo} onChange={value => updateDateRange('news_date_to', value)} />
           </div>
         </div>
-      </header>
+        <div className="mt-1.5 min-h-4 text-2xs text-terminal-muted" role="status">
+          {searchOpen && searchError ? <span className="text-terminal-amber">{searchError}</span> :
+            searchOpen && searchQuery && !searching && suggestions.length === 0 ? 'No supported Yahoo Finance listings match.' : null}
+        </div>
+      </div>
 
-      {selectedId ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-terminal-border bg-terminal-panel px-3 py-2.5">
+      <section className="panel-surface" aria-label="Yahoo Finance news articles">
+        <header className="workstation-toolbar">
           <div className="min-w-0">
-            <div className="text-2xs font-semibold uppercase tracking-[0.18em] text-terminal-muted">Selected instrument</div>
-            <div className="mt-0.5 truncate text-sm font-semibold text-terminal-text">
-              {heading}
-              <span className="ml-1 text-xs font-medium text-terminal-accent">{selectedSymbol}</span>
-            </div>
+            <h2 className="truncate text-xs font-semibold text-terminal-text">
+              {selectedId ? heading : 'Market feed'}
+              {selectedId && heading !== selectedSymbol ? <span className="ml-1.5 font-medium text-terminal-accent">{selectedSymbol}</span> : null}
+            </h2>
+            <p className="text-2xs text-terminal-muted">{selectedId ? 'Instrument headlines' : feed?.coverage || 'Watchlist headlines'}</p>
           </div>
-          <Button size="sm" variant="secondary" onClick={clearSelection}>
-            Back to general feed
-          </Button>
-        </div>
-      ) : (
-        <div className="mb-3 flex items-start gap-2 text-2xs leading-relaxed text-terminal-muted">
-          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-terminal-accent" />
-          {feed?.coverage || 'Yahoo Finance Headlines For Watchlist Tickers'}
-        </div>
-      )}
-
-      <section className="panel-surface px-3 sm:px-4" aria-label="Yahoo Finance news articles">
+          <div className="flex flex-wrap justify-end gap-2">
+            <p className="num self-center text-right text-2xs text-terminal-muted">
+              {feed?.stale ? <span className="mr-2 text-terminal-amber">Cached</span> : null}
+              {feed?.last_updated || feed?.last_successful_refresh
+                ? `Updated ${timeLabel(feed.last_updated ?? feed.last_successful_refresh ?? null)}`
+                : loading ? 'Loading headlines…' : null}
+            </p>
+            {selectedId ? <Button size="sm" variant="ghost" onClick={clearSelection}>Back to general feed</Button> : null}
+          </div>
+        </header>
+        <div className="px-3 sm:px-4">
         {dateRangeError ? (
           <div role="alert" className="py-12 text-center text-sm text-terminal-amber">{dateRangeError}</div>
-        ) : loading && articles.length === 0 ? (
+        ) : loading && !snapshot ? (
           <div aria-label="Loading news" className="space-y-3 py-4">
             {[1, 2, 3, 4].map((item) => (
               <div key={item} className="flex gap-3 border-b border-terminal-borderSoft pb-3">
-                <div className="skeleton-block h-[72px] w-[104px] rounded-md" />
+                <div className="skeleton-block news-thumbnail" />
                 <div className="flex-1 space-y-2 py-1">
                   <div className="skeleton-block h-2 w-1/4" />
                   <div className="skeleton-block h-4 w-4/5" />
@@ -372,7 +398,7 @@ export function NewsPage() {
               size="sm"
               variant="secondary"
               icon="refresh"
-              onClick={() => { setPage(1); setFeed(null); setReloadToken((value) => value + 1); }}
+              onClick={() => requestPage(1)}
             >
               Retry
             </Button>
@@ -389,7 +415,7 @@ export function NewsPage() {
                 size="sm"
                 variant="secondary"
                 icon="refresh"
-                onClick={() => { setPage(1); setFeed(null); setReloadToken((value) => value + 1); }}
+                onClick={() => requestPage(1)}
               >
                 Retry
               </Button>
@@ -408,7 +434,7 @@ export function NewsPage() {
                 <Button
                   variant="secondary"
                   loading={loading}
-                  onClick={() => setPage((current) => current + 1)}
+                  onClick={() => requestPage(snapshot.page + 1)}
                 >
                   Load more headlines
                 </Button>
@@ -416,10 +442,8 @@ export function NewsPage() {
             ) : null}
           </>
         )}
+        </div>
       </section>
-      <p className="mt-3 text-2xs leading-relaxed text-terminal-muted">
-        Headlines and excerpts are supplied by Yahoo Finance and their publishers. Article links open the original publisher page; Tradely does not reproduce full articles.
-      </p>
     </div>
   );
 }

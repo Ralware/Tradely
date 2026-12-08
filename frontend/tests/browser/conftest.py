@@ -16,7 +16,18 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture(scope="session")
-def site(tmp_path_factory):
+def write_window():
+    return {"offset": 0}
+
+
+@pytest.fixture(autouse=True)
+def independent_write_window(write_window):
+    # Each browser case starts in its own rate-limit window even though FastAPI and SQLite are shared.
+    write_window["offset"] += 61
+
+
+@pytest.fixture(scope="session")
+def site(tmp_path_factory, write_window):
     if not (ROOT / "frontend/dist/index.html").exists():
         pytest.fail("Build the frontend before running browser tests")
     folder = tmp_path_factory.mktemp("tradely-browser")
@@ -30,7 +41,11 @@ def site(tmp_path_factory):
         }.items():
             patch.setenv(key, value)
 
+        from app.core.local_access import LocalAccessMiddleware
         from app.main import app
+
+        access = next(middleware for middleware in app.user_middleware if middleware.cls is LocalAccessMiddleware)
+        patch.setitem(access.kwargs, "monotonic", lambda: time.monotonic() + write_window["offset"])
         assert Path(app.state.db.file_path).resolve() == (folder / "browser.sqlite3").resolve()
         market = app.state.market_service
 

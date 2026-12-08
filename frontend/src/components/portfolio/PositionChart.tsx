@@ -1,5 +1,5 @@
 import tokens from '../../styles/tokens.json';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   CandlestickSeries,
   ColorType,
@@ -12,6 +12,7 @@ import {
   type Time,
   type IChartApi,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
 } from 'lightweight-charts';
 import { directionLabel, positionActivity } from '../../utils/positionTerminology';
 import type { Candle, Transaction } from '../../types/api';
@@ -20,12 +21,16 @@ import { EmptyState } from '../common/States';
 
 export function PositionChart({ candles, transactions, marketPrice, height = 300 }: { candles: Candle[]; transactions: Transaction[]; marketPrice: number | null; height?: number }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const priceLine = useRef<IPriceLine | null>(null);
+  const fitted = useRef(false);
+  const hasCandles = candles.length !== 0;
 
   useEffect(() => {
     const element = containerRef.current;
-    if (!element || candles.length === 0) return;
+    if (!element || !hasCandles) return;
 
     const chart: IChartApi = createChart(element, {
       autoSize: true,
@@ -47,21 +52,45 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
     });
 
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, {
-      upColor: '#268bff', downColor: '#f2f2f2', borderVisible: false,
-      wickUpColor: '#268bff', wickDownColor: '#f2f2f2', priceLineVisible: false,
+      upColor: tokens.chart.positionCandleUp, downColor: tokens.chart.positionCandleDown, borderVisible: false,
+      wickUpColor: tokens.chart.positionCandleUp, wickDownColor: tokens.chart.positionCandleDown, priceLineVisible: false,
     });
-    const data = candles.flatMap((candle) => {
+    chartRef.current = chart;
+    seriesRef.current = series;
+    markersRef.current = createSeriesMarkers(series, []);
+    return () => {
+      priceLine.current = null;
+      seriesRef.current = null;
+      chartRef.current = null;
+      markersRef.current = null;
+      fitted.current = false;
+      chart.remove();
+    };
+  }, [hasCandles]);
+
+  const data = useMemo(() => candles.flatMap((candle) => {
       const seconds = parseTimestampToEpochSeconds(candle.timestamp);
       if (seconds === null) return [];
-      const color = candle.close > candle.open ? '#268bff' : candle.close < candle.open ? '#f2f2f2' : '#929292';
+      const color = candle.close > candle.open ? tokens.chart.positionCandleUp : candle.close < candle.open ? tokens.chart.positionCandleDown : tokens.chart.candleNeutral;
       return [{
-        time: seconds as never,
+        time: seconds as Time,
         open: candle.open, high: candle.high, low: candle.low, close: candle.close,
         color, borderColor: color, wickColor: color,
       }];
-    });
-    seriesRef.current = series;
+  }), [candles]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    const scale = chartRef.current?.timeScale();
+    if (!series || !scale) return;
+    const range = fitted.current ? scale.getVisibleRange() : null;
     series.setData(data);
+    if (range) scale.setVisibleRange(range);
+    else if (data.length) scale.fitContent();
+    fitted.current = data.length > 0;
+  }, [data]);
+
+  useEffect(() => {
     const days = new Map(data.map(candle => [new Date(Number(candle.time) * 1000).toISOString().slice(0, 10), candle.time as Time]));
     const markers = transactions.flatMap((transaction): SeriesMarker<Time>[] => {
       const timestamp = parseTimestampToEpochSeconds(transaction.trade_time);
@@ -73,17 +102,11 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
         time, position: close ? 'aboveBar' : 'belowBar',
         shape: close ? 'circle' : direction === 'LONG' ? 'arrowUp' : 'arrowDown',
         text: `${action} ${directionLabel(direction)}`,
-        color: direction === 'LONG' ? '#22c55e' : '#ef4444',
+        color: direction === 'LONG' ? tokens.colors.green : tokens.colors.red,
       }];
     });
-    createSeriesMarkers(series, markers.sort((left, right) => Number(left.time) - Number(right.time)));
-    chart.timeScale().fitContent();
-    return () => {
-      priceLine.current = null;
-      seriesRef.current = null;
-      chart.remove();
-    };
-  }, [candles, transactions]);
+    markersRef.current?.setMarkers(markers.sort((left, right) => Number(left.time) - Number(right.time)));
+  }, [data, transactions]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -96,9 +119,9 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
     } else {
       priceLine.current = series.createPriceLine({ price: marketPrice, title: 'Market Price', lineStyle: LineStyle.Dashed });
     }
-  }, [marketPrice, candles, transactions]);
+  }, [marketPrice, hasCandles]);
 
-  if (candles.length === 0) {
+  if (!hasCandles) {
     return <EmptyState title="No Price History" description="Candles are unavailable for this instrument." icon="chart" />;
   }
   return <div ref={containerRef} style={{ height }} className="w-full" aria-label="Price Chart" />;

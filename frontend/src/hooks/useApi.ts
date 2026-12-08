@@ -198,5 +198,6 @@ export function useApi<T>(
   }, []);
 
   const revalidate = useCallback(() => setReloadToken((token) => token + 1), []);
-  return { revalidate, data, loading, error, refreshing: loading && data !== null, isPreviousData, reload };
+  const refreshing = enabled && requestMatchesKey && state.loading && data !== null;
+  return { revalidate, data, loading, error, refreshing, isPreviousData, reload };
 }

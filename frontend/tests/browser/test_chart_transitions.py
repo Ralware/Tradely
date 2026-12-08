@@ -156,3 +156,77 @@ def test_saved_historical_viewport_survives_switch_and_wheel_interaction(page, s
     expect(chart_summary(page, "1 Week")).to_be_visible()
     expect(plot.locator(".chart-transition-cover")).to_have_count(0)
     assert abs(page.evaluate(chart_range)["to"] - saved["to"]) < .1
+
+
+def test_instrument_switch_hides_previous_prices_and_keeps_chart_mounted(page, site):
+    instrument = "crypto:BINANCE:BTCUSDT"
+    assert page.request.post(site + "/api/watchlist", data={"instrument_id": instrument}).ok
+    page.add_init_script("""(() => {
+      const fetchNative = window.fetch;
+      const held = new Promise(resolve => { window.releaseInstrument = resolve; });
+      window.fetch = async (...args) => {
+        const endpoint = decodeURIComponent(String(args[0]));
+        if (endpoint.endsWith('/instruments/crypto:BINANCE:BTCUSDT') ||
+            endpoint.includes('/analytics/on-demand/crypto:BINANCE:BTCUSDT/')) await held;
+        return await fetchNative(...args);
+      };
+    })();""")
+    page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3AETHUSDT")
+    expect(chart_summary(page, "1 Day")).to_be_visible(timeout=15_000)
+    plot = page.get_by_label("Price chart", exact=True)
+    plot.evaluate("node => { window.instrumentCanvas = node.querySelector('canvas'); }")
+    legend = page.get_by_role("group", name="Candle and indicator values")
+    expect(legend).to_contain_text("O ")
+    rail = page.get_by_role("complementary", name="Analytics watchlist")
+    rail.get_by_role("button", name="Open analysis for BTCUSDT").click()
+    expect(page.get_by_role("heading", name="BTCUSDT", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="ETHUSDT", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Loading BTCUSDT · 1 Day", exact=True)).to_be_visible()
+    expect(chart_summary(page, "1 Day")).to_have_count(0)
+    expect(legend).to_have_text("")
+    assert plot.evaluate("node => window.instrumentCanvas === node.querySelector('canvas')")
+    page.evaluate("window.releaseInstrument()")
+    expect(chart_summary(page, "1 Day")).to_be_visible(timeout=15_000)
+    expect(legend).to_contain_text("O ")
+    assert plot.evaluate("node => window.instrumentCanvas === node.querySelector('canvas')")
+
+
+def test_watchlist_resize_and_drawer_preserve_chart_canvas(page, site):
+    page.emulate_media(reduced_motion="no-preference")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3AETHUSDT")
+    expect(chart_summary(page, "1 Day")).to_be_visible(timeout=15_000)
+    plot = page.get_by_label("Price chart", exact=True)
+    plot.evaluate("node => { window.resizeCanvas = node.querySelector('canvas'); }")
+    divider = page.get_by_role("separator", name="Resize analytics watchlist")
+    divider.focus()
+    divider.press("End")
+    expect(divider).to_have_attribute("aria-valuenow", "400")
+    divider.press("Home")
+    expect(divider).to_have_attribute("aria-valuenow", "240")
+    page.wait_for_function("document.querySelector('.tv-watchlist-rail').getBoundingClientRect().width === 240")
+    initial = plot.bounding_box()
+    handle = divider.bounding_box()
+    assert initial and handle
+    page.mouse.move(handle["x"] + 2, handle["y"] + 120)
+    page.mouse.down()
+    page.mouse.move(handle["x"] - 58, handle["y"] + 120, steps=8)
+    page.mouse.up()
+    expect(divider).to_have_attribute("aria-valuenow", "300")
+    assert plot.bounding_box()["width"] < initial["width"]
+    page.get_by_role("button", name="Collapse watchlist").click()
+    page.get_by_role("button", name="Expand watchlist").click()
+    expect(divider).to_have_attribute("aria-valuenow", "300")
+    expect(chart_summary(page, "1 Day")).to_be_visible()
+    assert plot.evaluate("node => window.resizeCanvas === node.querySelector('canvas')")
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    opener = page.get_by_role("button", name="Watchlist", exact=True).filter(visible=True).first
+    opener.press("Enter")
+    drawer = page.get_by_role("dialog", name="Watchlist", exact=True)
+    expect(drawer).to_be_visible()
+    expect(drawer.get_by_role("button", name="Close Drawer")).to_be_focused()
+    drawer.get_by_role("button", name="Close Drawer").press("Escape")
+    expect(drawer).to_have_count(0)
+    expect(opener).to_be_focused()
+    assert plot.evaluate("node => window.resizeCanvas === node.querySelector('canvas')")

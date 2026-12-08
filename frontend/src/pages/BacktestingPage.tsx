@@ -14,6 +14,7 @@ import { Stat } from '../components/common/Stat';
 import { TimeSeriesChart } from '../components/charts/TimeSeriesChart';
 import type { TimeSeriesPoint } from '../components/charts/TimeSeriesChart';
 import { TradesTable } from '../components/tables/TradesTable';
+import '../styles/workspaces.css';
 
 const DEFAULT_STRATEGY: StrategyConfig = {
   sma_fast_period: 50, sma_slow_period: 200, rsi_period: 14, rsi_threshold: 50,
@@ -100,7 +101,7 @@ export function BacktestingPage() {
   });
   const [presetName, setPresetName] = useState('');
   const [comparisons, setComparisons] = useState<BacktestResult[]>([]);
-  const [editorOpen, setEditorOpen] = useState(true);
+  const [configurationOpen, setConfigurationOpen] = useState(true);
   const strategyErrors = useMemo(() => {
     const errors: Partial<Record<keyof StrategyConfig, string>> = {};
     STRATEGY_FIELDS.forEach((field) => {
@@ -114,6 +115,7 @@ export function BacktestingPage() {
 
   const [result, setResult] = useState<BacktestResult | null>(() => comparisons[comparisons.length - 1] ?? null);
   const [loading, setLoading] = useState(false);
+  const [runningLabel, setRunningLabel] = useState('');
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -182,6 +184,7 @@ export function BacktestingPage() {
 
     const controller = new AbortController();
     pending.current = controller;
+    setRunningLabel(`${instrument.symbol} · ${interval.toUpperCase()}`);
     setLoading(true);
     try {
       const completed = await backtestService.run(payload, controller.signal);
@@ -243,18 +246,27 @@ export function BacktestingPage() {
         JSON.stringify(comparisons[1].execution_assumptions));
 
   return (
-    <div className="app-page">
-      <PageHeader title="Backtesting" subtitle={`Research workspace · Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Costs included`} />
+    <div className="app-page workstation-page">
+      <PageHeader title="Backtesting" subtitle="Trend breakout" />
 
       <Card
         className="mb-3"
         title="Backtest Configuration"
-        subtitle={`Trend breakout · ${BACKTEST_INTERVALS.find((item) => item.value === interval)?.label ?? interval} candles · Maximum available completed candles · Execution costs included`}
+        subtitle="Completed candles · Modeled execution costs"
+        actions={<Button type="button" variant="ghost" aria-controls="backtest-configuration-fields" aria-expanded={configurationOpen}
+          icon={configurationOpen ? 'chevronUp' : 'chevronDown'} onClick={() => setConfigurationOpen((current) => !current)}>
+          {configurationOpen ? 'Hide configuration' : 'Show configuration'}
+        </Button>}
       >
         <form onSubmit={runBacktest} className="space-y-3" onInvalid={(event) => {
           event.preventDefault();
-          if (event.target instanceof HTMLInputElement) setError(event.target.validationMessage);
+          if (event.target instanceof HTMLInputElement) {
+            setConfigurationOpen(true);
+            setError(event.target.validationMessage);
+          }
         }}>
+          <div id="backtest-configuration-fields" className="backtest-disclosure-body" data-expanded={configurationOpen} inert={!configurationOpen}>
+          <div className="space-y-3">
           <div className="border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wide text-terminal-muted">
             Instrument, Timeframe &amp; Execution Assumptions
           </div>
@@ -341,11 +353,7 @@ export function BacktestingPage() {
               onChange={(event) => setMaxPositionPercent(event.target.value)}
             />
           </div>
-          <details
-            open={editorOpen}
-            onToggle={(event) => setEditorOpen(event.currentTarget.open)}
-            className="group rounded-md border border-terminal-border bg-terminal-panel"
-          >
+          <details className="backtest-disclosure group rounded-sm border border-terminal-border bg-terminal-panel">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text [&::-webkit-details-marker]:hidden">
               <span>
                 Strategy Configuration{' '}
@@ -365,7 +373,7 @@ export function BacktestingPage() {
               {(['Trend', 'Momentum', 'Volatility', 'Entry and Exit'] as const).map((section, sectionIndex) => {
                 const ranges = [[0, 2], [2, 6], [6, 9], [9, 13]][sectionIndex];
                 return (
-                  <details key={section} open className="group/section rounded-md border border-terminal-border/70 p-2">
+                  <details key={section} open className="backtest-disclosure group/section rounded-sm border border-terminal-border/70 p-2">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-2xs font-semibold uppercase tracking-wide text-terminal-muted [&::-webkit-details-marker]:hidden">
                       {section}
                       <Icon
@@ -470,13 +478,13 @@ export function BacktestingPage() {
               ) : null}
             </div>
           </details>
-          <div className="flex flex-wrap items-center gap-2">
+          </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-terminal-border pt-3">
             <Button type="submit" variant="primary" icon="flask" loading={loading} disabled={!instrument}>
               Run Backtest
             </Button>
-            <span className="text-2xs text-terminal-muted">
-              Each run fetches fresh history and uses completed candles only.
-            </span>
+            <span className="min-h-4 text-2xs text-terminal-muted" role="status">{loading ? `Running ${runningLabel}…` : null}</span>
           </div>
         </form>
 
@@ -484,7 +492,6 @@ export function BacktestingPage() {
       </Card>
 
       {storageWarning && <Notice tone="warning">{storageWarning}</Notice>}
-      {loading && result && <Notice>Running backtest. Showing the previous result.</Notice>}
       {loading && !result ? (
         <Card>
           <EmptyState title="Running Backtest" description="Fetching history and replaying the strategy." icon="flask" />
@@ -492,28 +499,67 @@ export function BacktestingPage() {
       ) : result ? (
         <div className="space-y-3">
           {result.data_quality_warning ? <Notice tone="warning">{result.data_quality_warning}</Notice> : null}
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <Card title={loading ? 'Previous backtest result' : 'Backtest result'}
+            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source}`} padded={false}>
+          <div className="backtest-summary grid divide-y divide-terminal-border sm:grid-cols-2 xl:grid-cols-5 xl:divide-x xl:divide-y-0">
             <Stat
               label="Net Return"
               value={formatPercent(result.net_return_pct, 2, true)}
               tone={result.net_return_pct > 0 ? 'positive' : result.net_return_pct < 0 ? 'negative' : 'neutral'}
               hint={`Final Equity ${formatNumber(result.final_equity, 2)}`}
             />
+            <Stat label="Net P/L" value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} hint="After modeled execution costs" />
+            <Stat label="Max Drawdown" value={formatPercent(result.max_drawdown_pct)} tone="negative" />
             <Stat label="Trades" value={String(result.trade_count)} hint={`Win Rate ${formatPercent(result.win_rate_pct)}`} />
+            <Stat label="Net Profit Factor" value={profitFactor} />
+          </div>
+          </Card>
+
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
+            <Card
+              className="xl:col-span-7"
+              title="Equity Curve"
+              subtitle={`${result.strategy} · ${
+                result.direction_mode === 'short_only'
+                  ? 'Short Only'
+                  : result.direction_mode === 'long_short'
+                    ? 'Long + Short'
+                    : 'Long Only'
+              } · ${result.strategy_version}`}
+            >
+              <TimeSeriesChart
+                points={equityPoints}
+                height={240}
+                color="#1685ff"
+                baseline={result.initial_capital}
+                valueFormatter={(value) => formatNumber(value, 2)}
+                ariaLabel="Backtest Equity Curve"
+              />
+            </Card>
+            <Card className="xl:col-span-5" title="Drawdown" subtitle="From the equity curve">
+              <TimeSeriesChart
+                points={drawdownPoints}
+                height={240}
+                color="#f04452"
+                baseline={0}
+                valueFormatter={(value) => `${formatNumber(value, 2)}%`}
+                ariaLabel="Backtest Drawdown Curve"
+              />
+            </Card>
+          </div>
+
+          <details className="backtest-disclosure group panel-surface">
+          <summary className="flex cursor-pointer items-center justify-between px-3 py-2.5 text-xs font-semibold hover:bg-terminal-hover">
+            Performance and execution metrics
+            <Icon name="chevronDown" size={13} className="text-terminal-muted transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="backtest-secondary-metrics grid gap-1 p-2 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Gross P/L" value={formatNumber(result.gross_pnl, 2)} />
             <Stat label="Maker Fees" value={formatNumber(result.total_maker_fees, 2)} hint="No passive orders in this strategy" />
             <Stat label="Taker Fees" value={formatNumber(result.total_taker_fees, 2)} />
             <Stat label="Total Fees" value={formatNumber(result.total_fees, 2)} />
-            <Stat label="Net P/L" value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} hint="After modeled execution costs" />
             <Stat label="Average Winner" value={formatNumber(result.average_winning_trade, 2)} hint="Net of costs" />
             <Stat label="Average Loser" value={formatNumber(result.average_losing_trade, 2)} hint="Net of costs" />
-            <Stat label="Net Profit Factor" value={profitFactor} hint="Net gains divided by net losses" />
-            <Stat
-              label="Max Drawdown"
-              value={formatPercent(result.max_drawdown_pct)}
-              tone="negative"
-              hint="Backend Computed"
-            />
             <Stat
               label="Expectancy per Trade"
               value={formatNumber(result.expectancy_per_trade, 2)}
@@ -535,39 +581,7 @@ export function BacktestingPage() {
               hint={result.data_adjusted === true ? 'Adjusted Data' : result.data_adjusted === false ? 'Unadjusted Data' : 'Adjustment status unknown'}
             />
           </div>
-
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
-            <Card
-              className="xl:col-span-7"
-              title="Equity Curve"
-              subtitle={`${result.strategy} · ${
-                result.direction_mode === 'short_only'
-                  ? 'Short Only'
-                  : result.direction_mode === 'long_short'
-                    ? 'Long + Short'
-                    : 'Long Only'
-              } · ${result.strategy_version} · ${result.source}`}
-            >
-              <TimeSeriesChart
-                points={equityPoints}
-                height={240}
-                color="#268bff"
-                baseline={result.initial_capital}
-                valueFormatter={(value) => formatNumber(value, 2)}
-                ariaLabel="Backtest Equity Curve"
-              />
-            </Card>
-            <Card className="xl:col-span-5" title="Drawdown" subtitle="Derived from Backend Equity Points">
-              <TimeSeriesChart
-                points={drawdownPoints}
-                height={240}
-                color="#f04444"
-                baseline={0}
-                valueFormatter={(value) => `${formatNumber(value, 2)}%`}
-                ariaLabel="Backtest Drawdown Curve"
-              />
-            </Card>
-          </div>
+          </details>
 
           <Card title="Trades" subtitle={`${result.symbol} · ${result.trade_count} Round Trips`}>
             <TradesTable trades={result.trades} />

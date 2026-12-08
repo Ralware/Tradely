@@ -1,59 +1,86 @@
-import { useEffect, useId, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useId, useRef, useState } from 'react';
+import { AnchoredPopover } from './AnchoredPopover';
 
-/** Shared tooltip surface for data-tooltip annotations, including dense table cells. */
+function tooltipTarget(target: EventTarget | null) {
+  return target instanceof Element ? target.closest<HTMLElement>('[data-tooltip]') : null;
+}
+
+/** Shared tooltip for compact controls and dense table cells. */
 export function TooltipLayer() {
   const id = useId();
-  const [tip, setTip] = useState<{ text: string; x: number; y: number; above: boolean; container: Element } | null>(null);
+  const [tip, setTip] = useState<{ text: string; anchor: HTMLElement; right: boolean; shown: boolean } | null>(null);
+  const clear = useRef<() => void>(() => {});
+
   useEffect(() => {
-    let target: HTMLElement | null = null;
-    let previousDescription: string | null = null;
-    function hide() {
-      if (target) {
-        if (previousDescription) target.setAttribute('aria-describedby', previousDescription);
-        else target.removeAttribute('aria-describedby');
+    let hovered: HTMLElement | null = null;
+    let focused: HTMLElement | null = null;
+    let described: HTMLElement | null = null;
+    let text = '';
+    const tooltipLabel = new MutationObserver(() => reconcile());
+
+    function release() {
+      tooltipLabel.disconnect();
+      if (!described) return;
+      const ids = described.getAttribute('aria-describedby')?.split(/\s+/).filter(token => token !== id) ?? [];
+      if (ids.length) described.setAttribute('aria-describedby', ids.join(' '));
+      else described.removeAttribute('aria-describedby');
+      described = null;
+    }
+
+    function reconcile() {
+      const anchor = hovered ?? focused;
+      const next = anchor?.dataset.tooltip ?? '';
+      if (described === anchor && text === next) return;
+      release();
+      text = next;
+      if (!anchor || !next) {
+        setTip(tip => tip?.shown ? { ...tip, shown: false } : tip);
+        return;
       }
-      target = null;
-      setTip(null);
+      described = anchor;
+      anchor.setAttribute('aria-describedby', [anchor.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
+      tooltipLabel.observe(anchor, { attributes: true, attributeFilter: ['data-tooltip'] });
+      setTip({ text: next, anchor, right: anchor.dataset.tooltipSide === 'right', shown: true });
     }
-    function show(event: Event) {
-      const next = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-tooltip]') : null;
-      if (next === target) return;
-      hide();
-      const text = next?.dataset.tooltip;
-      if (!next || !text) return;
-      target = next;
-      previousDescription = next.getAttribute('aria-describedby');
-      next.setAttribute('aria-describedby', [previousDescription, id].filter(Boolean).join(' '));
-      const box = next.getBoundingClientRect();
-      const width = Math.min(280, window.innerWidth - 16);
-      const above = box.top > 100;
-      setTip({
-        text, x: Math.max(width / 2 + 8, Math.min(window.innerWidth - width / 2 - 8, box.left + box.width / 2)),
-        y: above ? box.top - 6 : box.bottom + 6, above,
-        container: next.closest('dialog[open]') ?? document.body,
-      });
+
+    function onPointerOver(event: PointerEvent) {
+      if (event.pointerType === 'touch') return;
+      hovered = tooltipTarget(event.target);
+      reconcile();
     }
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') hide(); };
-    const leave = (event: PointerEvent) => { if (target && !(event.relatedTarget instanceof Node && target.contains(event.relatedTarget))) hide(); };
-    document.addEventListener('pointerover', show);
-    document.addEventListener('pointerout', leave);
-    document.addEventListener('focusin', show);
-    document.addEventListener('focusout', hide);
-    document.addEventListener('keydown', escape);
-    window.addEventListener('scroll', hide, true);
-    window.addEventListener('resize', hide);
+
+    function onPointerOut(event: PointerEvent) {
+      if (event.pointerType === 'touch' || hovered !== tooltipTarget(event.target)) return;
+      hovered = tooltipTarget(event.relatedTarget);
+      reconcile();
+    }
+
+    function onFocusIn(event: FocusEvent) { focused = tooltipTarget(event.target); reconcile(); }
+    function onFocusOut(event: FocusEvent) { focused = tooltipTarget(event.relatedTarget); reconcile(); }
+    function onScroll() { hovered = null; reconcile(); }
+    clear.current = () => { hovered = null; focused = null; reconcile(); };
+    function onEscape(event: KeyboardEvent) { if (event.key === 'Escape') clear.current(); }
+
+    document.addEventListener('pointerover', onPointerOver);
+    document.addEventListener('pointerout', onPointerOut);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    document.addEventListener('keydown', onEscape);
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => {
-      hide();
-      document.removeEventListener('pointerover', show);
-      document.removeEventListener('pointerout', leave);
-      document.removeEventListener('focusin', show);
-      document.removeEventListener('focusout', hide);
-      document.removeEventListener('keydown', escape);
-      window.removeEventListener('scroll', hide, true);
-      window.removeEventListener('resize', hide);
+      release();
+      document.removeEventListener('pointerover', onPointerOver);
+      document.removeEventListener('pointerout', onPointerOut);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      document.removeEventListener('keydown', onEscape);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [id]);
-  return tip ? createPortal(<div id={id} role="tooltip" className="pointer-events-none fixed z-[150] w-max max-w-[min(280px,calc(100vw-16px))] rounded-sm border border-terminal-borderStrong bg-terminal-panel px-2 py-1.5 text-2xs text-terminal-text"
-    style={{ left: tip.x, top: tip.y, transform: `translate(-50%, ${tip.above ? '-100%' : '0'})` }}>{tip.text}</div>, tip.container) : null;
+
+  return <AnchoredPopover id={id} role="tooltip" open={Boolean(tip?.shown)} anchorElement={tip?.anchor}
+    align="center" preferAbove preferRight={tip?.right} gap={6} maxWidth={280} interactive={false} onDismiss={() => clear.current()}
+    className="rounded-sm border border-terminal-borderStrong bg-terminal-panel px-2 py-1.5 text-2xs text-terminal-text">
+    {tip?.text}
+  </AnchoredPopover>;
 }

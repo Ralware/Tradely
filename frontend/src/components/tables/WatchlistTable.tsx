@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { Quote, WatchlistItem } from '../../types/api';
 import { cn, formatPercent, toneForNumber } from '../../utils/format';
@@ -11,6 +11,7 @@ import type {
   WatchlistSortColumn,
 } from '../../utils/watchlistSort';
 import { Icon } from '../common/Icon';
+import { AnchoredPopover } from '../common/AnchoredPopover';
 import { EmptyState } from '../common/States';
 import { Sparkline } from '../charts/Sparkline';
 import { quoteDayChange, quoteDayChangePct } from '../../utils/quotes';
@@ -27,15 +28,6 @@ export interface WatchlistTableProps {
   onRemove: (item: WatchlistItem) => void;
   onRowClick?: (item: WatchlistItem) => void;
 }
-
-interface ActionMenuState {
-  key: string;
-  top: number;
-  left: number;
-}
-
-const MENU_WIDTH = 168;
-const MENU_HEIGHT = 76;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -95,50 +87,26 @@ export function WatchlistTable({
   onRemove,
   onRowClick,
 }: WatchlistTableProps) {
-  const menuRef = useRef<HTMLDivElement>(null);
   const menuOpener = useRef<HTMLButtonElement | null>(null);
-  const [menu, setMenu] = useState<ActionMenuState | null>(null);
+  const menuId = useId();
+  const [menuKey, setMenuKey] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const built = buildWatchlistRows(items, quotes);
     return sort ? sortWatchlistRows(built, sort.column, sort.direction) : built;
   }, [items, quotes, sort]);
 
-  const menuRow = menu ? rows.find((row) => row.key === menu.key) ?? null : null;
+  const menuRow = menuKey ? rows.find((row) => row.key === menuKey) ?? null : null;
 
-  useEffect(() => {
-    if (!menu) return undefined;
-    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    const dismiss = () => setMenu(null);
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') { dismiss(); menuOpener.current?.focus(); }
-    }
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', dismiss);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', dismiss);
-    };
-  }, [menu]);
+  function dismissMenu(restoreFocus = false) {
+    setMenuKey(null);
+    if (restoreFocus) menuOpener.current?.focus({ preventScroll: true });
+  }
 
   function toggleMenu(event: MouseEvent<HTMLButtonElement>, key: string) {
     event.stopPropagation();
-    if (menu?.key === key) {
-      setMenu(null);
-      return;
-    }
     menuOpener.current = event.currentTarget;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const left = Math.max(
-      8,
-      Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8),
-    );
-    const below = rect.bottom + 4;
-    const top =
-      below + MENU_HEIGHT > window.innerHeight - 8
-        ? Math.max(8, rect.top - MENU_HEIGHT - 4)
-        : below;
-    setMenu({ key, top, left });
+    setMenuKey((current) => current === key ? null : key);
   }
 
   function renderSortHeader(column: WatchlistSortColumn, label: string) {
@@ -156,7 +124,7 @@ export function WatchlistTable({
         <button
           type="button"
           onClick={() => {
-            setMenu(null);
+            dismissMenu();
             onSort(column);
           }}
           className={cn(
@@ -188,24 +156,19 @@ export function WatchlistTable({
 
   return (
     <>
-      <div
-        className="overflow-x-auto"
-        onScrollCapture={() => setMenu(null)}
-      >
-        <table className="w-full min-w-[780px] table-fixed border-collapse text-xs">
+      <div className="workstation-table-scroll watchlist-table-scroll" role="region" aria-label="Watchlist quotes" tabIndex={0}>
+        <table className="workstation-table watchlist-table text-xs">
           <colgroup>
-            <col className="w-10" />
-            <col className="w-[32%]" />
-            <col className="w-[16%]" />
-            <col className="w-[14%]" />
-            <col className="w-[14%]" />
-            <col className="w-36" />
+            <col />
+            <col className="w-[22%]" />
+            <col className="w-[17%]" />
+            <col className="w-[13%]" />
+            <col className="w-32" />
             <col className="w-10" />
           </colgroup>
           <thead>
             <tr className="select-none border-b border-terminal-border text-left text-2xs font-medium text-terminal-muted">
-              <th className="w-10 py-2.5 pl-3 pr-2 text-left">#</th>
-              <th className="py-2.5 pr-4">Symbol</th>
+              <th className="py-2.5 pl-3 pr-4">Symbol</th>
               {renderSortHeader('price', 'Last')}
               {renderSortHeader('change', '24Hr Change')}
               {renderSortHeader('changePct', '24Hr %')}
@@ -216,7 +179,7 @@ export function WatchlistTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-terminal-borderSoft">
-            {rows.map(({ item, key, quote }, index) => {
+            {rows.map(({ item, key, quote }) => {
               const dayChange = quoteDayChange(quote);
               const dayChangePct = quoteDayChangePct(quote);
               const sparkData = sparklines?.get(key) ?? [];
@@ -237,45 +200,37 @@ export function WatchlistTable({
                   className="cursor-pointer transition-colors hover:bg-terminal-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-terminal-accent"
                   onClick={() => onRowClick?.(item)}
                 >
-                  <td className="num py-3 pl-3 pr-2 text-left font-mono text-2xs text-terminal-muted">
-                    {index + 1}
-                  </td>
-
-                  <td className="py-3 pr-4">
+                  <td className="py-1.5 pl-3 pr-4">
                     <div className="font-semibold leading-tight tracking-tight text-terminal-text">
                       {item.symbol}
                     </div>
-                    <p className="mt-0.5 max-w-[180px] truncate text-2xs leading-tight text-terminal-muted">
+                    <p className="mt-0.5 truncate text-2xs leading-tight text-terminal-muted">
                       {item.name ?? item.display_name}
                     </p>
                   </td>
 
-                  <td className="num py-3 pr-4 text-right font-mono font-medium text-terminal-text">
+                  <td className="num whitespace-nowrap py-1.5 pr-4 text-right font-mono font-medium text-terminal-text">
                     {formatPrice(quote?.price)}
-                    {quote?.currency ? (
-                      <span className="ml-1 text-2xs font-normal text-terminal-muted">
-                        {quote.currency}
-                      </span>
-                    ) : null}
+                    <span className="ml-1 inline-block w-7 text-2xs font-normal text-terminal-muted">{quote?.currency}</span>
                   </td>
 
                   <td
-                    className={`num py-3 pr-4 text-right font-mono font-medium ${toneClass(dayChange)}`}
+                    className={`num whitespace-nowrap py-1.5 pr-4 text-right font-mono font-medium ${toneClass(dayChange)}`}
                   >
                     {formatSignedChange(dayChange)}
                   </td>
 
                   <td
-                    className={`num py-3 pr-4 text-right font-mono font-medium ${toneClass(dayChangePct)}`}
+                    className={`num whitespace-nowrap py-1.5 pr-4 text-right font-mono font-medium ${toneClass(dayChangePct)}`}
                   >
                     {formatPercent(dayChangePct, 2, true)}
                   </td>
 
-                  <td className="py-3 pr-4" onClick={(event) => event.stopPropagation()}>
-                    <div className="mx-auto h-9 w-28">
+                  <td className="py-1.5 pr-4" onClick={(event) => event.stopPropagation()}>
+                    <div className="mx-auto h-7 w-24">
                       <Sparkline
                         values={sparkData}
-                        height={36}
+                        height={28}
                         className="w-full"
                         color={dayChangePct === null ? undefined : dayChangePct > 0 ? '#00C78A' : dayChangePct < 0 ? '#F04452' : '#A1A1AA'}
                       />
@@ -283,7 +238,7 @@ export function WatchlistTable({
                   </td>
 
                   <td
-                    className="py-3 pr-3 text-right"
+                    className="py-1.5 pr-3 text-right"
                     onClick={(event) => event.stopPropagation()}
                   >
                     <button
@@ -291,12 +246,13 @@ export function WatchlistTable({
                       onClick={(event) => toggleMenu(event, key)}
                       aria-label={`Actions for ${item.symbol}`}
                       aria-haspopup="menu"
-                      aria-expanded={menu?.key === key}
+                      aria-controls={menuKey === key ? menuId : undefined}
+                      aria-expanded={menuKey === key}
                       disabled={isRemoving}
                       className="inline-flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
                     >
                       {isRemoving ? (
-                        <span className="animate-pulse text-2xs">…</span>
+                        <span className="text-2xs">…</span>
                       ) : (
                         <Icon name="more" size={16} />
                       )}
@@ -309,19 +265,30 @@ export function WatchlistTable({
         </table>
       </div>
 
-      {menu && menuRow ? (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setMenu(null)}
-            aria-hidden="true"
-          />
-          <div
-            ref={menuRef}
+          <AnchoredPopover
+            id={menuId}
             role="menu"
             aria-label="Instrument actions"
-            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}
+            open={menuRow !== null}
+            anchorRef={menuOpener}
+            initialFocus="[role='menuitem']"
+            width={168}
+            align="end"
+            onDismiss={() => dismissMenu()}
+            onBlur={(event) => {
+              if (event.relatedTarget !== menuOpener.current && !event.currentTarget.contains(event.relatedTarget)) dismissMenu();
+            }}
             onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                dismissMenu(true);
+                return;
+              }
+              if (event.key === 'Tab') {
+                dismissMenu(true);
+                return;
+              }
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
               const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
               if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -329,15 +296,14 @@ export function WatchlistTable({
                 buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
               }
             }}
-            style={{ position: 'fixed', top: menu.top, left: menu.left, width: MENU_WIDTH }}
-            className="z-50 overflow-hidden rounded-md border border-terminal-border bg-terminal-panelAlt py-1"
+            className="py-1"
           >
             <button
               type="button"
               role="menuitem"
               onClick={() => {
-                setMenu(null);
-                onRowClick?.(menuRow.item);
+                dismissMenu();
+                if (menuRow) onRowClick?.(menuRow.item);
               }}
               className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-terminal-text transition-colors hover:bg-terminal-hover"
             >
@@ -348,17 +314,15 @@ export function WatchlistTable({
               type="button"
               role="menuitem"
               onClick={() => {
-                setMenu(null);
-                onRemove(menuRow.item);
+                dismissMenu(true);
+                if (menuRow) onRemove(menuRow.item);
               }}
               className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-terminal-red transition-colors hover:bg-terminal-hover"
             >
               <Icon name="trash" size={12} />
               Remove
             </button>
-          </div>
-        </>
-      ) : null}
+          </AnchoredPopover>
     </>
   );
 }

@@ -4,6 +4,7 @@ import { useInstrumentSearch } from '../../hooks/useInstrumentSearch';
 import { instrumentService } from '../../services/instrumentService';
 import type { Instrument, InstrumentCandidate } from '../../types/api';
 import { cn } from '../../utils/format';
+import { AnchoredPopover, revealPopoverOption } from '../common/AnchoredPopover';
 import { Icon } from '../common/Icon';
 
 type SelectableInstrument = Instrument | InstrumentCandidate;
@@ -39,7 +40,8 @@ export function InstrumentSearch({
   const [resolutionError, setResolutionError] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const cancelSelection = useCallback(() => {
     selectionRequest.current?.abort();
@@ -51,6 +53,7 @@ export function InstrumentSearch({
   useLayoutEffect(() => {
     cancelSelection();
     if (value !== undefined) setQuery(value);
+    if (disabled) setOpen(false);
     return () => selectionRequest.current?.abort();
   }, [cancelSelection, value, disabled]);
 
@@ -59,16 +62,6 @@ export function InstrumentSearch({
     setOpen(false);
     setActiveIndex(0);
   }
-
-  useEffect(() => {
-    function outside(event: PointerEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, []);
 
   async function choose(source: SelectableInstrument) {
     if (disabled || !open || selectionRequest.current) return;
@@ -153,15 +146,19 @@ export function InstrumentSearch({
 
   const showDropdown = open && !disabled && query.trim().length > 0;
   const rows = dropdownItems;
+  const activeId = rows[activeIndex] ? `${listboxId}-option-${rows[activeIndex].instrument_id}` : undefined;
+  useLayoutEffect(() => {
+    if (!showDropdown || !activeId) return;
+    revealPopoverOption(listRef.current, document.getElementById(activeId));
+  }, [showDropdown, activeId]);
 
   return (
-    <div ref={containerRef} onBlur={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }} className={cn('relative min-w-0', className)}>
+    <div className={cn('relative min-w-0', className)}>
       <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-terminal-muted">
         <Icon name="search" size={13} />
       </span>
       <input
+        ref={inputRef}
         id={inputId}
         value={query}
         onChange={(event) => {
@@ -173,6 +170,7 @@ export function InstrumentSearch({
         }}
         onClick={() => setOpen(true)}
         onFocus={() => setOpen(true)}
+        onBlur={dismiss}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         aria-label="Instrument Search"
@@ -180,31 +178,33 @@ export function InstrumentSearch({
         aria-autocomplete="list"
         aria-expanded={showDropdown}
         aria-controls={showDropdown ? listboxId : undefined}
-        aria-activedescendant={
-          showDropdown && rows[activeIndex]
-            ? `${listboxId}-option-${rows[activeIndex].instrument_id}`
-            : undefined
-        }
+        aria-activedescendant={showDropdown ? activeId : undefined}
         autoComplete="off"
         autoFocus={autoFocus}
         disabled={disabled}
         className={cn(
-          'h-7 w-full rounded-md border border-terminal-border bg-terminal-input pl-7 pr-2 text-xs text-terminal-text',
+          'interaction-surface h-7 w-full rounded border border-terminal-border bg-terminal-input pl-7 pr-2 text-xs text-terminal-text',
           'placeholder:text-terminal-muted/70 focus:border-terminal-accent focus:outline-none',
           inputClassName,
         )}
       />
 
-      {showDropdown ? (
-        <div
+        <AnchoredPopover
+          open={showDropdown}
+          anchorRef={inputRef}
+          ref={listRef}
+          matchAnchorWidth
+          minWidth={180}
+          onDismiss={dismiss}
           id={listboxId}
           role="listbox"
           aria-label="Instrument search results"
-          className="absolute left-0 right-0 top-[calc(100%+3px)] z-50 max-h-72 overflow-y-auto rounded border border-terminal-border bg-terminal-panel"
+          className="floating-menu p-0"
+          onMouseDown={event => event.preventDefault()}
         >
           {resolutionError ? <p role="alert" className="px-2 py-1.5 text-2xs text-terminal-red">{resolutionError}</p> : null}
           {search.loading ? (
-            <p className="px-2 py-1.5 text-2xs text-terminal-muted">Recognizing Instrument…</p>
+            <p role="status" className="px-2 py-1.5 text-2xs text-terminal-muted">Recognizing Instrument…</p>
           ) : search.error ? (
             <p role="alert" className="px-2 py-1.5 text-2xs text-terminal-red">{search.error}</p>
           ) : search.result?.status === 'ambiguous' ? (
@@ -244,8 +244,7 @@ export function InstrumentSearch({
               />
             ))
           ) : null}
-        </div>
-      ) : null}
+        </AnchoredPopover>
     </div>
   );
 }

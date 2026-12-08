@@ -16,7 +16,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    'bg-terminal-accent text-white border border-terminal-accent hover:bg-terminal-accentHover disabled:opacity-60',
+    'bg-terminal-accent text-terminal-bg border border-terminal-accent hover:bg-terminal-accentHover disabled:opacity-60',
   secondary:
     'bg-terminal-panel text-terminal-text border border-terminal-border hover:bg-terminal-hover hover:border-terminal-borderStrong disabled:opacity-60',
   ghost:
@@ -33,20 +33,21 @@ const sizes: Record<Size, string> = {
 export function Button({
   variant = 'secondary',
   size = 'sm',
-  loading = false,
+  loading,
   icon,
   children,
   className,
   disabled,
   ...rest
 }: ButtonProps) {
+  const iconSize = size === 'sm' ? 12 : 14;
   return (
     <button
       type="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        'inline-flex items-center justify-center whitespace-nowrap rounded font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent focus-visible:ring-offset-2 focus-visible:ring-offset-terminal-bg disabled:cursor-not-allowed disabled:hover:translate-y-0',
+        'interaction-surface inline-flex items-center justify-center whitespace-nowrap rounded font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent focus-visible:ring-offset-2 focus-visible:ring-offset-terminal-bg disabled:cursor-not-allowed',
         variants[variant],
         sizes[size],
         className,
@@ -54,10 +55,10 @@ export function Button({
       {...rest}
     >
       {loading ? (
-        <span className="button-spinner inline-block h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="button-spinner inline-block shrink-0" style={{ width: iconSize, height: iconSize }} aria-hidden="true" />
       ) : icon ? (
-        <Icon name={icon} size={size === 'sm' ? 12 : 14} />
-      ) : null}
+        <Icon name={icon} size={iconSize} />
+      ) : loading === false ? <span className="shrink-0" style={{ width: iconSize }} aria-hidden="true" /> : null}
       {children}
     </button>
   );

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -16,6 +17,9 @@ def test_wave_matches_ready_count_and_respects_animation_lifecycle(page, site):
     page.emulate_media(reduced_motion="no-preference")
     page.route("**/api/market/synchronization*", response)
     page.goto(site + "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT")
+    # Complete the initial chart and technical layout before bringing the
+    # footer into view. Later scrolls intentionally exercise the observer.
+    expect(page.locator(".tv-price-chart").get_by_text(re.compile(r"^1 Day.*Bars$"))).to_be_visible(timeout=15_000)
     region = page.get_by_role("region", name="Market sync")
     wave = region.get_by_role("progressbar")
     fill = wave.get_by_test_id("sync-wave-fill")

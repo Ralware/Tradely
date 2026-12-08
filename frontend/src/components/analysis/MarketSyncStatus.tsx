@@ -160,8 +160,9 @@ export function MarketSyncStatus() {
         <span className="num ml-auto font-medium text-terminal-text">{Number(percent.toFixed(2))}%</span>
       </button>
       <WaveProgress completed={ready} total={total} active={active} status={phase} />
-      {expanded && status && (
-        <div id={detailsId} className="mt-2 border-t border-terminal-border pt-2">
+      <div id={detailsId} className="tv-analysis-disclosure" data-expanded={expanded} inert={!expanded}>
+        <div>
+        {status ? <div className="mt-2 border-t border-terminal-border pt-2">
           <div className="flex flex-wrap items-center gap-2">
             <span>{status.watchlist_count} instruments · {count.toLocaleString()} stored bars · {(status.database_bytes / 1_048_576).toFixed(1)} MiB</span>
             <span>· {status.stream.connections} live Binance connections</span>
@@ -238,8 +239,9 @@ export function MarketSyncStatus() {
               </tbody>
             </table>
           </div>
+        </div> : <p role="status" className="py-2">{error ?? 'Loading synchronization details'}</p>}
         </div>
-      )}
+      </div>
     </section>
   );
 }

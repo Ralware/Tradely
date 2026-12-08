@@ -12,6 +12,7 @@ export function TimeframeSelector({
   onChange: (id: string) => void;
   className?: string;
 }) {
+  const hasSelectedOption = options.some((option) => option.id === value);
   return (
     <div
       role="tablist"
@@ -27,7 +28,7 @@ export function TimeframeSelector({
             role="tab"
             aria-label={option.label}
             aria-selected={active}
-            tabIndex={active ? 0 : -1}
+            tabIndex={active || (!hasSelectedOption && index === 0) ? 0 : -1}
             onKeyDown={(event) => {
               const count = options.length;
               const targets: Record<string, number> = {

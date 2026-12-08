@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuotes } from '../hooks/useQuotes';
 import { useWatchlist } from '../hooks/useWatchlist';
@@ -10,11 +10,13 @@ import { quoteRefFromWatchlist } from '../utils/quotes';
 import { nextWatchlistSort, watchlistItemKey } from '../utils/watchlistSort';
 import type { WatchlistSort } from '../utils/watchlistSort';
 import { Button } from '../components/common/Button';
+import { Dialog } from '../components/common/Dialog';
 import { Icon } from '../components/common/Icon';
 import { PageHeader } from '../components/common/PageHeader';
-import { ErrorState, LoadingPanel, Notice } from '../components/common/States';
+import { EmptyState, ErrorState, Notice } from '../components/common/States';
 import { WatchlistTable } from '../components/tables/WatchlistTable';
 import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
+import '../styles/workspaces.css';
 
 export function WatchlistPage() {
   const navigate = useNavigate();
@@ -24,21 +26,14 @@ export function WatchlistPage() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addSearchSession, setAddSearchSession] = useState(0);
   const [addingError, setAddingError] = useState<string | null>(null);
   const [watchlistSort, setWatchlistSort] = useState<WatchlistSort | null>(null);
-
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
-  useLayoutEffect(() => {
-    if (!addModalOpen) return;
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    dialog?.querySelector('input')?.focus();
-    return () => {
-      dialog?.close();
-      opener.current?.focus();
-    };
-  }, [addModalOpen]);
+  const [filter, setFilter] = useState('');
+  const [sparklineRefresh, setSparklineRefresh] = useState(0);
+  const consumedSparklineRefresh = useRef(0);
+  const [adding, setAdding] = useState(false);
+  const addPending = useRef(false);
 
   const watchlistItems = useMemo(() => watchlist.data?.items ?? [], [watchlist.data]);
   const watchlistRefs = useMemo(
@@ -46,6 +41,13 @@ export function WatchlistPage() {
     [watchlistItems],
   );
   const { quotes: watchlistQuotes, refresh: refreshQuotes } = useQuotes(watchlistRefs);
+  const displayedItems = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    return query ? watchlistItems.filter((item) =>
+      [item.symbol, item.name, item.display_name, item.exchange]
+        .some((value) => value?.toLowerCase().includes(query)),
+    ) : watchlistItems;
+  }, [filter, watchlistItems]);
 
   // 24-hour hourly sparklines are cached outside React, so revisiting the page
   // reuses the series instead of re-requesting candles for every instrument.
@@ -56,17 +58,19 @@ export function WatchlistPage() {
       return undefined;
     }
     let cancelled = false;
+    const force = sparklineRefresh !== consumedSparklineRefresh.current;
+    consumedSparklineRefresh.current = sparklineRefresh;
     const cached = sparklineService.getSnapshot(watchlistItems);
     if (cached.size > 0) {
       setSparklines(cached);
     }
-    void sparklineService.loadMany(watchlistItems).then((snapshot) => {
+    void sparklineService.loadMany(watchlistItems, { force }).then((snapshot) => {
       if (!cancelled) setSparklines(snapshot);
     });
     return () => {
       cancelled = true;
     };
-  }, [watchlistItems]);
+  }, [watchlistItems, sparklineRefresh]);
 
   async function handleRemove(item: WatchlistItem) {
     setActionError(null);
@@ -88,6 +92,9 @@ export function WatchlistPage() {
   }
 
   async function handleAdd(instrument: Instrument) {
+    if (addPending.current) return;
+    addPending.current = true;
+    setAdding(true);
     setAddingError(null);
     try {
       await portfolioService.addWatchlist({
@@ -101,6 +108,9 @@ export function WatchlistPage() {
       watchlist.reload();
     } catch (caught) {
       setAddingError(caught instanceof Error ? caught.message : 'Could not add instrument');
+    } finally {
+      addPending.current = false;
+      setAdding(false);
     }
   }
 
@@ -115,41 +125,30 @@ export function WatchlistPage() {
   function handleRefreshAll() {
     watchlist.reload();
     refreshQuotes();
-    sparklineService.invalidate();
-    void sparklineService
-      .loadMany(watchlistItems, { force: true })
-      .then((snapshot) => setSparklines(snapshot));
+    setSparklineRefresh((current) => current + 1);
   }
 
   return (
-    <div className="app-page">
+    <div className="app-page workstation-page">
       <PageHeader
         title="Watchlist"
-        subtitle="Live quotes and a 24-hour trend for every tracked instrument."
-        meta={
-          <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-terminal-border bg-terminal-panelAlt px-1.5 text-2xs font-semibold text-terminal-muted">
-            {watchlistItems.length} {watchlistItems.length === 1 ? 'instrument' : 'instruments'}
-          </span>
-        }
         actions={
           <>
-            <button
-              type="button"
+            <Button
               onClick={handleRefreshAll}
               aria-label="Refresh watchlist data"
               data-tooltip="Refresh watchlist data"
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-terminal-border bg-terminal-panel text-terminal-muted transition-all duration-200 hover:-translate-y-px hover:border-terminal-borderStrong hover:bg-terminal-hover hover:text-terminal-text active:translate-y-0"
-            >
-              <Icon name="refresh" size={14} />
-            </button>
-
+              className="w-7 px-0"
+              icon="refresh"
+              loading={watchlist.refreshing}
+            />
             <Button
               size="sm"
-              variant="secondary"
+              variant="primary"
               icon="plus"
-              onClick={(event) => {
-                opener.current = event.currentTarget;
+              onClick={() => {
                 setAddingError(null);
+                setAddSearchSession((current) => current + 1);
                 setAddModalOpen(true);
               }}
             >
@@ -165,15 +164,41 @@ export function WatchlistPage() {
         </Notice>
       ) : null}
 
-      {/* Full-width unified Watchlist table */}
-      <div className="panel-surface w-full overflow-hidden">
+      <section className="panel-surface" aria-label="Tracked instruments">
+        <div className="workstation-toolbar">
+          <label className="workstation-filter">
+            <Icon name="search" size={14} aria-hidden="true" />
+            <span className="sr-only">Filter watchlist</span>
+            <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" />
+          </label>
+          <span className="num text-xs text-terminal-muted" role="status">
+            {watchlist.refreshing ? 'Refreshing quotes and watchlist…' :
+              watchlist.data ? `${displayedItems.length} of ${watchlistItems.length} instruments` : 'Tracked instruments'}
+          </span>
+        </div>
+        {watchlist.error && watchlist.data ? (
+          <Notice tone="warning" className="m-3">Showing the last available watchlist. {watchlist.error}</Notice>
+        ) : null}
         {watchlist.loading && !watchlist.data ? (
-          <LoadingPanel className="p-3" label="Loading Watchlist" rows={8} />
-        ) : watchlist.error ? (
+          <div className="watchlist-table-loading" role="status">
+            <span className="sr-only">Loading Watchlist</span>
+            <div className="watchlist-table-loading-header" aria-hidden="true">Symbol</div>
+            {Array.from({ length: 8 }, (_, row) => (
+              <div className="watchlist-table-loading-row" key={row} aria-hidden="true">
+                <span className="skeleton-block h-3 w-24" />
+                <span className="skeleton-block h-3 w-14" />
+                <span className="skeleton-block h-3 w-14" />
+                <span className="skeleton-block h-3 w-14" />
+              </div>
+            ))}
+          </div>
+        ) : watchlist.error && !watchlist.data ? (
           <ErrorState className="m-3" message={watchlist.error} onRetry={watchlist.reload} />
+        ) : filter.trim() && !displayedItems.length && watchlistItems.length ? (
+          <EmptyState className="m-3" title="No matching instruments" action={<Button onClick={() => setFilter('')}>Clear filter</Button>} />
         ) : (
           <WatchlistTable
-            items={watchlistItems}
+            items={displayedItems}
             quotes={watchlistQuotes}
             sparklines={sparklines}
             sort={watchlistSort}
@@ -183,41 +208,9 @@ export function WatchlistPage() {
             onRowClick={handleRowClick}
           />
         )}
-      </div>
+      </section>
 
-      {/* Add Instrument Modal */}
-      {addModalOpen ? (
-        <dialog
-          ref={dialogRef}
-          aria-labelledby="watchlist-dialog-title"
-          onCancel={(event) => { event.preventDefault(); setAddModalOpen(false); }}
-          onMouseDown={(event) => {
-            if (event.target !== event.currentTarget) return;
-            const bounds = event.currentTarget.getBoundingClientRect();
-            if (event.clientX < bounds.left || event.clientX > bounds.right
-                || event.clientY < bounds.top || event.clientY > bounds.bottom) setAddModalOpen(false);
-          }}
-          className="modal-panel m-auto w-[calc(100%-2rem)] max-w-md overflow-visible rounded-xl border border-terminal-border bg-terminal-panel p-4 text-terminal-text backdrop:bg-terminal-bg/90"
-        >
-            <div className="mb-3 flex items-start justify-between gap-3 border-b border-terminal-border pb-2.5">
-              <div>
-                <h3 id="watchlist-dialog-title" className="text-sm font-semibold text-terminal-text">
-                  Add to Watchlist
-                </h3>
-                <p className="mt-0.5 text-2xs text-terminal-muted">
-                  Search across Indian stocks, US equities, and crypto pairs
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(false)}
-                className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
-                aria-label="Close"
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-
+      <Dialog title="Add to Watchlist" initialFocus="input" open={addModalOpen} busy={adding} onClose={() => setAddModalOpen(false)}>
             {addingError ? (
               <Notice tone="negative" className="mb-3">
                 {addingError}
@@ -226,19 +219,19 @@ export function WatchlistPage() {
 
             <div className="mt-2">
               <InstrumentSearch
-                autoFocus
+                key={addSearchSession}
+                disabled={adding || !addModalOpen}
                 placeholder="Enter ticker (e.g. AAPL, RELIANCE, BTCUSDT) or company"
                 onSelect={(instrument) => void handleAdd(instrument)}
               />
             </div>
 
             <div className="mt-4 flex justify-end">
-              <Button size="sm" variant="ghost" onClick={() => setAddModalOpen(false)}>
+              <Button size="sm" variant="ghost" disabled={adding} onClick={() => setAddModalOpen(false)}>
                 Cancel
               </Button>
             </div>
-        </dialog>
-      ) : null}
+      </Dialog>
     </div>
   );
 }

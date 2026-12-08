@@ -42,9 +42,9 @@ export function Tabs({
             }}
             onClick={() => onChange(item.id)}
             className={cn(
-              'rounded-md px-2.5 py-1.5 text-xs transition-all duration-200',
+              'interaction-surface rounded px-2.5 py-1.5 text-xs font-medium',
               selected
-                ? 'bg-terminal-accentSoft font-medium text-terminal-accent'
+                ? 'bg-terminal-selected text-terminal-accent'
                 : 'border-transparent text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text',
             )}
           >

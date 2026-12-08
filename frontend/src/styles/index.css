@@ -3,6 +3,22 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --motion-instant: 0ms;
+    --motion-press: 80ms;
+    --motion-fast: 120ms;
+    --motion-standard: 150ms;
+    --motion-moderate: 200ms;
+    --motion-panel: 240ms;
+    --motion-extended: 300ms;
+    --motion-wave-cycle: 2100ms;
+    --motion-spinner-cycle: 700ms;
+    --motion-shimmer-cycle: 1200ms;
+    --ease-standard: cubic-bezier(.2, 0, 0, 1);
+    --ease-enter: cubic-bezier(.22, 1, .36, 1);
+    --ease-exit: cubic-bezier(.4, 0, 1, 1);
+    --ease-continuous: linear;
+  }
   html { color-scheme: dark; background: theme('colors.terminal.bg'); }
   html, body, #root { height: 100%; }
   body { @apply overflow-hidden bg-terminal-bg font-sans text-terminal-text antialiased; min-width: 320px; }
@@ -34,44 +50,76 @@
 
 @layer components {
   .num { font-variant-numeric: tabular-nums; }
-  .panel-surface { @apply rounded-xl border border-terminal-border bg-terminal-panel; }
+  .panel-surface { @apply rounded-sm border border-terminal-border bg-terminal-panel; }
   .control { @apply min-h-8 w-full rounded border border-terminal-border bg-terminal-input px-2.5 py-1.5 text-xs text-terminal-text transition-colors placeholder:text-terminal-faint hover:border-terminal-borderStrong focus:border-terminal-accent; }
   .control[aria-invalid="true"] { @apply border-terminal-red; }
   .floating-menu { @apply rounded-lg border border-terminal-borderStrong bg-terminal-panel p-1 text-xs text-terminal-text; }
   .color-slider { @apply h-2 w-full cursor-pointer appearance-none rounded-full border border-terminal-borderStrong bg-terminal-input; }
   .color-slider::-webkit-slider-thumb { @apply h-3 w-3 appearance-none rounded-full border-0 bg-terminal-accent; }
   .color-slider::-moz-range-thumb { @apply h-3 w-3 rounded-full border-0 bg-terminal-accent; }
-  .modal-panel { @apply rounded-xl border border-terminal-borderStrong bg-terminal-panel text-terminal-text; max-height: calc(100dvh - 2rem); }
-  .modal-panel::backdrop { background: rgb(0 0 0 / 75%); }
-  .modal-panel[open] { animation: modal-in 150ms ease-out; }
+  .modal-panel { @apply rounded-md border border-terminal-borderStrong bg-terminal-panel text-terminal-text; max-height: calc(100dvh - 2rem); }
   .app-page { @apply h-full overflow-auto p-3 sm:p-4 xl:p-5; overscroll-behavior-y: contain; }
-  .app-topbar { @apply bg-terminal-bg; }
-  .tradely-nav-shell { @apply rounded-full border border-terminal-border bg-terminal-panel p-1; }
-  .tradely-nav-search input { @apply rounded-full; }
   .skip-link { @apply fixed left-2 top-2 z-[100] -translate-y-[160%] rounded border border-terminal-accent bg-terminal-panel px-3 py-2 text-xs font-semibold; }
   .skip-link:focus { transform: translateY(0); }
   .skeleton-block { @apply relative overflow-hidden rounded-sm bg-terminal-hover; }
-  .skeleton-block::after { @apply absolute inset-y-0 w-2/5 bg-terminal-selected; content: ""; animation: wave-flow 1.2s linear infinite; }
-  .button-spinner { @apply rounded-full border-2 border-current border-r-transparent; animation: button-spin 700ms linear infinite; }
-  .data-table { @apply w-full border-collapse text-xs; }
+  .skeleton-block::after { @apply absolute inset-y-0 w-2/5 bg-terminal-selected; content: ""; animation: wave-flow var(--motion-shimmer-cycle) var(--ease-standard) both; }
+  .button-spinner { @apply rounded-full border-2 border-current border-r-transparent; animation: button-spin var(--motion-spinner-cycle) var(--ease-continuous) 3; }
+  .data-table { @apply w-full border-separate border-spacing-0 text-xs; font-variant-numeric: tabular-nums; }
   .data-table thead th { @apply sticky top-0 z-[1] border-b border-terminal-border bg-terminal-panel py-2 text-left text-2xs font-medium text-terminal-muted; }
   .data-table tbody td { @apply border-b border-terminal-border py-2; }
   .data-table tbody tr:last-child td { @apply border-b-0; }
   .data-table tbody tr { @apply transition-colors hover:bg-terminal-hover focus-within:bg-terminal-hover; }
-  .tv-watchlist-rail { @apply hidden h-full min-w-0 shrink-0 xl:block; width: 0; overflow: clip; transition: width 160ms ease; }
-  .tv-watchlist-rail[data-expanded="true"] { width: 18rem; }
-  .tv-watchlist-panel { @apply my-3 mr-3 flex w-[17.25rem] flex-col overflow-hidden rounded-xl border border-terminal-border bg-terminal-panel; height: calc(100% - 1.5rem); }
-  .tv-analysis-watchlist-drawer { @apply m-0 ml-auto h-dvh w-80 max-w-[85vw] overflow-hidden p-0; max-height: 100dvh; border-radius: theme('borderRadius.xl') 0 0 theme('borderRadius.xl'); }
+  .tv-watchlist-rail { @apply relative hidden h-full min-w-0 shrink-0 xl:block; width: 0; overflow: clip;
+    transition: width var(--motion-panel) var(--ease-standard); }
+  .tv-watchlist-rail[data-expanded="true"] { width: var(--watchlist-width); }
+  .tv-watchlist-rail[data-resizing="true"] { transition: none; user-select: none; }
+  .tv-watchlist-panel { @apply ml-1 flex h-full flex-col overflow-hidden border-l border-terminal-border bg-terminal-panel;
+    width: calc(var(--watchlist-width) - 0.25rem); }
+  .tv-watchlist-divider { @apply absolute inset-y-0 left-0 z-[2] w-1.5 cursor-col-resize;
+    touch-action: none; transition: background-color var(--motion-fast) var(--ease-standard); }
+  .tv-watchlist-divider:is(:hover, :focus-visible), .tv-watchlist-rail[data-resizing="true"] .tv-watchlist-divider { background: theme('colors.terminal.accent'); }
+  .tv-watchlist-divider:focus-visible { outline-offset: -1px; }
+  .tv-analysis-watchlist-drawer { @apply m-0 ml-auto h-dvh w-80 max-w-[85vw] overflow-hidden p-0;
+    max-height: 100dvh; border-radius: 0; --dialog-enter-x: 4px; --dialog-enter-y: 0px; }
+  .tv-analysis-main { scrollbar-gutter: stable; overscroll-behavior-y: contain; }
+  .tv-quote-readout > span:first-child { min-width: 11ch; }
+  .tv-chart-state { @apply w-20 shrink-0 whitespace-nowrap text-right text-2xs text-terminal-muted; }
+  .chart-toolbar { @apply grid min-w-0 items-center gap-x-3 gap-y-1.5 border-b border-terminal-border px-3 py-2;
+    grid-template-columns: minmax(0, 1fr); }
+  .chart-title { min-height: 1rem; }
+  .chart-readout { @apply order-last flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap text-2xs text-white;
+    min-height: 1.25rem; scrollbar-width: thin; }
+  .chart-readout > *, .chart-ohlc > span { flex-shrink: 0; }
+  .chart-ohlc > span { min-width: 9ch; }
+  .chart-plot { height: clamp(18rem, 58dvh, 30rem); }
+  .chart-observation { scrollbar-width: none; }
+  .chart-placeholder { @apply absolute inset-x-0 bottom-0 top-5 z-[2] grid place-items-center bg-terminal-bg px-4; }
+  .chart-placeholder > * { width: min(100%, 23rem); }
+  @container (min-width: 48rem) {
+    .chart-toolbar { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) max-content; }
+    .chart-readout { order: 0; }
+  }
   .tv-technicals { container-type: inline-size; }
   .tv-rating-overview { @apply rounded-xl border border-terminal-border; }
   .tv-rating-overview-header { @apply flex flex-wrap items-center justify-between gap-2 border-b border-terminal-border px-3 py-2; }
   .tv-rating-overview-title { @apply text-xs font-semibold; }
   .tv-rating-overview-asof { @apply text-2xs text-terminal-muted; }
-  .tv-rating-gauges { @apply grid grid-cols-3 items-start gap-2 p-3; }
+  .tv-rating-gauges { @apply grid min-h-40 grid-cols-3 items-start gap-2 p-3; }
+  .tv-rating-gauges > [role="status"], .tv-rating-gauges > [role="alert"] { @apply col-span-3; }
   .tv-rating-gauge { @apply mx-auto flex w-full max-w-[12rem] min-w-0 flex-col items-center px-1 py-2 text-center; }
   .tv-rating-gauge-dial { @apply mt-2 w-full max-w-[10rem] leading-none; }
   .tv-rating-gauge-svg { @apply block h-auto w-full overflow-visible; }
-  .tv-rating-needle { transition: transform 350ms ease-out; }
+  .tv-rating-needle { transition: transform var(--motion-panel) var(--ease-standard); }
+  .tv-analysis-disclosure { display: grid; grid-template-rows: 0fr; opacity: 0;
+    transition: grid-template-rows var(--motion-panel) var(--ease-standard), opacity var(--motion-fast) var(--ease-exit); }
+  .tv-analysis-disclosure[data-expanded="true"] { grid-template-rows: 1fr; opacity: 1; transition-timing-function: var(--ease-standard), var(--ease-enter); }
+  .tv-analysis-disclosure > div { min-height: 0; overflow: clip; }
+  .tv-watchlist-labels, .tv-watchlist-row { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 3.5rem; gap: 0.5rem; }
+  .tv-watchlist-labels { @apply sticky top-0 z-[1] border-b border-terminal-border bg-terminal-panel pl-3 text-2xs text-terminal-muted;
+    padding-right: 1.875rem; }
+  .tv-watchlist-row { @apply w-full min-w-0 items-center overflow-hidden py-2 pl-2.5 pr-1 text-left; }
+  .tv-watchlist-remove { transition: color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard), opacity var(--motion-fast) var(--ease-standard); }
   .tv-rating-gauge-title { @apply mt-3 min-w-0 text-xs font-medium text-terminal-muted; }
   .tv-rating-gauge-action { @apply mt-1 text-sm font-semibold leading-tight; }
   .tv-rating-action-buy, .tv-technical-action-buy { @apply text-terminal-accent; }
@@ -85,6 +133,8 @@
   .tv-technical-tables { @apply grid gap-3; }
   .tv-technical-table { @apply min-w-0 overflow-hidden rounded-lg border border-terminal-border; }
   .tv-technical-table-title { @apply border-b border-terminal-border px-3 py-2 text-xs font-semibold; }
+  .tv-technical-loading { @apply px-3 py-2; }
+  .tv-technical-loading .skeleton-block { @apply h-5; }
   .tv-technical-table table { @apply w-full border-collapse text-xs; }
   .tv-technical-table th, .tv-technical-table td { @apply border-b border-terminal-border px-3 py-1.5 text-left; }
   .tv-technical-table tr:last-child td { @apply border-b-0; }
@@ -94,31 +144,29 @@
   .tv-technical-row { @apply transition-colors hover:bg-terminal-hover focus-within:bg-terminal-hover; }
   .tv-technical-name-cell { @apply flex min-w-0 items-center gap-1.5; }
   .tv-technical-expand { @apply inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text; }
-  .tv-technical-details-row td { @apply whitespace-normal bg-terminal-panel; }
+  .tv-technical-table .tv-technical-details-row td { @apply border-0 bg-terminal-panel p-0 normal-case whitespace-normal; }
   .tv-technical-details-row dl { @apply grid gap-x-5 gap-y-1 sm:grid-cols-2; }
   .tv-technical-details-row dl > div { @apply flex items-baseline justify-between gap-2; }
   .tv-technical-details-row dt { @apply capitalize text-terminal-muted; }
   .tv-technical-empty { @apply text-terminal-muted; }
   @container (min-width: 46rem) { .tv-technical-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
-    .app-topbar { @apply h-auto p-2; }
-    .tradely-nav-shell { @apply w-full flex-col rounded-xl; }
-    .tradely-nav-shell nav, .tradely-nav-search { @apply w-full; }
-    .tradely-nav-shell nav a { @apply min-h-[42px] min-w-0 flex-1 flex-col justify-center gap-0.5 px-0 text-2xs; }
     .data-table { min-width: 36rem; }
   }
   @media (pointer: coarse) { .watchlist-row-action { opacity: 1; } }
 }
-@keyframes wave-flow { from { transform: translateX(-120%); } to { transform: translateX(280%); } }
+@keyframes wave-flow { from { transform: translateX(-120%); } to { transform: translateX(280%); opacity: 0; } }
 @keyframes button-spin { to { transform: rotate(360deg); } }
-@keyframes modal-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: var(--motion-instant) !important; animation-iteration-count: 1 !important; transition-duration: var(--motion-instant) !important; transition-delay: var(--motion-instant) !important; }
+  .skeleton-block::after { display: none; }
 }
 .wave-track { position: relative; height: 9px; }
 .wave-track::before { content: ''; position: absolute; top: 4px; inset-inline: 0; height: 1.5px; background: #292c30; }
-.wave-segment { position: absolute; inset-block: 0; overflow: hidden; transition: left 150ms ease-out, width 150ms ease-out; }
-.wave-drawing { position: absolute; display: block; left: -20px; width: calc(100% + 20px); animation: wave-phase 2.1s linear infinite paused; }
+.wave-segment { position: absolute; inset-block: 0; overflow: hidden;
+  transition: left var(--motion-standard) var(--ease-standard), width var(--motion-standard) var(--ease-standard); }
+.wave-drawing { position: absolute; display: block; left: -20px; width: calc(100% + 20px);
+  animation: wave-phase var(--motion-wave-cycle) var(--ease-continuous) infinite paused; }
 .wave-segment[data-active="true"] .wave-drawing { animation-play-state: running; }
 .wave-segment[data-motion="left"] .wave-drawing { animation-direction: reverse; }
 @keyframes wave-phase { from { transform: translateX(0); } to { transform: translateX(20px); } }
@@ -134,7 +182,7 @@
 .comparison-card-heading { @apply flex flex-wrap items-baseline gap-x-2 gap-y-1; }
 .comparison-price { @apply flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1; }
 .comparison-price h3 { @apply text-sm font-semibold text-white; }
-.comparison-price span { @apply rounded bg-terminal-accent px-1.5 py-0.5 text-xs text-white [overflow-wrap:anywhere]; }
+.comparison-price span { @apply rounded bg-terminal-accent px-1.5 py-0.5 text-xs text-terminal-bg [overflow-wrap:anywhere]; }
 .open-comparison-change { @apply ml-auto whitespace-nowrap text-sm font-semibold text-terminal-muted; }
 .comparison-card[data-direction="above"] .open-comparison-change { @apply text-terminal-accent; }
 .comparison-card[data-direction="below"] .comparison-price span { @apply bg-terminal-red; }
@@ -143,20 +191,23 @@
 .comparison-endpoints { @apply mb-2 flex justify-between gap-2 [overflow-wrap:anywhere]; }
 .comparison-endpoints span:last-child { @apply text-right; }
 .comparison-track { @apply relative h-1.5 rounded-full bg-terminal-borderStrong; }
-.comparison-fill { @apply absolute inset-y-0 rounded-full bg-terminal-accent; transition: left 180ms ease-out, width 180ms ease-out; }
+.comparison-fill { @apply absolute inset-y-0 rounded-full bg-terminal-accent;
+  transition: left var(--motion-moderate) var(--ease-standard), width var(--motion-moderate) var(--ease-standard); }
 .comparison-card[data-direction="above"] .comparison-fill { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .comparison-card[data-direction="below"] .comparison-fill { @apply bg-terminal-red; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 @starting-style {
   .comparison-fill { left: var(--comparison-open); width: 0; }
 }
 .comparison-open-tick { @apply absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white;
-  transition: left 180ms ease-out; }
+  transition: left var(--motion-moderate) var(--ease-standard); }
 .comparison-open-label { @apply absolute left-1/2 top-full mt-2 max-w-full -translate-x-1/2 truncate;
-  transition: left 180ms ease-out; }
+  transition: left var(--motion-moderate) var(--ease-standard); }
 .comparison-card-footer { @apply flex flex-wrap items-center gap-2 text-xs text-terminal-text; }
 .comparison-overlay { @apply ml-auto min-h-7 shrink-0 rounded border border-terminal-borderStrong bg-terminal-input px-2 text-xs text-terminal-text transition-colors hover:border-terminal-muted hover:bg-terminal-hover; }
 .comparison-overlay[aria-pressed="true"] { @apply border-terminal-accent text-terminal-accent; }
-.chart-transition-cover { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
+.chart-transition-cover { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: #000;
+  animation: chart-settle var(--motion-fast) var(--ease-enter) both; }
+@keyframes chart-settle { from { opacity: 0.15; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .wave-drawing { animation: none; }
   .wave-segment, .comparison-fill, .comparison-open-tick, .comparison-open-label { transition: none; }

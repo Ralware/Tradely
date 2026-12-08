@@ -73,15 +73,24 @@ def test_obsolete_resolution_and_failed_retry(page, site):
 def test_route_layouts(page, site, width):
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(site)
+    mobile = width < 640
+    drawer = page.get_by_role("dialog", name="Navigation")
+    if mobile:
+        page.get_by_role("button", name="Open navigation").click()
     for label in ("Watchlist", "Analytics", "Portfolio", "Backtesting", "News"):
         link = page.get_by_role("navigation").get_by_role("link", name=label, exact=True)
         expect(link).to_be_in_viewport(ratio=1)
         link.click()
+        if mobile:
+            expect(drawer).to_have_count(0)
+            page.get_by_role("button", name="Open navigation").click()
         expect(link).to_have_attribute("aria-current", "page")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         expect(page.locator(
             '#root select, #root datalist, #root input:is([type="date"], [type="time"], [type="datetime-local"], [type="color"])'
         )).to_have_count(0)
+    if mobile:
+        page.keyboard.press("Escape")
 
 
 def test_analytics_switch_chart_and_refresh(page, site):
@@ -585,14 +594,14 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     assert daily.get_by_test_id("open-range-fill").evaluate("node => node.style.width") == "12.5%"
     weekly = panel.get_by_role("article", name="Weekly").get_by_test_id("open-range-fill")
     fill = daily.get_by_test_id("open-range-fill")
-    expect(weekly).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(weekly).to_have_css("background-color", "rgb(240, 68, 82)")
     expect(fill).to_have_css("background-color", "rgb(22, 133, 255)")
     expect(panel.get_by_role("article", name="Monthly").get_by_test_id("open-range-fill")).to_have_count(0)
     expect(panel.get_by_text("USDT", exact=True)).to_be_visible()
     assert not re.search(r"live|confirmed", daily.inner_text(), re.I)
     expect(panel.locator("svg, [role=tooltip], .wave-track")).to_have_count(0)
     expect(panel).to_have_css("border-top-width", "1px")
-    expect(panel).to_have_css("border-top-left-radius", "12px")
+    expect(panel).to_have_css("border-top-left-radius", "6px")
     expect(opening).to_have_css("border-top-width", "0px")
     expect(opening).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     track = daily.get_by_test_id("daily-range-track")
@@ -632,7 +641,7 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     expect(daily.get_by_text(re.compile(r"^Low 124(?:\.0+)?$"))).to_be_visible(timeout=7000)
     expect(daily.get_by_text(re.compile(r"^High 145(?:\.0+)?$"))).to_be_visible()
     expect(fill).to_have_count(1)
-    expect(fill).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(fill).to_have_css("background-color", "rgb(240, 68, 82)")
     assert fill.evaluate("node => node.style.left") == "0%"
     assert float(fill.evaluate("node => parseFloat(node.style.width)")) == pytest.approx(600 / 21, abs=.0001)
     pointer = daily.get_by_test_id("open-range-reference")

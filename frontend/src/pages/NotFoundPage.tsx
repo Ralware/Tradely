@@ -1,17 +1,16 @@
-import { Link } from "react-router-dom";
-import { Button } from "../components/common/Button";
-import { PageHeader } from "../components/common/PageHeader";
+import { Link } from 'react-router-dom';
+import { PageHeader } from '../components/common/PageHeader';
 
 export function NotFoundPage() {
   return (
     <div className="app-page">
-      <PageHeader title="Page Not Found" subtitle="This route does not exist" />
+      <PageHeader title="Page Not Found" />
       <div className="panel-surface flex flex-col items-start gap-3 p-4">
         <p className="text-xs text-terminal-muted">
-          Check the address or return to the dashboard.
+          Check the address or return to your watchlist.
         </p>
-        <Link to="/">
-          <Button variant="primary">Back to Dashboard</Button>
+        <Link to="/" className="interaction-surface rounded bg-terminal-accent px-3 py-1.5 text-xs font-semibold text-black hover:bg-terminal-accentHover">
+          Back to Watchlist
         </Link>
       </div>
     </div>

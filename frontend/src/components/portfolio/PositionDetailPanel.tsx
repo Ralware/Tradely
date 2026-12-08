@@ -4,9 +4,9 @@ import { cn, formatMoney, formatNumber, formatPercent, toneForNumber } from '../
 import { instrumentPath } from '../../utils/navigation';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
-import { EmptyState, ErrorState, LoadingPanel } from '../common/States';
+import { EmptyState, ErrorState, LoadingPanel, Notice } from '../common/States';
 import { PositionChart } from './PositionChart';
-import { directionOf, directionLabel, positionLabels } from '../../utils/positionTerminology';
+import { directionOf, directionLabel, positionIdentity, positionLabels } from '../../utils/positionTerminology';
 import { TransactionsTable } from '../tables/TransactionsTable';
 import type { PositionValuation } from '../../utils/portfolioValuation';
 
@@ -21,9 +21,10 @@ function Metric({ label, value, hint, tone }: { label: string; value: string; hi
     {hint ? <p className="mt-0.5 truncate text-2xs text-terminal-muted">{hint}</p> : null}
   </div>;
 }
-export function PositionDetailPanel({ detail, loading, error, onReload, onClose, onClosePosition, mark }: {
+export function PositionDetailPanel({ detail, loading, refreshing, error, onReload, onClose, onClosePosition, mark }: {
   detail: PositionDetailResponse | null;
   loading: boolean;
+  refreshing: boolean;
   error: string | null;
   onReload: () => void;
   onClose: () => void;
@@ -52,11 +53,12 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
       </div></div>
       <div className="flex flex-wrap items-center gap-1.5">
         <Link to={instrumentPath({ instrument_id: position.instrument_id, market: position.market })}><Button size="sm" variant="ghost" icon="external">Analysis</Button></Link>
-        <Button size="sm" icon="refresh" onClick={onReload}>Refresh</Button>
+        <Button size="sm" icon="refresh" onClick={onReload} loading={refreshing}>Refresh</Button>
         {onClosePosition ? <Button size="sm" variant="primary" onClick={() => onClosePosition(position)}>Close {directionLabel(direction)}</Button> : null}
         <Button size="sm" variant="ghost" onClick={onClose} aria-label="Hide Position Details">Hide Details</Button>
       </div>
     </header>
+    {error ? <Notice tone="warning">Showing the last available position details. {error}</Notice> : null}
 
     <div className="grid grid-cols-2 gap-y-2 sm:grid-cols-3 xl:grid-cols-6">
       <Metric label={positionLabels.size} value={formatNumber(position.absolute_quantity ?? Math.abs(position.quantity), 8)} />
@@ -76,7 +78,7 @@ export function PositionDetailPanel({ detail, loading, error, onReload, onClose,
 
     <div><p className="mb-1 text-2xs font-medium tracking-wide text-terminal-muted">Price Chart</p>
       {detail.candle_error ? <p className="mb-1 text-2xs text-terminal-amber">{detail.candle_error}</p> : null}
-      <PositionChart candles={detail.candles} transactions={detail.transactions} marketPrice={mark?.live ? price : null} />
+      <PositionChart key={positionIdentity(position)} candles={detail.candles} transactions={detail.transactions} marketPrice={mark?.live ? price : null} />
     </div>
 
     <div>

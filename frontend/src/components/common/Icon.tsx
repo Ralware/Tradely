@@ -26,6 +26,8 @@ export type IconName =
   | 'calendar'
   | 'trendingUp'
   | 'link'
+  | 'menu'
+  | 'sidebar'
   | 'news';
 
 const icons: Record<IconName, ReactNode> = {
@@ -98,6 +100,8 @@ const icons: Record<IconName, ReactNode> = {
   link: (
     <path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" />
   ),
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  sidebar: <path d="M9 4v16M4 4h16v16H4z" />,
   news: (
     <>
       <rect width="18" height="18" x="3" y="3" rx="2" />

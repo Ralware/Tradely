@@ -91,7 +91,7 @@ function OpeningMarker({ position, label }: { position: number; label: string })
     observer.observe(element);
     size();
     return () => observer.disconnect();
-  }, [label]);
+  }, []);
   return <>
     <span className="comparison-open-tick" data-testid="open-range-reference" aria-hidden="true"
       style={{ left: `${position * 100}%` }} />
@@ -174,7 +174,7 @@ export function PriceRangeDashboard({ instrumentId, market, currency, digits, on
   function toggle(period: OpenPeriodName) {
     const next = overlays.includes(period) ? overlays.filter((item) => item !== period) : [...overlays, period];
     setOverlays(next);
-    localStorage.setItem('tradely.range-overlays', JSON.stringify(next));
+    try { localStorage.setItem('tradely.range-overlays', JSON.stringify(next)); } catch { /* Keep the session preference. */ }
   }
   const number = (value: number | null) => value == null ? '—' : formatNumber(value, digits);
   return <section className="open-comparison panel-surface" aria-labelledby="open-comparison-title">
@@ -210,7 +210,7 @@ export function PriceRangeDashboard({ instrumentId, market, currency, digits, on
             </div>
             <div className="comparison-track" data-testid={`${name}-range-track`}>
               {(direction === 'above' || direction === 'below') && opening !== null && <span
-                key={direction} className="comparison-fill" data-testid="open-range-fill" aria-hidden="true"
+                className="comparison-fill" data-testid="open-range-fill" aria-hidden="true"
                 style={{
                   '--comparison-open': `${opening * 100}%`,
                   left: `${geometry.left * 100}%`,

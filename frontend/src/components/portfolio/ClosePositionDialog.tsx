@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
 import { ApiError } from '../../services/api';
 import { portfolioService } from '../../services/portfolioService';
 import { useQuotes } from '../../hooks/useQuotes';
@@ -9,6 +8,7 @@ import { newIdempotencyKey } from '../../utils/transaction';
 import { isTransactionQuote } from '../../utils/quoteQuality';
 import { directionLabel, directionOf, positionIdentity, positionLabels } from '../../utils/positionTerminology';
 import { Button } from '../common/Button';
+import { Dialog } from '../common/Dialog';
 import { Input, inputError } from '../common/Field';
 import { Notice } from '../common/States';
 
@@ -27,19 +27,18 @@ function isAbort(error: unknown): boolean {
 }
 
 export function ClosePositionDialog({
+  open,
   position,
   recoveryPending,
   onClose,
   onRecorded,
 }: {
+  open: boolean;
   position: Position | null;
   recoveryPending: boolean;
   onClose: () => void;
   onRecorded: (response: AddTransactionResponse, message: string) => void;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
   const submission = useRef(false);
   const [preset, setPreset] = useState<number | null>(100);
   const [customQuantity, setCustomQuantity] = useState('');
@@ -47,18 +46,18 @@ export function ClosePositionDialog({
   const [notes, setNotes] = useState('');
   const [manual, setManual] = useState(false);
   const [recordedPrice, setRecordedPrice] = useState('');
-  const [preview, setPreview] = useState<TransactionPreviewResponse | null>(null);
+  const [previewSnapshot, setPreview] = useState<{ signature: string; result: TransactionPreviewResponse } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refs = useMemo(() => position ? [{
+  const refs = useMemo(() => open && position ? [{
     instrument_id: position.instrument_id,
     symbol: position.symbol,
     market: position.market,
     exchange: position.exchange,
     currency: position.currency,
-  }] : [], [position]);
+  }] : [], [open, position]);
   const { quotes } = useQuotes(refs);
   const quote = position ? quotes.get(position.instrument_id) ?? position.quote : null;
   const quoteIsLive = Boolean(position && isTransactionQuote(quote, position.currency));
@@ -76,10 +75,10 @@ export function ClosePositionDialog({
   const direction = position ? directionOf(position) : 'LONG';
   const selection = position ? positionIdentity(position) : null;
   const signature = JSON.stringify([selection, position?.lifecycle_id, quantity, fees, customQuantity, notes.trim(), closeAll, manual, recordedPrice]);
+  const preview = previewSnapshot?.signature === signature ? previewSnapshot.result : null;
 
   useEffect(() => {
-    if (!position) return;
-    previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!open || !selection) return;
     setPreset(100);
     setCustomQuantity('');
     setFees('0');
@@ -88,13 +87,10 @@ export function ClosePositionDialog({
     setRecordedPrice('');
     setPreview(null);
     setError(null);
-    window.setTimeout(() => titleRef.current?.focus(), 0);
-    return () => previousFocus.current?.focus();
-  }, [selection, position?.lifecycle_id]);
-
-  useEffect(() => { setPreview(null); }, [signature]);
+  }, [open, selection, position?.lifecycle_id]);
 
   useEffect(() => {
+    if (!open) return;
     if (!position || !quantityValid || !feesValid || !referenceReady) {
       setPreviewLoading(false);
       setPreview(null);
@@ -115,32 +111,19 @@ export function ClosePositionDialog({
         recorded_price: manual ? recordedPrice.trim() : undefined,
       };
       portfolioService.previewTransaction(payload, controller.signal)
-        .then((result) => { if (active) setPreview(result); })
+        .then((result) => { if (active) setPreview({ signature, result }); })
         .catch((caught: unknown) => {
-          if (active && !isAbort(caught)) setPreview({ valid: false, error: messageOf(caught) });
+          if (active && !isAbort(caught)) setPreview({ signature, result: { valid: false, error: messageOf(caught) } });
         })
         .finally(() => { if (active) setPreviewLoading(false); });
     }, PREVIEW_DEBOUNCE_MS);
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [position, direction, fees, feesValid, notes, closeAll, referenceReady, quantityValid, preset, customQuantity, quantity, manual, recordedPrice]);
+  }, [open, position, direction, fees, feesValid, notes, closeAll, referenceReady, quantityValid, preset, customQuantity, quantity, manual, recordedPrice, signature]);
 
   const previewValid = preview?.valid === true;
-  const canSubmit = Boolean(position && quantityValid && feesValid && referenceReady && previewValid)
+  const canSubmit = Boolean(open && position && quantityValid && feesValid && referenceReady && previewValid)
     && !recoveryPending && !saving && !previewLoading
     && Boolean(preview?.preview_id && preview.expires_at && Date.parse(preview.expires_at) > Date.now());
-
-  function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') { event.preventDefault(); if (!saving) onClose(); return; }
-    if (event.key !== 'Tab' || !dialogRef.current) return;
-    const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
-    ));
-    if (!focusable.length) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -184,14 +167,9 @@ export function ClosePositionDialog({
   if (!position) return null;
   const sideName = directionLabel(direction);
 
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="close-position-title" onKeyDown={onDialogKeyDown}
-      className="max-h-[calc(100dvh-2rem)] overflow-y-auto w-full max-w-md rounded-xl border border-terminal-border bg-terminal-panel p-4">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div><h2 ref={titleRef} id="close-position-title" tabIndex={-1} className="text-lg font-semibold">Close {sideName} · {position.symbol}</h2>
-          <p className="mt-1 text-xs text-terminal-muted">Available: {formatNumber(available, 8)} · {position.currency}</p></div>
-        <button type="button" aria-label="Close dialog" onClick={onClose} disabled={saving} className="rounded px-2 py-1 text-sm text-terminal-muted hover:text-terminal-text">×</button>
-      </div>
+  return <Dialog open={open} title={`Close ${sideName} · ${position.symbol}`} initialFocus="heading" onClose={onClose} busy={saving}>
+      <Button type="button" aria-label="Close dialog" icon="close" variant="ghost" onClick={onClose} disabled={saving} className="absolute right-3 top-2.5 w-7 px-0" />
+      <p className="mb-3 text-xs text-terminal-muted">Available: {formatNumber(available, 8)} · {position.currency}</p>
       <form onInvalid={event => { event.preventDefault(); if (event.target instanceof HTMLInputElement) setError(inputError(event.target)); }} onSubmit={submit} className="space-y-3">
         <div>
           <span className="mb-1.5 block text-xs font-medium text-terminal-muted">{positionLabels.size} to close</span>
@@ -231,19 +209,17 @@ export function ClosePositionDialog({
           <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} disabled={saving}
             className="mt-1 w-full resize-y rounded-md border border-terminal-border bg-terminal-panelAlt px-3 py-2 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
         </label>
-        <div aria-live="polite" className="space-y-1 rounded-md border border-terminal-borderSoft px-3 py-2 text-xs">
+        <div className="space-y-1 rounded-md border border-terminal-borderSoft px-3 py-2 text-xs">
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Close quantity</span><span className="num">{quantityValid ? formatNumber(quantity, 8) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated {positionLabels.realized}</span><span className="num">{formatMoney(preview?.estimated_realized_pnl ?? null, position.currency)}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Reference notional</span><span className="num">{referenceReady ? formatMoney(amount, position.currency) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated fees</span><span className="num">{formatMoney(numericFees, position.currency)}</span></div>
         </div>
-        <p className="text-2xs text-terminal-muted"></p>
       {error ? <Notice tone="negative">{error}</Notice> : null}
       {recoveryPending && !saving ? <Notice tone="warning">Close this dialog to resolve the pending transaction in Portfolio.</Notice> : null}
         {preview && !preview.valid && !error ? <Notice tone="warning">{preview.error ?? 'A fresh live quote is unavailable.'}</Notice> : null}
         <div className="flex gap-2"><Button type="button" variant="secondary" onClick={onClose} disabled={saving} className="flex-1">Cancel</Button>
           <Button type="submit" variant="primary" loading={saving || previewLoading} disabled={!canSubmit} className="flex-1">Close {sideName}</Button></div>
       </form>
-    </div>
-  </div>;
+  </Dialog>;
 }

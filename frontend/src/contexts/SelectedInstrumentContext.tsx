@@ -503,7 +503,12 @@ export function SelectedInstrumentProvider({
     setParams,
   ]);
 
-  const instrument = selection.instrument;
+  // A canonical URL can change before the resolver completes. Project the
+  // requested identity during that gap so consumers never label old data with
+  // the new selection or keep showing the old resolved quote.
+  const resolvingNewIdentity = Boolean(requestedInstrumentId && selection.instrument
+    && selection.instrument.instrument_id !== requestedInstrumentId);
+  const instrument = resolvingNewIdentity ? null : selection.instrument;
   const capabilities = instrument?.capabilities ?? null;
   const resolvedIdentity = useMemo<IdentityParts | null>(() => {
     if (instrument) {
@@ -623,8 +628,10 @@ export function SelectedInstrumentProvider({
     };
   }, [interval, live]);
 
-  const errorMessage = messageForStatus(
-    selection.status,
+  const resolutionStatus = resolvingNewIdentity ? 'loading' : selection.status;
+  const loading = resolvingNewIdentity || selection.loading;
+  const errorMessage = resolvingNewIdentity ? null : messageForStatus(
+    resolutionStatus,
     selection.error ?? selection.message ?? null,
   );
 
@@ -642,11 +649,11 @@ export function SelectedInstrumentProvider({
       interval,
       days,
       enabled,
-      loading: selection.loading,
+      loading,
       quote,
       quoteLoading,
       error: errorMessage,
-      resolutionStatus: selection.status,
+      resolutionStatus,
       reload: () => {
         if (selection.instrument?.instrument_id) {
           selectionRequestRef.current += 1;
@@ -669,8 +676,8 @@ export function SelectedInstrumentProvider({
       quote,
       quoteLoading,
       refresh,
-      selection.loading,
-      selection.status,
+      loading,
+      resolutionStatus,
       symbol,
       timeframes,
     ],

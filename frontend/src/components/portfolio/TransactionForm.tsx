@@ -60,7 +60,7 @@ export function TransactionForm({
   const [manual, setManual] = useState(false);
   const [recordedPrice, setRecordedPrice] = useState('');
   const [instrument, setInstrument] = useState<Instrument | null>(null);
-  const [preview, setPreview] = useState<TransactionPreviewResponse | null>(null);
+  const [previewSnapshot, setPreview] = useState<{ signature: string; result: TransactionPreviewResponse } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +86,7 @@ export function TransactionForm({
   const referenceReady = manual ? priceValid : quoteIsLive;
   const marketStatus = quoteStatus(candidateQuote, quoteIsLive);
   const signature = JSON.stringify([instrument?.instrument_id, direction, amount, fees, notes.trim(), manual, recordedPrice]);
-
-  useEffect(() => { setPreview(null); }, [signature]);
+  const preview = previewSnapshot?.signature === signature ? previewSnapshot.result : null;
 
   useEffect(() => {
     if (!instrument || !supportedCurrency || !amountValid || !feesValid || !referenceReady) {
@@ -109,14 +108,14 @@ export function TransactionForm({
         recorded_price: manual ? recordedPrice.trim() : undefined,
       };
       portfolioService.previewTransaction(payload, controller.signal)
-        .then((result) => { if (active) setPreview(result); })
+        .then((result) => { if (active) setPreview({ signature, result }); })
         .catch((caught: unknown) => {
-          if (active && !isAbort(caught)) setPreview({ valid: false, error: messageOf(caught) });
+          if (active && !isAbort(caught)) setPreview({ signature, result: { valid: false, error: messageOf(caught) } });
         })
         .finally(() => { if (active) setPreviewLoading(false); });
     }, PREVIEW_DEBOUNCE_MS);
     return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [instrument, direction, amount, fees, amountValid, feesValid, notes, supportedCurrency, referenceReady, manual, recordedPrice]);
+  }, [instrument, direction, amount, fees, amountValid, feesValid, notes, supportedCurrency, referenceReady, manual, recordedPrice, signature]);
 
   const existing = instrument ? positions.find((row) => row.instrument_id === instrument.instrument_id && directionOf(row) === direction) : null;
   const previewValid = preview?.valid === true;

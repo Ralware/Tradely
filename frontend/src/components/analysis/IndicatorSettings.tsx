@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
 import { cn } from '../../utils/format';
 import { getPreferences, savePreferences, type Field, type IndicatorId, type Preferences, type Settings } from '../../indicators/preferences';
@@ -114,15 +114,23 @@ function SettingControl({ field, value, onChange }: { field: Field; value: Setti
   </label>;
 }
 
-export function IndicatorSettingsDialog({ kind, values, fields, busy, error, save, onClose }: {
-  kind: 'smc' | 'mlma'; values: Settings; fields: Field[]; busy: boolean; error: string | null;
+export function IndicatorSettingsDialog({ open, kind, values, fields, busy, error, save, onClose }: {
+  open: boolean; kind: 'smc' | 'mlma'; values: Settings; fields: Field[]; busy: boolean; error: string | null;
   save: (kind: IndicatorId, changes: Settings) => Promise<boolean>; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(values);
   const groups = [...new Set(fields.map(field => field.group))];
   const [tab, setTab] = useState(groups[0]);
+  const previouslyOpen = useRef(open);
+  useLayoutEffect(() => {
+    if (open && !previouslyOpen.current) {
+      setDraft(values);
+      setTab(fields[0]?.group);
+    }
+    previouslyOpen.current = open;
+  }, [open, values, fields]);
   const visibleGroups = kind === 'mlma' ? [tab] : groups;
-  return <Dialog title={names[kind] + ' Settings'} onClose={onClose} busy={busy} className="max-w-xl">
+  return <Dialog open={open} title={names[kind] + ' Settings'} onClose={onClose} busy={busy} className="max-w-xl">
     <form className="space-y-3" noValidate onSubmit={async event => {
       event.preventDefault();
       const changes = Object.fromEntries(fields.filter(field => draft[field.key] !== values[field.key])

@@ -9,6 +9,8 @@ export default {
     spacing: tokens.spacing,
     fontFamily: tokens.fontFamily,
     fontSize: { '2xs': ['11px', '16px'] },
+    transitionDuration: { DEFAULT: 'var(--motion-standard)' },
+    transitionTimingFunction: { DEFAULT: 'var(--ease-standard)' },
     boxShadow: Object.fromEntries(['none', 'panel', 'sm', 'DEFAULT', 'md', 'lg', 'xl', '2xl'].map(key => [key, 'none'])),
   } },
   plugins: [],

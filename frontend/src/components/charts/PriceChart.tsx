@@ -32,7 +32,7 @@ import {
   type ChartSyncState,
 } from './chartSeriesSync';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
-import { cn, formatNumber } from '../../utils/format';
+import { formatNumber } from '../../utils/format';
 import { CandleCountdown } from './CandleCountdown';
 import type { RangeLevel } from '../analysis/PriceRangeDashboard';
 import { EmptyState } from '../common/States';
@@ -47,8 +47,8 @@ interface PriceChartProps {
   pendingLabel?: string;
   chartSummary: string;
   controls: ReactNode;
+  placeholder?: ReactNode;
   notice?: ReactNode;
-  updating?: boolean;
   candles: Candle[];
   series: IndicatorSeriesRow[] | null;
   overlays: OverlayToggles;
@@ -78,6 +78,7 @@ interface PriceChartProps {
 }
 
 const NO_RANGE_LEVELS: RangeLevel[] = [];
+const NO_CANDLES: Candle[] = [];
 
 const CHART_COLORS = {
   background: tokens.colors.bg,
@@ -237,8 +238,8 @@ export function PriceChart({
   chartSummary,
   pendingLabel,
   controls,
+  placeholder,
   notice,
-  updating = false,
   candles,
   series,
   overlays,
@@ -253,7 +254,7 @@ export function PriceChart({
   pricePrecision = null,
   priceMinMove = null,
   formingCandle = null,
-  polledCandles = [],
+  polledCandles = NO_CANDLES,
   pollSequence = 0,
   market,
   livePrice = null,
@@ -268,23 +269,27 @@ export function PriceChart({
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const rangeLines = useRef(new Map<string, { line: IPriceLine; price: number }>());
   const [axisCoordinate, setAxisCoordinate] = useState<number | null>(null);
+  const syncCoordinateRef = useRef<() => void>(() => undefined);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
-  const overlaySeriesRef = useRef<ISeriesApi<'Line'>[]>([]);
-  const indicatorSeriesRef = useRef<Array<ISeriesApi<'Line'> | ISeriesApi<'Histogram'>>>([]);
-  const timeRangeAnimationRef = useRef<number | null>(null);
+  const overlaySeriesRef = useRef(new Map<string, {
+    line: ISeriesApi<'Line'>;
+    source: IndicatorSeriesRow[] | null;
+  }>());
+  const rsiSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const macdSeriesRef = useRef<{
+    histogram: ISeriesApi<'Histogram'>;
+    macd: ISeriesApi<'Line'>;
+    signal: ISeriesApi<'Line'>;
+  } | null>(null);
   const chartSyncRef = useRef<ChartSyncState | null>(null);
   const diagnosticsSignatureRef = useRef('');
-  const crossfadeRef = useRef<Animation | null>(null);
+  const coverRef = useRef<HTMLSpanElement | null>(null);
   const changingSeries = useRef(false);
   const lastIdentity = useRef({ instrument: '', interval: '' });
   const cancelTransition = useCallback(() => {
-    if (timeRangeAnimationRef.current !== null) {
-      cancelAnimationFrame(timeRangeAnimationRef.current);
-      timeRangeAnimationRef.current = null;
-    }
-    crossfadeRef.current?.cancel();
-    crossfadeRef.current = null;
+    coverRef.current?.remove();
+    coverRef.current = null;
   }, []);
   // Keep the header readout in sync with the crosshair and live candle.
   const [hoveredTime, setHoveredTime] = useState<UTCTimestamp | null>(null);
@@ -315,8 +320,10 @@ export function PriceChart({
     snapshotCandles: finalTail, formingCandle, cachedLive, interval: timeframe,
     market, now: Math.floor(Date.now() / 1000), pollSequence,
   }), [finalTail, formingCandle, cachedLive, timeframe, market, pollSequence]);
-  const chartCandles = useMemo(() => live.forming ? [...confirmed.candles, live.forming] : confirmed.candles,
-    [confirmed, live.forming]);
+  const hasSnapshot = !placeholder;
+  const chartCandles = useMemo(() => !hasSnapshot ? []
+    : live.forming ? [...confirmed.candles, live.forming] : confirmed.candles,
+    [confirmed, live.forming, hasSnapshot]);
   const smc = advancedIndicators?.smc;
   const mlma = advancedIndicators?.mlma;
   const smcCalculator = useMemo(() => smc?.enabled ? createSmcCalculator(smc, timeframe, market) : null,
@@ -359,6 +366,7 @@ export function PriceChart({
   // Persist only the live tail. The next mount restores the forming bar until
   // the first poll/snapshot arrives; finalized history always comes from data.
   useEffect(() => {
+    if (!chartCandles.length) return;
     const entries: LiveCandleEntry[] = chartCandles.slice(-3).map((candle) => liveEntry(
       {
         timestamp: candle.timestamp,
@@ -437,8 +445,11 @@ export function PriceChart({
       return;
     }
 
+    let width = Math.max(1, element.clientWidth);
+    let height = Math.max(1, element.clientHeight);
     const chart: IChartApi = createChart(element, {
-      autoSize: true,
+      width,
+      height,
       layout: {
         background: { type: ColorType.Solid, color: CHART_COLORS.background },
         textColor: CHART_COLORS.text,
@@ -505,11 +516,35 @@ export function PriceChart({
     };
     chart.subscribeCrosshairMove(handleCrosshair);
 
+    let resizeFrame: number | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextWidth = Math.floor(entry.contentRect.width);
+      const nextHeight = Math.floor(entry.contentRect.height);
+      if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+      if (!nextWidth || !nextHeight || (width === nextWidth && height === nextHeight)) {
+        resizeFrame = null;
+        return;
+      }
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = null;
+        width = nextWidth;
+        height = nextHeight;
+        changingSeries.current = true;
+        try {
+          chart.resize(width, height, true);
+          syncCoordinateRef.current();
+        } finally {
+          changingSeries.current = false;
+        }
+      });
+    });
+    observer.observe(element);
+
     // Persist user zoom/scroll per instrument + timeframe so remounting the
     // workspace (navigation) restores the exact same viewport.
     let persistFrame: number | null = null;
     const persistVisibleRange = () => {
-      if (changingSeries.current || timeRangeAnimationRef.current !== null) return;
+      if (changingSeries.current) return;
       const range = chart.timeScale().getVisibleLogicalRange();
       const { instrument, interval } = lastIdentity.current;
       if (!range || !instrument) return;
@@ -523,8 +558,12 @@ export function PriceChart({
     chart.timeScale().subscribeVisibleLogicalRangeChange(persistVisibleRange);
     element.addEventListener('pointerdown', cancelTransition, true);
     element.addEventListener('wheel', cancelTransition, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', cancelTransition);
     return () => {
       cancelTransition();
+      observer.disconnect();
+      if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+      document.removeEventListener('visibilitychange', cancelTransition);
       element.removeEventListener('pointerdown', cancelTransition, true);
       element.removeEventListener('wheel', cancelTransition, true);
       if (persistFrame !== null) cancelAnimationFrame(persistFrame);
@@ -539,13 +578,14 @@ export function PriceChart({
       livePriceLineRef.current = null;
       rangeLines.current.clear();
       volumeSeriesRef.current = null;
-      overlaySeriesRef.current = [];
-      indicatorSeriesRef.current = [];
+      overlaySeriesRef.current.clear();
+      rsiSeriesRef.current = null;
+      macdSeriesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Instrument-specific precision from the provider price scale; candle
     // values themselves are never rounded.
     candleSeriesRef.current?.applyOptions({
@@ -553,33 +593,7 @@ export function PriceChart({
     });
   }, [digits, minMove]);
 
-  useEffect(() => {
-    const candleSeries = candleSeriesRef.current;
-    if (!candleSeries) return;
-    const currentPrice = livePrice ?? latestCandle?.close;
-    setAxisCoordinate(currentPrice == null ? null : candleSeries.priceToCoordinate(currentPrice));
-    if (typeof currentPrice !== 'number' || !Number.isFinite(currentPrice) || currentPrice <= 0) {
-      if (livePriceLineRef.current) {
-        candleSeries.removePriceLine(livePriceLineRef.current);
-        livePriceLineRef.current = null;
-      }
-      return;
-    }
-    if (livePriceLineRef.current) {
-      livePriceLineRef.current.applyOptions({ price: currentPrice });
-      return;
-    }
-    livePriceLineRef.current = candleSeries.createPriceLine({
-      price: currentPrice,
-      color: CHART_COLORS.accent,
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
-      axisLabelVisible: true,
-      title: '',
-    });
-  }, [livePrice, latestCandle, digits]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     const candleSeries = candleSeriesRef.current;
     if (!candleSeries) return;
     const byKey = new Map(rangeLevels.map((level) => [level.key, level]));
@@ -608,11 +622,9 @@ export function PriceChart({
   }, [rangeLevels]);
 
 
-  useEffect(() => {
-    setHoveredTime(null);
-  }, [symbol, timeframe]);
+  useLayoutEffect(() => { setHoveredTime(null); }, [chartIdentity]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     chartRef.current?.timeScale().applyOptions({
       timeVisible: intraday,
       secondsVisible: false,
@@ -628,28 +640,37 @@ export function PriceChart({
     const element = containerRef.current;
     const candleSeries = candleSeriesRef.current;
     const volumeSeries = volumeSeriesRef.current;
-    if (!chart || !element || !candleSeries || !volumeSeries || chartCandles.length === 0) return;
+    if (!chart || !element || !candleSeries || !volumeSeries) return;
 
     const previous = chartSyncRef.current;
+    if (!chartCandles.length) {
+      cancelTransition();
+      if (!previous) return;
+      chartSyncRef.current = null;
+      lastIdentity.current = { instrument: '', interval: '' };
+      candleSeries.setData([]);
+      volumeSeries.setData([]);
+      return;
+    }
     const changed = previous?.key !== chartIdentity;
     const timeScale = chart.timeScale();
     const previousRange = timeScale.getVisibleLogicalRange();
     const instrument = instrumentId || symbol;
-    const animate = Boolean(previous && changed && previousRange && !document.hidden
+    const animate = Boolean(previous && changed && !document.hidden
       && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     if (changed) cancelTransition();
     if (animate) {
-      const cover = chart.takeScreenshot(false, false);
+      const cover = document.createElement('span');
       cover.className = 'chart-transition-cover';
       cover.setAttribute('aria-hidden', 'true');
       element.append(cover);
-      const fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 210, easing: 'ease-out' });
       const release = () => {
         cover.remove();
-        if (crossfadeRef.current === fade) crossfadeRef.current = null;
+        if (coverRef.current === cover) coverRef.current = null;
       };
-      crossfadeRef.current = fade;
-      void fade.finished.then(release, release);
+      coverRef.current = cover;
+      cover.addEventListener('animationend', release, { once: true });
+      cover.addEventListener('animationcancel', release, { once: true });
     }
 
     changingSeries.current = true;
@@ -667,7 +688,7 @@ export function PriceChart({
 
       if (!changed) {
         const previousCount = previous?.candles.length ?? 0;
-        if (synced !== previous && timeRangeAnimationRef.current === null && previousRange) {
+        if (synced !== previous && previousRange) {
           const appended = chartCandles.length > previousCount;
           const following = previousCount > 0 && previousRange.to >= previousCount - 1;
           if (appended) timeScale.setVisibleLogicalRange(following
@@ -680,172 +701,151 @@ export function PriceChart({
       const saved = analyticsViewStore.getRange(instrument, timeframe);
       const target = saved?.following ? ensureRangeIncludesLatest(saved, last)
         : saved ?? { from: Math.max(0, last - 70), to: last + 4 };
-      if (!animate || !previousRange) {
-        timeScale.setVisibleLogicalRange(target);
-        return;
-      }
-
-      const previousSpan = Math.max(2, previousRange.to - previousRange.from);
-      const targetSpan = target.to - target.from;
-      const startSpan = Math.min(targetSpan * 1.18, Math.max(targetSpan * 0.82, previousSpan));
-      const start = { from: target.to - startSpan, to: target.to };
-      timeScale.setVisibleLogicalRange(start);
-      let started: number | undefined;
-      const frame = (time: number) => {
-        started ??= time;
-        const elapsed = Math.min(1, (time - started) / 275);
-        const fraction = 1 - (1 - elapsed) ** 3;
-        timeScale.setVisibleLogicalRange({
-          from: start.from + (target.from - start.from) * fraction,
-          to: target.to,
-        });
-        if (elapsed < 1) {
-          timeRangeAnimationRef.current = requestAnimationFrame(frame);
-        } else {
-          timeRangeAnimationRef.current = null;
-          analyticsViewStore.setRange(instrument, timeframe, { ...target, following: target.to >= last - 0.5 });
-        }
-      };
-      timeRangeAnimationRef.current = requestAnimationFrame(frame);
+      timeScale.setVisibleLogicalRange(target);
     } finally {
       changingSeries.current = false;
     }
   }, [cancelTransition, chartCandles, chartIdentity, instrumentId, timeframe, symbol, smcResult]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     primitive.current?.set(chartCandles, mlmaPoints, smcResult?.drawings ?? [], mlma ?? {});
   }, [chartCandles, mlmaPoints, smcResult, mlma]);
 
 
-  useEffect(() => {
+  const { sma, ema, bollinger } = overlays;
+  useLayoutEffect(() => {
     const chart = chartRef.current;
-    if (!chart) {
-      return;
+    if (!chart) return;
+    const active = { sma, ema, bollinger };
+    const enabled = overlayGroups.flatMap((group) => active[group.key] ? group.lines : []);
+    const lines = overlaySeriesRef.current;
+    for (const [field, entry] of lines) {
+      if (enabled.some((line) => line.field === field)) continue;
+      chart.removeSeries(entry.line);
+      lines.delete(field);
     }
-    for (const overlaySeries of overlaySeriesRef.current) {
-      chart.removeSeries(overlaySeries);
-    }
-    overlaySeriesRef.current = [];
-    if (!series || series.length === 0) {
-      return;
-    }
-    for (const group of overlayGroups) {
-      if (!overlays[group.key]) {
-        continue;
-      }
-      for (const line of group.lines) {
-        const overlaySeries = chart.addSeries(
-          LineSeries,
-          {
-            color: line.color,
-            lineWidth: 1,
-            lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
-            priceLineVisible: false,
-            lastValueVisible: false,
-            title: line.title,
-          },
-          0,
-        );
-        overlaySeries.setData(seriesPoints(series, line.field));
-        overlaySeriesRef.current.push(overlaySeries);
-      }
-    }
-  }, [overlays, series]);
-
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) {
-      return;
-    }
-    for (const indicatorSeries of indicatorSeriesRef.current) {
-      chart.removeSeries(indicatorSeries);
-    }
-    indicatorSeriesRef.current = [];
-    while (chart.panes().length > 1) {
-      chart.removePane(chart.panes().length - 1);
-    }
-    if (!series || series.length === 0) {
-      return;
-    }
-
-    let paneIndex = 1;
-
-    if (showRsi) {
-      const rsiSeries = chart.addSeries(
-        LineSeries,
-        {
-          color: '#b9a8ff',
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: true,
-          priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
-        },
-        paneIndex,
-      );
-      rsiSeries.setData(seriesPoints(series, 'rsi_14'));
-      for (const level of [70, 30]) {
-          rsiSeries.createPriceLine({
-          price: level,
-              color: tokens.chart.crosshair,
+    for (const line of enabled) {
+      let entry = lines.get(line.field);
+      if (!entry) {
+        if (!series?.length) continue;
+        const api = chart.addSeries(LineSeries, {
+          color: line.color,
           lineWidth: 1,
-          lineStyle: LineStyle.Dashed,
-          axisLabelVisible: false,
-          title: '',
-        });
-      }
-      rsiSeries.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0.15 } });
-      chart.panes()[paneIndex]?.setHeight(110);
-      indicatorSeriesRef.current.push(rsiSeries);
-      paneIndex += 1;
-    }
-
-    if (showMacd) {
-      const histogram = chart.addSeries(
-        HistogramSeries,
-        {
+          lineStyle: line.dashed ? LineStyle.Dashed : LineStyle.Solid,
           priceLineVisible: false,
           lastValueVisible: false,
-          priceFormat: { type: 'price', precision: 3, minMove: 0.001 },
-        },
-        paneIndex,
-      );
-      histogram.setData(
-        series.flatMap((row) => {
-          const time = toSeconds(row.timestamp);
-          const value = numeric(row.macd_hist);
-          if (time === null || value === null) {
-            return [];
-          }
-          return [
-              { time, value, color: value >= 0 ? 'rgba(38, 139, 255, 0.5)' : 'rgba(240, 68, 68, 0.5)' },
-          ];
-        }),
-      );
-
-      const macdLine = chart.addSeries(
-        LineSeries,
-        { color: CHART_COLORS.accent, lineWidth: 2, priceLineVisible: false, lastValueVisible: false },
-        paneIndex,
-      );
-      macdLine.setData(seriesPoints(series, 'macd'));
-
-      const signalLine = chart.addSeries(
-        LineSeries,
-        { color: '#f2c76e', lineWidth: 1, priceLineVisible: false, lastValueVisible: false },
-        paneIndex,
-      );
-      signalLine.setData(seriesPoints(series, 'macd_signal'));
-
-      chart.panes()[paneIndex]?.setHeight(120);
-      indicatorSeriesRef.current.push(histogram, macdLine, signalLine);
+          title: line.title,
+        }, 0);
+        entry = { line: api, source: null };
+        lines.set(line.field, entry);
+      }
+      if (entry.source === series) continue;
+      entry.line.setData(series ? seriesPoints(series, line.field) : []);
+      entry.source = series;
     }
-  }, [series, showRsi, showMacd]);
+  }, [sma, ema, bollinger, series]);
 
-  useEffect(() => {
-    chartRef.current?.applyOptions({
-      timeScale: { timeVisible: intraday, secondsVisible: false },
-    });
-  }, [intraday]);
+  useLayoutEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (!showRsi && rsiSeriesRef.current) {
+      chart.removeSeries(rsiSeriesRef.current);
+      rsiSeriesRef.current = null;
+    }
+    if (showRsi && !rsiSeriesRef.current && series?.length) {
+      const rsi = chart.addSeries(LineSeries, {
+        color: '#b9a8ff',
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+      }, chart.panes().length);
+      for (const price of [70, 30]) {
+        rsi.createPriceLine({ price, color: tokens.chart.crosshair, lineWidth: 1,
+          lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' });
+      }
+      rsi.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0.15 } });
+      rsi.getPane().setHeight(110);
+      if (macdSeriesRef.current) chart.swapPanes(1, rsi.getPane().paneIndex());
+      rsiSeriesRef.current = rsi;
+    }
+    rsiSeriesRef.current?.setData(series ? seriesPoints(series, 'rsi_14') : []);
+  }, [series, showRsi]);
+
+  useLayoutEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (!showMacd && macdSeriesRef.current) {
+      const { histogram, macd, signal } = macdSeriesRef.current;
+      chart.removeSeries(histogram);
+      chart.removeSeries(macd);
+      chart.removeSeries(signal);
+      macdSeriesRef.current = null;
+    }
+    if (showMacd && !macdSeriesRef.current && series?.length) {
+      const index = chart.panes().length;
+      const histogram = chart.addSeries(HistogramSeries, {
+        priceLineVisible: false,
+        lastValueVisible: false,
+        priceFormat: { type: 'price', precision: 3, minMove: 0.001 },
+      }, index);
+      const macd = chart.addSeries(LineSeries, {
+        color: CHART_COLORS.accent, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+      }, index);
+      const signal = chart.addSeries(LineSeries, {
+        color: '#f2c76e', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+      }, index);
+      histogram.getPane().setHeight(120);
+      macdSeriesRef.current = { histogram, macd, signal };
+    }
+    const active = macdSeriesRef.current;
+    if (!active) return;
+    active.histogram.setData(series ? seriesPoints(series, 'macd_hist').map((point) => ({
+      ...point, color: point.value >= 0 ? 'rgba(38, 139, 255, 0.5)' : 'rgba(240, 68, 68, 0.5)',
+    })) : []);
+    active.macd.setData(series ? seriesPoints(series, 'macd') : []);
+    active.signal.setData(series ? seriesPoints(series, 'macd_signal') : []);
+  }, [series, showMacd]);
+
+  const currentPrice = latestCandle ? (livePrice ?? latestCandle.close) : null;
+  useLayoutEffect(() => {
+    const candleSeries = candleSeriesRef.current;
+    const timeScale = chartRef.current?.timeScale();
+    if (!candleSeries || !timeScale) return;
+    if (currentPrice === null || !Number.isFinite(currentPrice) || currentPrice <= 0) {
+      if (livePriceLineRef.current) {
+        candleSeries.removePriceLine(livePriceLineRef.current);
+        livePriceLineRef.current = null;
+      }
+      setAxisCoordinate(null);
+      return;
+    }
+    if (livePriceLineRef.current) {
+      livePriceLineRef.current.applyOptions({ price: currentPrice });
+    } else {
+      livePriceLineRef.current = candleSeries.createPriceLine({
+        price: currentPrice, color: CHART_COLORS.accent, lineWidth: 1, lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true, title: '',
+      });
+    }
+    let frame: number | null = null;
+    const scheduleCoordinate = () => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        setAxisCoordinate(candleSeries.priceToCoordinate(currentPrice));
+      });
+    };
+    syncCoordinateRef.current = scheduleCoordinate;
+    setAxisCoordinate(candleSeries.priceToCoordinate(currentPrice));
+    scheduleCoordinate();
+    timeScale.subscribeVisibleLogicalRangeChange(scheduleCoordinate);
+    return () => {
+      timeScale.unsubscribeVisibleLogicalRangeChange(scheduleCoordinate);
+      if (frame !== null) cancelAnimationFrame(frame);
+      syncCoordinateRef.current = () => undefined;
+    };
+  }, [currentPrice, chartIdentity, showRsi, showMacd]);
 
   const activeIndicatorLines = [
     ...overlayGroups.flatMap((group) => overlays[group.key] ? group.lines : []),
@@ -879,16 +879,16 @@ export function PriceChart({
 
   return (
     <>
-      <header className="grid items-center gap-x-3 gap-y-1.5 border-b border-terminal-border px-3 py-1.5 sm:grid-cols-[max-content_minmax(0,1fr)] lg:grid-cols-[minmax(max-content,1fr)_minmax(0,2fr)_minmax(max-content,1fr)]">
-        <div className="flex items-baseline gap-2">
+      <header className="chart-toolbar">
+        <div className="chart-title flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h2 className="text-xs font-semibold text-terminal-text">Price Chart</h2>
           <span className="text-2xs text-terminal-muted">{chartSummary}</span>
           {pendingLabel && <span role="status" className="text-2xs text-terminal-muted">{pendingLabel}</span>}
         </div>
         <div role="group" aria-label="Candle and indicator values"
-          className="order-last flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-white sm:col-span-2 lg:order-none lg:col-span-1 lg:justify-center">
+          className="chart-readout num">
           {displayCandle && (
-            <div className="num flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <div className="chart-ohlc flex items-center gap-2.5">
               <span className="whitespace-nowrap">O {formatNumber(displayCandle.open, digits)}</span>
               <span className="whitespace-nowrap">H {formatNumber(displayCandle.high, digits)}</span>
               <span className="whitespace-nowrap">L {formatNumber(displayCandle.low, digits)}</span>
@@ -902,25 +902,26 @@ export function PriceChart({
             </span>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-1 sm:justify-self-end">{controls}</div>
+        <div className="chart-indicators flex flex-wrap items-center gap-1">{controls}</div>
       </header>
-      <div className={cn('px-1.5 py-1.5 transition-opacity duration-300', updating ? 'opacity-80' : 'opacity-100')}>
+      <div className="chart-body px-1.5 py-1.5">
         {notice}
-        <div className="relative flex flex-col" style={{ height }}>
+        <div className="chart-plot relative flex flex-col" style={{ maxHeight: height }}>
           <CandleCountdown
-            candle={formingCandle} price={livePrice ?? formingCandle?.close ?? null} digits={digits} timeframe={timeframe}
-            clockOffset={clockOffset} marketStatus={marketStatus}
+            candle={hasSnapshot ? formingCandle : null} price={hasSnapshot ? livePrice ?? formingCandle?.close ?? null : null}
+            digits={digits} timeframe={timeframe} clockOffset={clockOffset} marketStatus={marketStatus}
             coordinate={axisCoordinate}
           />
           <div ref={containerRef} className="relative min-h-0 w-full flex-1" aria-label="Price chart" />
-          {smc?.enabled && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe) && <p className="text-xs text-terminal-muted">SMC FVG is unavailable with this chart and gap timeframe combination.</p>}
-          {kernelError && <p role="alert" className="text-xs text-terminal-red">MLMA: {kernelError}</p>}
-          {candles.length === 0 && (
-            <div className="absolute inset-0 flex items-center justify-center bg-terminal-bg/80">
-              <EmptyState title="No candles available" icon="chart" />
-            </div>
-          )}
+          {placeholder ? <div className="chart-placeholder">{placeholder}</div>
+            : chartCandles.length === 0 ? (
+              <div className="chart-placeholder"><EmptyState title="No candles available" icon="chart" /></div>
+            ) : null}
         </div>
+        {hasSnapshot && smc?.enabled && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe) && (
+          <p className="px-1 py-1 text-2xs text-terminal-muted">SMC FVG is unavailable with this chart and gap timeframe combination.</p>
+        )}
+        {kernelError && <p role="alert" className="px-1 py-1 text-2xs text-terminal-red">MLMA: {kernelError}</p>}
       </div>
     </>
   );
