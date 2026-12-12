@@ -6,11 +6,14 @@ import { useResearchIndicators } from '../hooks/useResearchIndicators';
 import { ResearchChart, type ResearchChartControls, type ResearchSource } from '../components/charts/ResearchChart';
 import { ResearchIndicatorSettings } from '../components/charts/ResearchIndicatorSettings';
 import { ResearchWatchlist } from '../components/charts/ResearchWatchlist';
+import { parseTimestampToEpochSeconds } from '../components/charts/liveCandleUtils';
 import { reconcileCandles, type ReconciledCandle } from '../components/charts/candleReconcile';
 import { SymbolSelector } from '../components/instruments/SymbolSelector';
 import { type ChartShellControls } from '../components/layout/AppShell';
 import { MobileNavigationButton } from '../components/layout/WorkspaceHeader';
 import { Button } from '../components/common/Button';
+import { DateTimeField } from '../components/common/DateTimeField';
+import { Select } from '../components/common/Select';
 import { Dialog } from '../components/common/Dialog';
 import { Icon, type IconName } from '../components/common/Icon';
 import { compactTimeframe, defaultDaysFor } from '../utils/timeframes';
@@ -20,7 +23,6 @@ import { isDatasetIdentity, samePriceBasis } from '../services/datasetIdentity';
 import { freezeTimeline, initialReplay, isReplaySession, replayReducer, replaySpeeds, type ReplaySpeed, type Timeline } from '../services/replayEngine';
 import { readSuperView, saveSuperView } from '../services/superViewStore';
 import { exchangeClock } from '../indicators/periods';
-import { researchIndicators } from '../indicators/researchRegistry';
 import '../styles/superview.css';
 
 const day = 86_400_000;
@@ -42,6 +44,7 @@ export function SuperViewPage() {
   const [confirmSymbol, setConfirmSymbol] = useState<string>();
   const [date, setDate] = useState('');
   const [message, setMessage] = useState<string>();
+  const [following, setFollowing] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [preferences, setPreferences] = useState(readSuperView);
@@ -73,9 +76,15 @@ export function SuperViewPage() {
     : selecting ? { mode: 'replay', candles: selectionBars }
       : { mode: 'live', candles: liveBars, forming: live.forming, clockOffset: live.clockOffset, marketStatus: live.marketStatus },
   [Boolean(session), replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.clockOffset, live.marketStatus]);
-  const defaults = researchIndicators;
-  const smc = research.data?.values.superview_smc_v1 ?? defaults.superview_smc_v1.defaults;
-  const squeeze = research.data?.values.superview_squeeze_v1 ?? defaults.superview_squeeze_v1.defaults;
+  const smc = research.values.superview_smc_v1;
+  const squeeze = research.values.superview_squeeze_v1;
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || !instrumentId) return;
+    const report = { instrumentId, interval, verifiedIdentity: live.replayIdentity,
+      ...live.replayDiagnostics, readiness: live.replayGate.kind, phase: replay.phase, cursor };
+    console.debug('[Tradely replay]', report);
+  }, [instrumentId, interval, live.replayIdentity, live.replayDiagnostics, live.replayGate.kind, replay.phase, cursor]);
 
   useLayoutEffect(() => {
     const pending = pendingFrame.current;
@@ -111,7 +120,7 @@ export function SuperViewPage() {
     function keydown(event: KeyboardEvent) {
       const target = event.target;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
-        || (target instanceof Element && target.closest('dialog, input, textarea, select, [contenteditable]'))
+        || (target instanceof Element && target.closest('dialog, input, textarea, select, [role=combobox], [contenteditable]'))
         || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
         if (selecting) exitReplay();
@@ -166,17 +175,20 @@ export function SuperViewPage() {
   }
 
   function chooseReplay() {
-    if (!live.replayIdentity) return;
-    const frozen = freezeTimeline(live.confirmed, live.replayIdentity);
-    if (!frozen.count) {
-      setMessage('Completed bars with authoritative close times are unavailable.');
+    if (live.replayGate.kind !== 'ready' || !live.replayIdentity) {
+      setMessage(live.replayGate.reason ?? 'The backend did not verify the historical dataset identity.');
+      return;
+    }
+    const frozen = freezeTimeline(live.replayCandles, live.replayIdentity, Date.now());
+    if (frozen.count < 2) {
+      setMessage('At least two completed bars with authoritative close times are required.');
       return;
     }
     frozenFrames.current.set(interval, frozen);
     setReplayScope(instrumentId);
     setSessionInterval(interval);
     setReplayTimezone(clockZone);
-    setMessage(frozen.omitted ? frozen.omitted + ' historical bars lacked valid close times.' : undefined);
+    setMessage(frozen.omitted ? frozen.omitted + ' historical bars could not be verified for replay.' : undefined);
     dispatch({ type: 'select', timeline: frozen });
   }
 
@@ -233,22 +245,27 @@ export function SuperViewPage() {
 
   function applyDate(event: React.FormEvent) {
     event.preventDefault();
-    const time = Date.parse(date + ':00Z');
-    if (!Number.isFinite(time)) return;
+    const dateText = date.trim().replace(' ', 'T');
+    const time = parseTimestampToEpochSeconds(dateText + 'Z');
+    if (time === null) {
+      setMessage('Enter a valid UTC date and time.');
+      return;
+    }
+    const instant = time * 1000;
     if (modal === 'start' && selectingTimeline) {
-      const index = selectingTimeline.indexAt(time);
-      if (index < 0 || time > selectingTimeline.closeAt(selectingTimeline.count - 1)) {
+      const index = selectingTimeline.indexAt(instant);
+      if (index < 0 || instant > selectingTimeline.closeAt(selectingTimeline.count - 1)) {
         setMessage('Choose a close time within the loaded historical range.');
         return;
       }
       dispatch({ type: 'start', index });
-    } else if (!controls.current?.goTo(time / 1000)) {
-      if (session || selecting || time > Date.now() || (Date.now() - time) / day > 3650 || live.history?.truncated) {
+    } else if (!controls.current?.goTo(time)) {
+      if (session || selecting || instant > Date.now() || (Date.now() - instant) / day > 3650 || live.history?.truncated) {
         setMessage('That date is outside the available chart history.');
         return;
       }
-      const requested = Math.min(3650, Math.max(historyDays + 1, Math.ceil((Date.now() - time) / day) + 7));
-      goToRequest.current = time / 1000;
+      const requested = Math.min(3650, Math.max(historyDays + 1, Math.ceil((Date.now() - instant) / day) + 7));
+      goToRequest.current = time;
       setHistory({ key: viewKey, days: requested });
     }
     setMessage(undefined);
@@ -276,17 +293,14 @@ export function SuperViewPage() {
       {!shell.focused && <MobileNavigationButton {...shell} />}
       <SymbolSelector symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
       <div className="research-divider" />
-      <label className="research-timeframe">
-        <span className="sr-only">Timeframe</span>
-        <select value={interval} disabled={!supported || switching} onChange={event => void chooseInterval(event.target.value)}>
-          {selected.timeframes.map(frame => <option key={frame.id} value={frame.id}>{compactTimeframe(frame.id)}</option>)}
-        </select>
-      </label>
+      <Select aria-label="Timeframe" wrapperClassName="research-timeframe" value={interval} disabled={!supported || switching}
+        options={selected.timeframes.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))}
+        onChange={event => void chooseInterval(event.target.value)} />
       <Tool label="Indicators" icon="chart" onClick={() => {
         if (session) dispatch({ type: 'pause' });
         setModal('indicators');
       }} />
-      <Tool label="Replay" active={Boolean(selecting || session)} icon="chevronLeft" disabled={!session && !selecting && !live.history}
+      <Tool label="Replay" active={Boolean(selecting || session)} icon="chevronLeft" disabled={!session && !selecting && live.replayGate.kind !== 'ready'}
         onClick={() => session || selecting ? exitReplay() : chooseReplay()} />
       <Tool label="Watchlist" icon="star" onClick={() => setModal('watchlist')} />
       <span className="research-spacer" />
@@ -296,13 +310,18 @@ export function SuperViewPage() {
     </header>
     <div className="research-main">
       <ResearchChart ref={controls} source={source} viewKey={viewKey + (session ? '.replay' : '')}
-        instrument={selected.symbol ? [selected.symbol, compactTimeframe(interval), selected.exchange].filter(Boolean).join(' · ') : ''}
+        instrument={selected.symbol ? [compactTimeframe(interval), selected.exchange].filter(Boolean).join(' · ') : ''}
         timeframe={interval} market={market} exchange={selected.exchange} grid={preferences.grid !== false} timezone={clockZone}
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
-        smc={smc} squeeze={squeeze} selecting={selecting} onOlder={expandHistory}
+        smc={smc} squeeze={squeeze} selecting={selecting} onOlder={expandHistory} onReplayFollow={setFollowing}
         onSelectStart={time => {
-          const index = selectingTimeline?.indexOfOpen(time) ?? -1;
-          if (index >= 0) dispatch({ type: 'start', index });
+          const index = time === null ? -1 : selectingTimeline?.indexOfOpen(time) ?? -1;
+          if (index < 0) {
+            setMessage('Choose a completed candle in the price pane, or start by date.');
+            return;
+          }
+          setMessage(undefined);
+          dispatch({ type: 'start', index });
         }} />
       {!source.candles.length && <div className="research-empty">
         <strong>{selected.loading || live.loading ? 'Loading chart…' : selected.symbol ? 'Chart unavailable' : 'Choose a symbol to open SuperView'}</strong>
@@ -323,10 +342,10 @@ export function SuperViewPage() {
           {session.phase === 'REPLAY_PLAYING' ? 'Pause' : 'Play'}
         </button>
         <button type="button" disabled={switching} aria-label="Next candle" onClick={() => dispatch({ type: 'step', direction: 1 })}>▶</button>
-        <label><span className="sr-only">Playback speed</span><select value={session.speed}
-          onChange={event => dispatch({ type: 'speed', speed: Number(event.target.value) as ReplaySpeed })}>
-          {replaySpeeds.map(speed => <option key={speed} value={speed}>{speed}×</option>)}
-        </select></label>
+        <Select aria-label="Playback speed" wrapperClassName="research-speed" value={String(session.speed)}
+          options={replaySpeeds.map(speed => ({ value: String(speed), label: String(speed) + '\u00d7' }))}
+          onChange={event => dispatch({ type: 'speed', speed: Number(event.target.value) as ReplaySpeed })} />
+        {!following && <button type="button" onClick={() => controls.current?.followReplay()}>Follow cursor</button>}
         <output className="num">{replayClose && new Intl.DateTimeFormat(undefined, { timeZone: clockZone, dateStyle: 'medium', timeStyle: 'short' }).format(replayClose)}</output>
         {session.phase === 'REPLAY_FINISHED' && <span role="status">End of data</span>}
         {switching && <span role="status">Checking timeframe…</span>}
@@ -334,12 +353,17 @@ export function SuperViewPage() {
       </div> : <div className="research-ranges" aria-label="Chart date ranges">
         {ranges.map(([title, days]) => <button type="button" key={title} onClick={() => selectRange(days)} disabled={!source.candles.length}>{title}</button>)}
       </div>}
+      {!selecting && !session && live.replayGate.kind === 'preparing' && <span role="status">{live.replayGate.reason}</span>}
+      {!selecting && !session && live.replayGate.kind === 'unavailable' && supported && <div className="research-unavailable">
+        <span role="status">{live.replayGate.reason}</span>
+        <button type="button" onClick={() => { setMessage(undefined); live.retry(); }}>Retry replay history</button>
+      </div>}
       <span className="research-spacer" />
       <div className="research-footer-tools">
         <button type="button" onClick={() => dateDialog('date')} disabled={!source.candles.length}>Go to date</button>
         <button type="button" onClick={() => controls.current?.fit()} disabled={!source.candles.length}>Fit</button>
         <span>{clockZone}</span>
-        {!session && !selecting && supported && <span className="research-freshness" title={[live.history?.source, live.freshness, live.marketStatus].filter(Boolean).join(' · ')}>
+        {!session && !selecting && supported && <span className="research-freshness" tabIndex={0} data-tooltip={[live.history?.source, live.freshness, live.marketStatus].filter(Boolean).join(' · ')}>
           {live.marketStatus === 'closed' ? 'Market closed' : live.freshness.replaceAll('_', ' ')}
         </span>}
       </div>
@@ -353,10 +377,9 @@ export function SuperViewPage() {
       <div className="research-chart-settings">
         <label><input type="checkbox" checked={preferences.grid !== false}
           onChange={event => chartPreference({ grid: event.target.checked })} /> Grid lines</label>
-        <label>Display timezone <select value={preferences.timezone ?? 'exchange'}
-          onChange={event => chartPreference({ timezone: event.target.value === 'utc' ? 'utc' : 'exchange' })}>
-          <option value="exchange">Exchange</option><option value="utc">UTC</option>
-        </select></label>
+        <Select label="Display timezone" value={preferences.timezone ?? 'exchange'}
+          options={[{ value: 'exchange', label: 'Exchange' }, { value: 'utc', label: 'UTC' }]}
+          onChange={event => chartPreference({ timezone: event.target.value === 'utc' ? 'utc' : 'exchange' })} />
         <Button type="button" onClick={() => {
           const request = fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen();
           void request.then(() => setModal(null)).catch(() => { setMessage('Fullscreen is unavailable in this browser.'); setModal(null); });
@@ -366,7 +389,7 @@ export function SuperViewPage() {
     </Dialog>}
     {(modal === 'date' || modal === 'start') && <Dialog title={modal === 'start' ? 'Start replay by close time' : 'Go to date'} onClose={() => setModal(null)}>
       <form className="research-chart-settings" onSubmit={applyDate}>
-        <label>Date and time (UTC) <input type="datetime-local" value={date} onChange={event => setDate(event.target.value)} required /></label>
+        <DateTimeField value={date} onChange={setDate} />
         {message && <p role="alert">{message}</p>}
         <Button variant="primary" type="submit">{modal === 'start' ? 'Start replay' : 'Go to date'}</Button>
         <Button type="button" onClick={() => setModal(null)}>Cancel</Button>

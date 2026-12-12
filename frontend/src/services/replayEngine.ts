@@ -6,16 +6,34 @@ export type ReplayPhase = 'LIVE' | 'SELECTING_START' | 'REPLAY_PAUSED' | 'REPLAY
 export const replaySpeeds = [.25, .5, 1, 2, 5, 10] as const;
 export type ReplaySpeed = typeof replaySpeeds[number];
 
-export function freezeTimeline(candles: readonly ReconciledCandle[], identity: DatasetIdentity, ceiling = Infinity) {
+export function inspectReplayHistory(candles: readonly ReconciledCandle[], ceiling = Infinity) {
   const rows: ReconciledCandle[] = [];
   const closeTimes: number[] = [];
+  let missingClose = 0;
+  let invalidTimestamp = 0;
+  let rejected = 0;
+  let unconfirmed = 0;
   for (const candle of candles) {
-    const close = Date.parse(candle.expected_close_at ?? '');
-    if (candle.status !== 'final' || parseTimestampToEpochSeconds(candle.expected_close_at) === null || !Number.isFinite(close) || close <= candle.time * 1000
-      || close > ceiling || (closeTimes.length && (close <= closeTimes.at(-1)! || candle.time <= rows.at(-1)!.time))) continue;
-    rows.push(Object.freeze({ ...candle }));
+    if (candle.status !== 'final') { rejected++; unconfirmed++; continue; }
+    if (!candle.expected_close_at) { missingClose++; rejected++; continue; }
+    const close = Date.parse(candle.expected_close_at);
+    if (parseTimestampToEpochSeconds(candle.timestamp) !== candle.time
+      || parseTimestampToEpochSeconds(candle.expected_close_at) === null || !Number.isFinite(close)
+      || close <= candle.time * 1000 || close > ceiling || (closeTimes.length > 0
+        && (candle.time * 1000 < closeTimes.at(-1)! || close <= closeTimes.at(-1)!))) {
+      invalidTimestamp++;
+      rejected++;
+      continue;
+    }
+    rows.push(candle);
     closeTimes.push(close);
   }
+  return { rows, closeTimes, rejected, unconfirmed, missingClose, invalidTimestamp };
+}
+
+export function freezeTimeline(candles: readonly ReconciledCandle[], identity: DatasetIdentity, ceiling = Infinity) {
+  const { rows: eligible, closeTimes, rejected, unconfirmed } = inspectReplayHistory(candles, ceiling);
+  const rows = eligible.map(candle => Object.freeze({ ...candle }));
   function indexAt(instant: number): number {
     let left = 0;
     let right = closeTimes.length;
@@ -28,7 +46,7 @@ export function freezeTimeline(candles: readonly ReconciledCandle[], identity: D
   }
   return Object.freeze({
     identity: Object.freeze({ ...identity }), count: rows.length,
-    omitted: candles.filter(candle => candle.status === 'final').length - rows.length,
+    omitted: rejected - unconfirmed,
     closeAt: (index: number) => closeTimes[index],
     openAt: (index: number) => rows[index]?.time,
     indexAt,

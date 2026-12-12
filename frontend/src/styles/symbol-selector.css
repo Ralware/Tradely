@@ -6,16 +6,14 @@
   border: 1px solid theme('colors.terminal.border');
   background: theme('colors.terminal.input');
   color: theme('colors.terminal.text');
-  border-radius: 5px;
-  padding: 2px 8px;
-  min-height: 25px;
+  border-radius: 999px;
+  padding: 3px 12px;
+  min-height: 28px;
   white-space: nowrap;
   font-size: 11px;
   font-weight: 600;
 }
 .workspace-symbol-trigger:hover { background: theme('colors.terminal.hover'); }
-.workspace-symbol-trigger > span:last-child { color: theme('colors.terminal.muted'); }
-.workstation-header { min-height: 37px; padding-block: 4px; }
 .symbol-dialog { max-width: 565px; font-size: 12px; padding: 15px; }
 .symbol-dialog > [role=alert] { color: theme('colors.terminal.red'); }
 .symbol-query {
@@ -24,7 +22,7 @@
   color: theme('colors.terminal.text');
   background: theme('colors.terminal.input');
   border: 1px solid theme('colors.terminal.borderStrong');
-  border-radius: 5px;
+  border-radius: 999px;
   padding: 5px 10px;
 }
 .symbol-query:focus { border-color: theme('colors.terminal.accent'); outline: none; }

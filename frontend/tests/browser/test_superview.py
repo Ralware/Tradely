@@ -21,7 +21,7 @@ def market_fixture(page, count=380):
     now = datetime.now(UTC)
     active = now.replace(hour=now.hour // 2 * 2, minute=0, second=0, microsecond=0)
     counters = {"poll": 0, "release": 0, "history": 0}
-    state = {"bearish": False, "revision": 0}
+    state = {"bearish": False, "revision": 0, "legacy_history": False, "missing_identity": False}
     closes = {}
 
     def history(interval, ceiling=None):
@@ -67,9 +67,12 @@ def market_fixture(page, count=380):
                                 "market_status": "24/7", "exchange_timezone": "UTC", "server_time": datetime.now(UTC).isoformat()})
         else:
             counters["history"] += 1
+            if state["legacy_history"]:
+                bars = [{key: value for key, value in candle.items()
+                         if key != "expected_close_at" or i == 0} for i, candle in enumerate(bars)]
             route.fulfill(json={"instrument": {"instrument_id": instrument}, "symbol": symbol, "market": "crypto",
                                 "exchange": "BINANCE", "interval": interval, "source": "browser-test-fixture",
-                                "dataset_identity": identity, "price_metadata": {"price_precision": 2},
+                                "dataset_identity": None if state["missing_identity"] else identity, "price_metadata": {"price_precision": 2},
                                 "history_truncated": True, "is_stale": False, "freshness": "confirmed", "candles": bars})
     def handler(kind):
         return lambda route: payload(route, kind)
@@ -142,13 +145,15 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     expect(readout).to_contain_text("C " + ui_price(closes["2h"][-11]["close"]))
     section.get_by_role("button", name="Previous candle").click()
     expect(readout).to_contain_text("C " + initial_close)
-    replay.get_by_label("Playback speed").select_option("10")
+    replay.get_by_role("combobox", name="Playback speed").click()
+    page.get_by_role("option", name="10\u00d7", exact=True).click()
     replay.get_by_role("button", name="Play", exact=True).click()
     expect(replay.get_by_text("End of data")).to_be_visible(timeout=5000)
     assert polls["poll"] == current_poll
 
     section.get_by_role("button", name="Restart").click()
-    section.get_by_role("combobox", name="Timeframe").select_option("4h")
+    section.get_by_role("combobox", name="Timeframe").click()
+    page.get_by_role("option", name="4H", exact=True).click()
     expect(page).to_have_url(site + "/superview?instrument=crypto%3ABINANCE%3ABTCUSDT&interval=4h")
     expect(replay).to_be_visible()
     section.get_by_role("button", name="Watchlist").click()
@@ -158,7 +163,7 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     confirm = page.get_by_role("dialog", name="Exit replay and switch symbol?")
     confirm.get_by_role("button", name="Keep replay").click()
     expect(replay).to_be_visible()
-    expect(readout).to_contain_text("BTCUSDT")
+    expect(section.get_by_role("button", name="BTCUSDT", exact=True)).to_be_visible()
     section.get_by_role("button", name="Exit replay").click()
     expect(replay).to_have_count(0)
 
@@ -178,7 +183,7 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     search.press("ArrowDown")
     search.press("Enter")
     expect(page).to_have_url(site + "/superview?instrument=crypto%3ABINANCE%3AETHUSDT&interval=4h")
-    expect(readout).to_contain_text("ETHUSDT")
+    expect(section.get_by_role("button", name="ETHUSDT", exact=True)).to_be_visible()
     page.reload()
     expect(section.get_by_role("button", name="ETHUSDT", exact=True)).to_be_visible()
 
@@ -261,6 +266,113 @@ def test_superview_pane_settings_and_fullscreen(page, site):
     page.get_by_role("button", name="Exit fullscreen", exact=True).click()
     page.wait_for_function("!document.fullscreenElement")
 
+def test_superview_recovery_from_legacy_history_and_missing_identity(page, site):
+    _, state, _ = market_fixture(page)
+    state["missing_identity"] = True
+    page.goto(site + VIEW)
+    section = page.get_by_role("region", name="SuperView", exact=True)
+    expect(section.locator(".research-readout")).to_contain_text("C ", timeout=15_000)
+    expect(section.get_by_text("The backend did not verify the historical dataset identity.", exact=True)).to_be_visible()
+    expect(section.get_by_role("button", name="Replay", exact=True)).to_be_disabled()
+    state["missing_identity"] = False
+    state["legacy_history"] = True
+    section.get_by_role("button", name="Retry replay history").click()
+    expect(section.get_by_text("The backend did not supply enough authoritative candle close times.", exact=False)).to_be_visible()
+    expect(section.locator(".research-readout")).to_contain_text("C ")
+    state["legacy_history"] = False
+    section.get_by_role("button", name="Retry replay history").click()
+    expect(section.get_by_role("button", name="Retry replay history")).to_have_count(0)
+    section.get_by_role("button", name="Replay", exact=True).click()
+    expect(section.get_by_label("Select replay start")).to_be_visible()
+
+
+def test_superview_settings_failure_can_apply_temporarily_and_retry(page, site):
+    market_fixture(page)
+    state = {"settings": "old", "writes": 0}
+
+    def settings_api(route):
+        if state["settings"] == "old":
+            route.fulfill(json={"fields": {"smc": []}, "values": {"smc": {}}, "stored": []})
+        elif state["settings"] == "failed":
+            route.fulfill(status=503, json={"detail": "Indicator store is unavailable"})
+        else:
+            route.continue_()
+
+    def save_api(route):
+        state["writes"] += 1
+        route.fulfill(status=503, json={"detail": "Indicator store is unavailable"})
+
+    page.route("**/api/indicator-preferences", settings_api)
+    page.route("**/api/indicator-preferences/superview_smc_v1", save_api)
+    page.goto(site + VIEW)
+    section = page.get_by_role("region", name="SuperView", exact=True)
+    open_settings = section.get_by_role("button", name="Indicators", exact=True)
+    open_settings.click()
+    dialog = page.get_by_role("dialog", name="Indicators", exact=True)
+    expect(dialog.get_by_role("alert")).to_contain_text("incompatible fields")
+    expect(dialog.get_by_text("Loading settings…", exact=True)).to_have_count(0)
+    dialog.get_by_role("button", name="SuperTrend Inputs").click()
+    dialog.get_by_role("spinbutton", name="ATR Period").fill("14")
+    dialog.get_by_role("button", name="Apply for this session").click()
+    assert state["writes"] == 0
+    open_settings.click()
+    dialog.get_by_role("button", name="SuperTrend Inputs").click()
+    expect(dialog.get_by_role("spinbutton", name="ATR Period")).to_have_value("14")
+    expect(dialog.get_by_text("session-only settings", exact=False)).to_be_visible()
+    state["settings"] = "failed"
+    dialog.get_by_role("button", name="Retry loading settings").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("store is unavailable")
+    state["settings"] = "ready"
+    dialog.get_by_role("button", name="Retry loading settings").click()
+    expect(dialog.get_by_role("button", name="Apply", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Apply", exact=True).click()
+    expect(dialog.get_by_role("alert")).to_contain_text("Settings were not saved")
+    assert state["writes"] == 1
+
+
+def test_apply_both_indicator_packages_recalculates_frozen_replay(page, site):
+    _, _, closes = market_fixture(page)
+    endpoint = site + "/api/indicator-preferences"
+    original = page.request.get(endpoint).json()["values"]
+    page.goto(site + VIEW)
+    section = page.get_by_role("region", name="SuperView", exact=True)
+    section.get_by_role("button", name="Replay", exact=True).click()
+    section.get_by_role("button", name="Start by date").click()
+    date = page.get_by_role("dialog", name="Start replay by close time")
+    start = datetime.fromisoformat(closes["2h"][-24]["expected_close_at"])
+    date.get_by_label("Date and time (UTC)").fill(start.strftime("%Y-%m-%d %H:%M"))
+    date.get_by_role("button", name="Start replay", exact=True).click()
+    replay = section.get_by_label("Replay controls")
+    expect(replay).to_be_visible()
+    cursor = replay.locator("output").inner_text()
+    chart = section.get_by_label("SuperView price and indicator chart")
+    chart.locator("canvas").first.evaluate("node => window.replayIndicatorCanvas = node")
+    page.mouse.move(3, 3)
+    previous = chart.screenshot()
+    for package, group, label, key, field, value in (
+        ("SMC + SuperTrend", "SuperTrend Inputs", "ATR Period", "superview_smc_v1", "stPeriod", 37),
+        ("Squeeze Momentum", "Inputs", "KC Length", "superview_squeeze_v1", "kcLength", 33),
+    ):
+        try:
+            section.get_by_role("button", name="Indicators", exact=True).click()
+            dialog = page.get_by_role("dialog", name="Indicators", exact=True)
+            dialog.get_by_role("button", name=package, exact=True).click()
+            dialog.get_by_role("button", name=group, exact=True).click()
+            dialog.get_by_role("spinbutton", name=label).fill(str(value))
+            dialog.get_by_role("button", name="Apply", exact=True).click()
+            expect(dialog).to_have_count(0)
+            expect(replay.locator("output")).to_have_text(cursor)
+            assert chart.locator("canvas").first.evaluate("node => node === window.replayIndicatorCanvas")
+            page.mouse.move(3, 3)
+            page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            after = chart.screenshot()
+            assert after != previous
+            previous = after
+            assert page.request.get(endpoint).json()["values"][key][field] == value
+        finally:
+            assert page.request.post(endpoint + "/" + key, data={"changes": original[key]}).ok
+
+
 def test_superview_production_bundle_with_ten_thousand_bars(page, site):
     polls, _, closes = market_fixture(page, count=10_000)
     cdp = page.context.new_cdp_session(page)
@@ -294,7 +406,8 @@ def test_superview_production_bundle_with_ten_thousand_bars(page, site):
     dialog.get_by_role("button", name="Start replay").click()
     replay = section.get_by_label("Replay controls")
     expect(replay).to_be_visible()
-    replay.get_by_label("Playback speed").select_option("10")
+    replay.get_by_role("combobox", name="Playback speed").click()
+    page.get_by_role("option", name="10\u00d7", exact=True).click()
     started = perf_counter()
     replay.get_by_role("button", name="Play", exact=True).click()
     expect(replay.get_by_text("End of data")).to_be_visible(timeout=22_000)

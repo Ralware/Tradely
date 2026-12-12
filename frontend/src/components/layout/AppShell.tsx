@@ -1,11 +1,10 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Dialog } from '../common/Dialog';
 import { Icon } from '../common/Icon';
 import { TooltipLayer } from '../common/Tooltip';
 import { Sidebar, TradelyMark, WorkspaceNavigation } from './Sidebar';
 import { readSidebarExpanded, saveSidebarExpanded } from './sidebarPreference';
-import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { workspaces } from './workspaces';
 
@@ -22,6 +21,9 @@ export function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chartExpanded, setChartExpanded] = useState(false);
   const [focused, setFocused] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const restoreAfterNavigation = useRef<string | null>(null);
+
   const chartWorkspace = pathname === '/superview';
   useEffect(() => {
     if (!chartWorkspace) setFocused(false);
@@ -44,6 +46,22 @@ export function AppShell() {
     document.title = name ? `${name} · Tradely` : 'Tradely';
   }, [pathname]);
 
+  useEffect(() => {
+    if (drawerOpen || restoreAfterNavigation.current === null || restoreAfterNavigation.current === pathname || !main.current) return;
+    const root = main.current;
+    const focus = () => {
+      const trigger = root.querySelector<HTMLButtonElement>('.workstation-mobile-trigger');
+      if (!trigger || trigger.getClientRects().length === 0) return false;
+      trigger.focus({ preventScroll: true });
+      restoreAfterNavigation.current = null;
+      return true;
+    };
+    if (focus()) return;
+    const observer = new MutationObserver(() => { if (focus()) observer.disconnect(); });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [drawerOpen, pathname]);
+
   const closeDrawer = () => setDrawerOpen(false);
   const chartShell: ChartShellControls = { drawerOpen, onOpenDrawer: () => setDrawerOpen(true), focused, setFocused };
   return (
@@ -52,8 +70,7 @@ export function AppShell() {
       {(!chartWorkspace || !focused) && <Sidebar expanded={chartWorkspace ? chartExpanded : expanded}
         onToggle={() => chartWorkspace ? setChartExpanded(value => !value) : setExpanded(value => !value)} />}
       <div className="workstation-content">
-        {!chartWorkspace && <WorkspaceHeader {...chartShell} />}
-        <main className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content" tabIndex={-1}>
+        <main ref={main} className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content" tabIndex={-1}>
           <Suspense key={pathname} fallback={<WorkspaceLoading pathname={pathname} />}>
             <div className="workstation-route"><Outlet context={chartShell} /></div>
           </Suspense>
@@ -68,7 +85,10 @@ export function AppShell() {
             <Icon name="close" size={19} />
           </button>
         </div>
-        <WorkspaceNavigation onNavigate={closeDrawer} />
+        <WorkspaceNavigation onNavigate={() => {
+          restoreAfterNavigation.current = pathname;
+          closeDrawer();
+        }} />
       </Dialog>
       <TooltipLayer />
     </div>

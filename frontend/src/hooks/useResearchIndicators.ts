@@ -1,34 +1,71 @@
 import { useEffect, useState } from 'react';
-import { getPreferences, savePreferences, type Preferences, type ResearchIndicatorId, type Settings } from '../indicators/preferences';
+import { apiRequest } from '../services/api';
+import { preferencesPath, savePreferences, type ResearchIndicatorId, type Settings } from '../indicators/preferences';
+import { parseResearchPreferences, parseSettings, researchDefaults } from '../indicators/researchSettings';
+
+type Status =
+  | { phase: 'loading' | 'ready' | 'saving' }
+  | { phase: 'incompatible' | 'request-failed' | 'save-failed'; reason: string };
+const defaults = {
+  superview_smc_v1: researchDefaults('superview_smc_v1'),
+  superview_squeeze_v1: researchDefaults('superview_squeeze_v1'),
+};
+const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function useResearchIndicators() {
-  const [data, setData] = useState<Preferences>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [persisted, setPersisted] = useState(defaults);
+  const [temporary, setTemporary] = useState<Partial<typeof defaults>>({});
+  const [status, setStatus] = useState<Status>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void getPreferences(controller.signal).then(value => {
-      if (!controller.signal.aborted) setData(value);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Indicator settings unavailable.');
+    void apiRequest<unknown>(preferencesPath, { signal: controller.signal, timeoutMs: 10_000 }).then(payload => {
+      if (controller.signal.aborted) return;
+      try {
+        setPersisted(parseResearchPreferences(payload));
+        setStatus({ phase: 'ready' });
+      } catch (error) {
+        setStatus({ phase: 'incompatible', reason: reason(error) });
+      }
+    }, error => {
+      if (!controller.signal.aborted) setStatus({ phase: 'request-failed', reason: reason(error) });
     });
     return () => controller.abort();
   }, [attempt]);
 
-  async function save(kind: ResearchIndicatorId, draft: Settings) {
-    setBusy(true);
-    setError(undefined);
+  const canSave = status.phase === 'ready' || status.phase === 'save-failed';
+  const values = {
+    superview_smc_v1: temporary.superview_smc_v1 ? { ...persisted.superview_smc_v1, ...temporary.superview_smc_v1 } : persisted.superview_smc_v1,
+    superview_squeeze_v1: temporary.superview_squeeze_v1 ? { ...persisted.superview_squeeze_v1, ...temporary.superview_squeeze_v1 } : persisted.superview_squeeze_v1,
+  };
+
+  async function save(kind: ResearchIndicatorId, draft: Settings): Promise<boolean> {
     try {
-      const values = await savePreferences(kind, draft);
-      setData(value => value && ({ ...value, values: { ...value.values, [kind]: values } }));
+      const validated = parseSettings(kind, draft);
+      if (!canSave) return false;
+      setStatus({ phase: 'saving' });
+      const changes = Object.fromEntries(Object.entries(validated).filter(([key, value]) => persisted[kind][key] !== value));
+      if (Object.keys(changes).length) {
+        const stored = parseSettings(kind, await savePreferences(kind, changes));
+        setPersisted(current => ({ ...current, [kind]: stored }));
+      }
+      setTemporary(current => ({ ...current, [kind]: undefined }));
+      setStatus({ phase: 'ready' });
       return true;
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Settings could not be saved.');
+    } catch (error) {
+      setStatus({ phase: 'save-failed', reason: reason(error) });
       return false;
-    } finally {
-      setBusy(false);
     }
   }
-  return { data, busy, error, save, retry: () => { setError(undefined); setAttempt(value => value + 1); } };
+
+  function applyForSession(kind: ResearchIndicatorId, draft: Settings) {
+    const validated = parseSettings(kind, draft);
+    const changes = Object.fromEntries(Object.entries(validated).filter(([key, value]) => persisted[kind][key] !== value));
+    setTemporary(current => ({ ...current, [kind]: Object.keys(changes).length ? changes : undefined }));
+  }
+
+  return { values,
+    status, canSave, temporary, save, applyForSession,
+    retry: () => { setStatus({ phase: 'loading' }); setAttempt(value => value + 1); },
+  };
 }

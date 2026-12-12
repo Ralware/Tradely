@@ -3,28 +3,33 @@ import { SettingControl } from '../analysis/IndicatorSettings';
 import { Button } from '../common/Button';
 import { Dialog } from '../common/Dialog';
 import type { Field, ResearchIndicatorId, Settings } from '../../indicators/preferences';
+import { originalSmcFields, parseSettings, researchFields, researchKinds } from '../../indicators/researchSettings';
 import { lazyBearColors, researchIndicators } from '../../indicators/researchRegistry';
 import type { useResearchIndicators } from '../../hooks/useResearchIndicators';
-
-const kinds: ResearchIndicatorId[] = ['superview_smc_v1', 'superview_squeeze_v1'];
-const enabled: Field = { key: 'enabled', label: 'Enabled', group: 'General', default: true, type: 'boolean' };
 
 export function ResearchIndicatorSettings({ model, onClose }: {
   model: ReturnType<typeof useResearchIndicators>; onClose: () => void;
 }) {
-  const [kind, setKind] = useState<ResearchIndicatorId>(kinds[0]);
-  const { data, error, busy, save, retry } = model;
+  const [kind, setKind] = useState<ResearchIndicatorId>(researchKinds[0]);
+  const { status, values, canSave, temporary, save, applyForSession, retry } = model;
+  const loading = status.phase === 'loading';
+  const busy = status.phase === 'saving';
+  const unavailable = status.phase === 'incompatible' || status.phase === 'request-failed';
   return <Dialog title="Indicators" className="research-settings" onClose={onClose} busy={busy}>
     <div className="symbol-categories" aria-label="Indicator packages">
-      {kinds.map(item => <button key={item} type="button" aria-pressed={item === kind} disabled={busy}
+      {researchKinds.map(item => <button key={item} type="button" aria-pressed={item === kind} disabled={busy}
         onClick={() => setKind(item)}>{researchIndicators[item].name}</button>)}
     </div>
-    {data?.fields[kind] && data.values[kind]
-      ? <SettingsForm key={kind} fields={[enabled, ...data.fields[kind].map(field => field.group === 'Smart Money Concepts'
-        ? { ...field, group: 'General' } : field)]} kind={kind} values={data.values[kind]} original={data.fields.smc}
-        busy={busy} save={save} onClose={onClose} />
-      : <p role="status">{error ? <button type="button" onClick={retry}>Retry loading settings</button> : 'Loading settings…'}</p>}
-    {error && <p role="alert" className="text-terminal-red">{error}</p>}
+    {loading && <p role="status">Loading settings…</p>}
+    {unavailable && <div role="alert" className="research-settings-notice">
+      <p>Saved settings unavailable. {status.reason} Changes can be applied for this session.</p>
+      <Button type="button" onClick={retry}>Retry loading settings</Button>
+    </div>}
+    {status.phase === 'save-failed' && <p role="alert">Settings were not saved. {status.reason}</p>}
+    {temporary[kind] && <p role="status">This chart is using session-only settings.</p>}
+    {!loading && <SettingsForm key={kind} fields={researchFields[kind]} kind={kind} values={values[kind]}
+      original={originalSmcFields} busy={busy} save={save} canSave={canSave} applyForSession={applyForSession}
+      onClose={onClose} />}
     <p className="mt-2 text-2xs text-terminal-muted">
       {kind === 'superview_smc_v1' ? <>SMC © LuxAlgo · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">CC BY-NC-SA 4.0</a></>
         : <>Squeeze Momentum by <a href="https://www.tradingview.com/script/nqQ1DT5a-Squeeze-Momentum-Indicator-LazyBear/" target="_blank" rel="noreferrer">LazyBear</a></>}
@@ -32,11 +37,13 @@ export function ResearchIndicatorSettings({ model, onClose }: {
   </Dialog>;
 }
 
-function SettingsForm({ fields, kind, values, original, busy, save, onClose }: {
+function SettingsForm({ fields, kind, values, original, busy, save, canSave, applyForSession, onClose }: {
   fields: Field[]; kind: ResearchIndicatorId; values: Settings; original: Field[]; busy: boolean;
+  canSave: boolean; applyForSession: (kind: ResearchIndicatorId, draft: Settings) => void;
   save: (kind: ResearchIndicatorId, draft: Settings) => Promise<boolean>; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(values);
+  const [draftError, setDraftError] = useState<string>();
   const groups = Array.from(new Set(fields.map(field => field.group)));
   const [section, setSection] = useState(groups[0]);
   const isSqueeze = kind === 'superview_squeeze_v1';
@@ -50,7 +57,16 @@ function SettingsForm({ fields, kind, values, original, busy, save, onClose }: {
 
   return <form className="research-settings-form" onSubmit={async event => {
     event.preventDefault();
-    if (await save(kind, draft)) onClose();
+    setDraftError(undefined);
+    try {
+      const validated = parseSettings(kind, draft);
+      if (!canSave) {
+        applyForSession(kind, validated);
+        onClose();
+      } else if (await save(kind, validated)) onClose();
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : 'Check your settings.');
+    }
   }}>
     <div className="research-settings-body">
       <div className="research-settings-sections" aria-label="Settings section">
@@ -66,12 +82,13 @@ function SettingsForm({ fields, kind, values, original, busy, save, onClose }: {
         {section === 'Fair Value Gaps' && <p>Higher-timeframe gaps appear only after the source period is confirmed.</p>}
       </fieldset>
     </div>
+    {draftError && <p role="alert">{draftError}</p>}
     <div className="research-settings-actions">
       <Button type="button" onClick={() => reset(true)} disabled={busy}>Original Pine defaults</Button>
       <Button type="button" onClick={() => reset(false)} disabled={busy}>Reset to Tradely Research</Button>
       {isSqueeze && <Button type="button" onClick={() => setDraft(previous => ({ ...previous, ...lazyBearColors }))} disabled={busy}>LazyBear colors</Button>}
       <Button type="button" onClick={onClose} disabled={busy}>Cancel</Button>
-      <Button type="submit" variant="primary" loading={busy}>Apply</Button>
+      <Button type="submit" variant="primary" loading={busy}>{canSave ? "Apply" : "Apply for this session"}</Button>
     </div>
   </form>;
 }

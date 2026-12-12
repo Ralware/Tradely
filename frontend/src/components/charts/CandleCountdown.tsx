@@ -49,7 +49,7 @@ export function CandleObservation({ candle, clockOffset, marketStatus, children 
     ? 'Awaiting confirmation' : candle?.freshness?.replaceAll('_', ' ') ?? marketStatus?.replaceAll('_', ' ');
   return <div className="chart-observation num flex h-5 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap px-1 text-2xs text-terminal-muted">
     {status && <span>{status}</span>}
-    {close !== null && <span title="Authoritative candle close">Closes {localStamp.format(close)}</span>}
+    {close !== null && <span tabIndex={0} data-tooltip="Authoritative candle close">Closes {localStamp.format(close)}</span>}
     {Number.isFinite(observed) && <span>Observed {localStamp.format(observed)}</span>}
     {children}
   </div>;

@@ -28,7 +28,7 @@ export function SymbolSelector({ symbol, onSelect, label = 'Select symbol' }: {
     <button ref={trigger} type="button" className="workspace-symbol-trigger" aria-haspopup="dialog"
       aria-expanded={open} onClick={() => setOpen(true)}>
       {!symbol && <Icon name="search" size={14} />}
-      <span>{symbol || label}</span><span aria-hidden="true">⌄</span>
+      <span>{symbol || label}</span>
     </button>
     {open && <SymbolDialog onClose={close} onSelect={instrument => {
       close();

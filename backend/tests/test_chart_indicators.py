@@ -73,3 +73,16 @@ def test_superview_preferences_are_isolated_and_validated(tmp_path):
     assert current["smc"] == initial["smc"]
     assert current["superview_smc_v1"] == saved
     assert current["superview_squeeze_v1"] == initial["superview_squeeze_v1"]
+
+
+def test_checked_in_superview_contract_matches_backend():
+    import json
+    from pathlib import Path
+
+    from app.services.chart_indicators import GROUPS, RESEARCH_SCHEMA_VERSION
+
+    schema = Path(__file__).resolve().parents[2] / "frontend/src/indicators/indicatorSchema.generated.json"
+    payload = json.loads(schema.read_text(encoding="utf-8"))
+    assert payload == {"version": RESEARCH_SCHEMA_VERSION, "fields": {
+        kind: GROUPS[kind] for kind in ("smc", "superview_smc_v1", "superview_squeeze_v1")
+    }}

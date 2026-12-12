@@ -57,8 +57,8 @@ export function InstrumentSearch({
     return () => selectionRequest.current?.abort();
   }, [cancelSelection, value, disabled]);
 
+  // Moving focus closes the menu and lets an explicitly chosen listing finish resolving.
   function dismiss() {
-    cancelSelection();
     setOpen(false);
     setActiveIndex(0);
   }
@@ -110,6 +110,7 @@ export function InstrumentSearch({
         event.preventDefault();
         event.stopPropagation();
       }
+      cancelSelection();
       dismiss();
       return;
     }
@@ -189,6 +190,7 @@ export function InstrumentSearch({
         )}
       />
 
+        {!showDropdown && resolutionError && <p role="alert" className="mt-1 text-2xs text-terminal-red">{resolutionError}</p>}
         <AnchoredPopover
           open={showDropdown}
           anchorRef={inputRef}

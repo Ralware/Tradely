@@ -69,11 +69,11 @@ def test_workstation_visual_contract(page, site, key, route, heading):
     rail = page.locator(".workstation-sidebar")
     assert rail.bounding_box() == {"x": 0, "y": 0, "width": 56, "height": 850}
     main = page.get_by_role("main")
-    assert main.bounding_box() == {"x": 56, "y": 37, "width": 1224, "height": 813}
+    assert main.bounding_box() == {"x": 56, "y": 0, "width": 1224, "height": 850}
     # Sample the rendered surfaces well away from dynamic text, charts, and scrollbars.
-    points = [[6, 360], [55, 360], [900, 22], [900, 36]]
+    points = [[6, 360], [55, 360], [900, 7]]
     black, border = [0, 0, 0, 255], [32, 32, 32, 255]
-    assert screenshot_pixels(page, points) == [black, border, black, border]
+    assert screenshot_pixels(page, points) == [black, border, black]
     if key == "analytics":
         plot = page.get_by_label("Price chart", exact=True)
         expect(plot.locator("canvas").first).to_be_visible()

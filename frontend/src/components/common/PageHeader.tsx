@@ -1,4 +1,9 @@
 import type { ReactNode } from 'react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
+import type { ChartShellControls } from '../layout/AppShell';
+import { MobileNavigationButton } from '../layout/WorkspaceHeader';
+import { SymbolSelector } from '../instruments/SymbolSelector';
+import { instrumentPath } from '../../utils/navigation';
 
 export function PageHeader({
   title,
@@ -11,14 +16,22 @@ export function PageHeader({
   actions?: ReactNode;
   meta?: ReactNode;
 }) {
+  const shell = useOutletContext<ChartShellControls>();
+  const navigate = useNavigate();
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-terminal-border pb-3">
       <div className="min-w-0">
-        <h1 className="text-lg font-semibold leading-tight tracking-[-0.025em] text-terminal-text">{title}</h1>
+        <div className="flex items-center gap-2">
+          {shell && <MobileNavigationButton {...shell} />}
+          <h1 className="text-lg font-semibold leading-tight tracking-[-0.025em] text-terminal-text">{title}</h1>
+        </div>
         {subtitle ? <p className="mt-1 text-xs leading-relaxed text-terminal-muted">{subtitle}</p> : null}
         {meta ? <div className="mt-1 flex flex-wrap items-center gap-1">{meta}</div> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {actions}
+        <SymbolSelector onSelect={instrument => navigate(instrumentPath(instrument))} />
+      </div>
     </div>
   );
 }

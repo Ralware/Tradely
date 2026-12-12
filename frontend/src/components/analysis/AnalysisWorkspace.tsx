@@ -1,7 +1,7 @@
 import { IndicatorPill, IndicatorSettingsDialog, useIndicatorPreferences } from './IndicatorSettings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import type { Candle } from '../../types/api';
 import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
 import { apiRequest } from '../../services/api';
@@ -16,6 +16,9 @@ import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
 import { compactTimeframe, defaultDaysFor, intervalLabel, isDefaultInterval, isIntradayInterval } from '../../utils/timeframes';
 import { instrumentPath } from '../../utils/navigation';
 import { resolvePreviousClose } from '../charts/candleReconcile';
+import type { ChartShellControls } from '../layout/AppShell';
+import { MobileNavigationButton } from '../layout/WorkspaceHeader';
+import { SymbolSelector } from '../instruments/SymbolSelector';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { EmptyState, ErrorState, LoadingPanel, Notice } from '../common/States';
@@ -108,6 +111,8 @@ export function AnalysisWorkspace({
   onToggleWatchlist: () => void;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const shell = useOutletContext<ChartShellControls>();
   const selected = useSelectedInstrument();
 
   const { symbol, name, market, exchange, interval, days, instrumentId } = selected;
@@ -378,10 +383,9 @@ export function AnalysisWorkspace({
         <div className="tv-instrument-heading flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="text-lg font-semibold leading-none tracking-tight text-terminal-text">
-                  {symbol}
-                </h1>
-                <span className="truncate text-xs text-terminal-muted">{name}</span>
+                {shell && <MobileNavigationButton {...shell} />}
+                <SymbolSelector symbol={symbol} onSelect={instrument => navigate(instrumentPath(instrument, { interval, days }))} />
+                {name && name !== symbol && <span className="truncate text-xs text-terminal-muted">{name}</span>}
               </div>
               <div className="tv-quote-readout mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="num text-xl font-semibold leading-none text-terminal-text">
@@ -485,7 +489,10 @@ export function AnalysisWorkspace({
           {refreshError && <Notice tone="negative">{refreshError}</Notice>}
           {visibleWarnings.map((warning: string) => <Notice key={warning} tone="warning">{warning}</Notice>)}
         </>
-      ) : null}
+      ) : <div className="flex items-center gap-2">
+        {shell && <MobileNavigationButton {...shell} />}
+        <SymbolSelector onSelect={instrument => navigate(instrumentPath(instrument, { interval, days }))} />
+      </div>}
 
           <section className="panel-surface tv-price-chart">
             <PriceChart

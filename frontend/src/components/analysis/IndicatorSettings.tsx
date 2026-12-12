@@ -7,6 +7,7 @@ import { Button } from '../common/Button';
 import { ColorSwatch } from '../common/ColorSwatch';
 import { Icon } from '../common/Icon';
 import { Select } from '../common/Select';
+import { Input } from '../common/Field';
 
 const names = { smc: 'Smart Money Concepts', mlma: 'Machine Learning Moving Average' };
 const pill = 'rounded border text-2xs font-medium transition-colors';
@@ -68,15 +69,10 @@ export function IndicatorPill({ kind, active, disabled, onToggle, onSettings }: 
 }
 
 export function SettingControl({ field, value, onChange }: { field: Field; value: Settings[string]; onChange: (value: Settings[string]) => void }) {
-  const inputClass = 'w-full rounded border border-terminal-border bg-terminal-panel px-2 py-1 text-xs';
+  const inputClass = 'control';
   if (field.type === 'boolean') {
     return <label className="flex cursor-pointer items-center gap-2 text-xs">
-      <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-        <input type="checkbox" checked={value === true}
-          className="peer h-full w-full cursor-pointer appearance-none rounded-sm border border-terminal-borderStrong bg-terminal-input checked:border-terminal-accent checked:bg-terminal-accent"
-          onChange={event => onChange(event.target.checked)} />
-        <Icon name="check" size={10} className="pointer-events-none absolute invisible text-white peer-checked:visible" />
-      </span>
+      <input type="checkbox" checked={value === true} onChange={event => onChange(event.target.checked)} />
       {field.label}
     </label>;
   }
@@ -108,10 +104,8 @@ export function SettingControl({ field, value, onChange }: { field: Field; value
       options={(field.options ?? []).map(option => ({ value: option, label: option }))}
       onChange={event => onChange(event.target.value)} />;
   }
-  return <label className="flex min-w-0 flex-col gap-1 text-xs">{field.label}
-    <input className={inputClass} type="number" value={typeof value === 'number' ? value : ''}
-      min={field.min} max={field.max} step={field.step} required onChange={event => onChange(event.target.value === '' ? '' : event.target.valueAsNumber)} />
-  </label>;
+  return <Input label={field.label} type="number" value={typeof value === 'number' ? value : ''}
+    min={field.min} max={field.max} step={field.step} required onChange={event => onChange(event.target.value === '' ? '' : event.target.valueAsNumber)} />;
 }
 
 export function IndicatorSettingsDialog({ open, kind, values, fields, busy, error, save, onClose }: {

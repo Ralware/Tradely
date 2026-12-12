@@ -15,6 +15,7 @@ import { formatNumber } from '../../utils/format';
 import { isIntradayInterval } from '../../utils/timeframes';
 import tokens from '../../styles/tokens.json';
 import { CurrentPriceMarker, candlePalette } from './CurrentPriceMarker';
+import { parseTimestampToEpochSeconds } from './liveCandleUtils';
 import type { ReconciledCandle } from './candleReconcile';
 import { syncChartSeries, type ChartSyncState, type LogicalRange } from './chartSeriesSync';
 import { readSuperView, saveSuperView } from '../../services/superViewStore';
@@ -25,6 +26,7 @@ export type ResearchSource =
 
 export interface ResearchChartControls {
   fit: () => void;
+  followReplay: () => void;
   goTo: (time: number) => boolean;
   showRange: (since: number) => void;
 }
@@ -43,7 +45,8 @@ interface Props {
   smc: Settings;
   squeeze: Settings;
   selecting: boolean;
-  onSelectStart: (time: number) => void;
+  onSelectStart: (time: number | null) => void;
+  onReplayFollow: (following: boolean) => void;
   onOlder: () => void;
 }
 const palette = { ...candlePalette, volumeUp: '', volumeDown: '', volumeNeutral: '' };
@@ -70,7 +73,7 @@ function saveViewport(key: string, range: LogicalRange, candles: readonly Reconc
 }
 
 export function ResearchChart({
-  ref, source, viewKey, instrument, timeframe, market, exchange, metadata, timezone, grid, smc, squeeze, selecting, onSelectStart, onOlder,
+  ref, source, viewKey, instrument, timeframe, market, exchange, metadata, timezone, grid, smc, squeeze, selecting, onSelectStart, onReplayFollow, onOlder,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi>(null);
@@ -81,9 +84,10 @@ export function ResearchChart({
   const marker = useRef<CurrentPriceMarker>(null);
   const sync = useRef<ChartSyncState | null>(null);
   const squeezed = useRef<{ key: string; points: readonly SqueezePoint[]; settings: Settings }>(null);
-  const callbacks = useRef({ onSelectStart, onOlder, selecting, viewKey, mode: source.mode });
-  callbacks.current = { onSelectStart, onOlder, selecting, viewKey, mode: source.mode };
+  const callbacks = useRef({ onSelectStart, onReplayFollow, onOlder, selecting, viewKey, mode: source.mode });
+  callbacks.current = { onSelectStart, onReplayFollow, onOlder, selecting, viewKey, mode: source.mode };
   const changing = useRef(false);
+  const following = useRef(true);
   const [hovered, setHovered] = useState<number>();
   const { candles } = source;
   const latest = candles.at(-1) ?? null;
@@ -111,6 +115,14 @@ export function ResearchChart({
 
   useImperativeHandle(ref, () => ({
     fit: () => chart.current?.timeScale().fitContent(),
+    followReplay: () => {
+      const axis = chart.current?.timeScale();
+      const count = sync.current?.candles.length ?? 0;
+      if (!axis || !count) return;
+      following.current = true;
+      callbacks.current.onReplayFollow(true);
+      moveToCursor(axis, count - 1);
+    },
     goTo: time => {
       const scale = chart.current?.timeScale();
       const rows = sync.current?.candles;
@@ -119,6 +131,10 @@ export function ResearchChart({
       if (index < 0) index = rows.length - 1;
       const current = scale.getVisibleLogicalRange();
       const span = current ? current.to - current.from : 90;
+      if (callbacks.current.mode === 'replay' && !callbacks.current.selecting) {
+        following.current = false;
+        callbacks.current.onReplayFollow(false);
+      }
       scale.setVisibleLogicalRange(logicalRange(index - span / 2, index + span / 2));
       return true;
     },
@@ -169,11 +185,28 @@ export function ResearchChart({
     marker.current = priceMarker;
     const hover = (event: MouseEventParams) => setHovered(typeof event.time === 'number' ? event.time : undefined);
     const click = (event: MouseEventParams) => {
-      if (callbacks.current.selecting && event.paneIndex === 0 && typeof event.time === 'number') callbacks.current.onSelectStart(event.time);
+      if (!callbacks.current.selecting) return;
+      const firstPane = api.panes()[0]?.getHTMLElement()?.getBoundingClientRect();
+      const clientY = event.sourceEvent?.clientY;
+      const mainPane = event.paneIndex === 0 || (event.paneIndex === undefined
+        && firstPane && clientY !== undefined && clientY >= firstPane.top && clientY <= firstPane.bottom);
+      if (!mainPane) {
+        callbacks.current.onSelectStart(null);
+        return;
+      }
+      const time = chartTime(event.time ?? (event.point ? api.timeScale().coordinateToTime(event.point.x) : null));
+      callbacks.current.onSelectStart(time);
     };
     let timer = 0;
     const save = (range: LogicalRange | null) => {
-      if (changing.current || !range || !sync.current?.candles.length || callbacks.current.mode !== 'live') return;
+      if (changing.current || !range || !sync.current?.candles.length) return;
+      if (callbacks.current.mode === 'replay') {
+        if (!callbacks.current.selecting && following.current && range.to < sync.current.candles.length - 1) {
+          following.current = false;
+          callbacks.current.onReplayFollow(false);
+        }
+        return;
+      }
       const key = sync.current.key;
       const candles = sync.current.candles;
       window.clearTimeout(timer);
@@ -211,6 +244,9 @@ export function ResearchChart({
   }, []);
 
   useLayoutEffect(() => { setHovered(undefined); }, [viewKey]);
+  useLayoutEffect(() => {
+    chart.current?.timeScale().applyOptions({ shiftVisibleRangeOnNewBar: source.mode !== 'replay' || selecting });
+  }, [source.mode, selecting]);
 
   useLayoutEffect(() => {
     let formatter: Intl.DateTimeFormat;
@@ -259,6 +295,7 @@ export function ResearchChart({
     const previous = sync.current;
     const axis = api.timeScale();
     const range = axis.getVisibleLogicalRange();
+    const inSession = source.mode === 'replay' && !selecting;
     changing.current = true;
     try {
       const updated = syncChartSeries({ key: viewKey, candles, previous, candleSeries: series, colors: palette, trendColors: structure?.colors });
@@ -266,22 +303,31 @@ export function ResearchChart({
       const first = candles[0]?.time;
       const newest = candles.length - 1;
       if (first !== undefined && (previous?.key !== viewKey || !previous?.candles.length)) {
+        if (inSession) {
+          following.current = true;
+          callbacks.current.onReplayFollow(true);
+        }
         const stored = source.mode === 'live' ? storedViewport(viewKey, candles) : null;
         axis.setVisibleLogicalRange(stored ?? logicalRange(Math.max(0, newest - Math.min(160, Math.floor((container.current?.clientWidth ?? 800) / 7))), newest + 6));
         api.priceScale('right', 0).applyOptions({ autoScale: true });
-      } else if (range && previous?.candles.length && updated.mutation === 'replace' && updated !== previous) {
-        const oldFirst = previous.candles[0].time;
-        const offset = oldFirst !== first ? candles.findIndex(row => row.time === oldFirst) : 0;
-        if (offset > 0) axis.setVisibleLogicalRange(logicalRange(range.from + offset, range.to + offset));
-        if (source.mode === 'replay' && newest >= 0 && (range.from > newest || range.to < newest)) {
-          const span = range.to - range.from;
-          axis.setVisibleLogicalRange(logicalRange(Math.max(0, newest + 4 - span), newest + 4));
+      } else if (range && previous?.candles.length && updated !== previous) {
+        const cursorChanged = previous.candles.at(-1)?.time !== candles.at(-1)?.time;
+        if (inSession && cursorChanged) {
+          if (following.current || range.from > newest) {
+            moveToCursor(axis, newest, range);
+          } else if (range.to <= newest) {
+            axis.setVisibleLogicalRange(logicalRange(range.from, range.to));
+          }
+        } else if (updated.mutation === 'replace') {
+          const oldFirst = previous.candles[0].time;
+          const offset = oldFirst !== first ? candles.findIndex(row => row.time === oldFirst) : 0;
+          if (offset > 0) axis.setVisibleLogicalRange(logicalRange(range.from + offset, range.to + offset));
         }
       }
     } finally {
       changing.current = false;
     }
-  }, [candles, structure, viewKey, source.mode]);
+  }, [candles, structure, viewKey, source.mode, selecting]);
 
   useLayoutEffect(() => {
     smcOverlay.current?.set(candles, [], structure?.drawings ?? [], {});
@@ -313,7 +359,7 @@ export function ResearchChart({
   const lastTrend = trend.at(-1);
   return <div className="research-chart" data-selecting={selecting || undefined}>
     <div className="research-readout">
-      <strong>{instrument}</strong>
+      {instrument && <span className="research-context">{instrument}</span>}
       {display && <span className="num">
         O {formatNumber(display.open, digits)} · H {formatNumber(display.high, digits)} · L {formatNumber(display.low, digits)} · C {formatNumber(display.close, digits)}
       </span>}
@@ -329,4 +375,15 @@ export function ResearchChart({
 
 function logicalRange(from: number, to: number) {
   return { from: from as Logical, to: to as Logical };
+}
+
+function chartTime(time: Time | null | undefined): number | null {
+  if (typeof time === 'number') return Number.isFinite(time) ? time : null;
+  if (typeof time === 'string') return parseTimestampToEpochSeconds(time.length === 10 ? time + 'T00:00:00Z' : time);
+  return time ? Date.UTC(time.year, time.month - 1, time.day) / 1000 : null;
+}
+
+function moveToCursor(axis: ReturnType<IChartApi['timeScale']>, index: number, previous = axis.getVisibleLogicalRange()) {
+  const span = previous ? previous.to - previous.from : 90;
+  axis.setVisibleLogicalRange(logicalRange(index + 6 - span, index + 6));
 }

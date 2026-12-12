@@ -98,6 +98,8 @@ group("smc", "Premium & Discount Zones", [
 group("legacy", "Visibility", [(name, name, False) for name in ("sma", "ema", "bollinger", "rsi", "macd")])
 
 
+RESEARCH_SCHEMA_VERSION = 1
+
 research_smc = "superview_smc_v1"
 research_squeeze = "superview_squeeze_v1"
 research_preset = {
@@ -198,7 +200,7 @@ def read_settings(connection):
 def get_preferences(request: Request):
     with closing(request.app.state.db.connect()) as connection, connection:
         values, stored = read_settings(connection)
-    return {"values": values, "stored": stored, "fields": GROUPS}
+    return {"values": values, "stored": stored, "fields": GROUPS, "research_schema_version": RESEARCH_SCHEMA_VERSION}
 
 
 class PreferenceChange(BaseModel):

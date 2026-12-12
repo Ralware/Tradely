@@ -39,6 +39,7 @@
   input[type="number"] { appearance: textfield; }
   input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
   input[type="checkbox"], input[type="radio"] { @apply inline-grid h-3.5 w-3.5 shrink-0 appearance-none place-items-center border border-terminal-borderStrong bg-terminal-input align-middle; }
+  input[type="checkbox"] { border-radius: 4px; }
   input[type="checkbox"]:checked, input[type="radio"]:checked { @apply border-terminal-accent bg-terminal-accent; }
   input[type="checkbox"]:checked::before { content: ''; width: 7px; height: 4px; border-left: 2px solid white; border-bottom: 2px solid white; transform: translateY(-1px) rotate(-45deg); }
   input[type="radio"] { border-radius: 50%; }

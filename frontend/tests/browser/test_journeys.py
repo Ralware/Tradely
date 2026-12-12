@@ -107,7 +107,7 @@ def test_analytics_switch_chart_and_refresh(page, site):
     expect(weekly).to_have_attribute("aria-selected", "true")
     expect(page).to_have_url(re.compile(r"interval=1wk"))
     page.get_by_role("button", name="Refresh", exact=True).click()
-    page.get_by_role("banner").get_by_role("button", name="AAPL").click()
+    page.get_by_role("button", name="AAPL", exact=True).click()
     search = page.get_by_role("dialog", name="Symbol search").get_by_role("combobox")
     search.fill("MSFT")
     expect(page.get_by_role("option").first).to_contain_text("MSFT")
