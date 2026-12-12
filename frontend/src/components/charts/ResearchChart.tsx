@@ -52,6 +52,20 @@ interface Props {
 const palette = { ...candlePalette, volumeUp: '', volumeDown: '', volumeNeutral: '' };
 const emptySqueeze: readonly SqueezePoint[] = [];
 
+const normalCrosshair = {
+  mode: CrosshairMode.Normal,
+  vertLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
+  horzLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
+};
+const selectionCrosshair = {
+  mode: CrosshairMode.Normal,
+  vertLine: { color: '#FFFFFF', style: LineStyle.Solid, width: 2 as const,
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.text },
+  horzLine: { visible: false, labelVisible: false },
+};
+
 function storedViewport(key: string, candles: readonly ReconciledCandle[]): LogicalRange | null {
   try {
     const value = JSON.parse(localStorage.getItem('tradely.superview.viewport.' + key) ?? 'null') as {
@@ -163,11 +177,7 @@ export function ResearchChart({
       rightPriceScale: { borderColor: tokens.colors.border, minimumWidth: 74, scaleMargins: { top: .10, bottom: .10 } },
       timeScale: { borderColor: tokens.colors.border, rightOffset: 6, minBarSpacing: .25,
         lockVisibleTimeRangeOnResize: true, shiftVisibleRangeOnNewBar: true },
-      crosshair: {
-        mode: CrosshairMode.Normal,
-        vertLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, labelBackgroundColor: tokens.colors.borderStrong },
-        horzLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, labelBackgroundColor: tokens.colors.borderStrong },
-      },
+      crosshair: normalCrosshair,
     });
     const series = api.addSeries(CandlestickSeries, {
       borderVisible: false, priceLineVisible: false, lastValueVisible: false,
@@ -184,17 +194,28 @@ export function ResearchChart({
     trendOverlay.current = trendPrimitive;
     marker.current = priceMarker;
     const hover = (event: MouseEventParams) => setHovered(typeof event.time === 'number' ? event.time : undefined);
+    const gesture = { x: 0, y: 0, dragged: false, suppress: false };
+    const pointerDown = (event: PointerEvent) => {
+      gesture.x = event.clientX;
+      gesture.y = event.clientY;
+      gesture.dragged = false;
+      gesture.suppress = false;
+    };
+    const pointerMove = (event: PointerEvent) => {
+      if (event.buttons && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 4) gesture.dragged = true;
+    };
+    const pointerUp = () => { gesture.suppress = gesture.dragged; };
+    const pointerCancel = () => { gesture.suppress = true; };
     const click = (event: MouseEventParams) => {
       if (!callbacks.current.selecting) return;
-      const firstPane = api.panes()[0]?.getHTMLElement()?.getBoundingClientRect();
-      const clientY = event.sourceEvent?.clientY;
-      const mainPane = event.paneIndex === 0 || (event.paneIndex === undefined
-        && firstPane && clientY !== undefined && clientY >= firstPane.top && clientY <= firstPane.bottom);
-      if (!mainPane) {
-        callbacks.current.onSelectStart(null);
-        return;
-      }
-      const time = chartTime(event.time ?? (event.point ? api.timeScale().coordinateToTime(event.point.x) : null));
+      if (gesture.suppress) { gesture.suppress = false; return; }
+      if (event.paneIndex !== 0) return;
+      const size = api.paneSize(0);
+      const point = event.point;
+      if (!point || point.x < 0 || point.x > size.width || point.y < 0 || point.y > size.height) return;
+      if (event.time === undefined) return;
+      const time = chartTime(event.time);
+      if (time === null) return;
       callbacks.current.onSelectStart(time);
     };
     let timer = 0;
@@ -226,12 +247,20 @@ export function ResearchChart({
     api.subscribeCrosshairMove(hover);
     api.subscribeClick(click);
     api.timeScale().subscribeVisibleLogicalRangeChange(save);
+    element.addEventListener('pointerdown', pointerDown);
+    element.addEventListener('pointermove', pointerMove);
+    element.addEventListener('pointerup', pointerUp);
+    element.addEventListener('pointercancel', pointerCancel);
     element.addEventListener('pointerup', rememberPane);
     return () => {
       window.clearTimeout(timer);
       api.unsubscribeCrosshairMove(hover);
       api.unsubscribeClick(click);
       api.timeScale().unsubscribeVisibleLogicalRangeChange(save);
+      element.removeEventListener('pointerdown', pointerDown);
+      element.removeEventListener('pointermove', pointerMove);
+      element.removeEventListener('pointerup', pointerUp);
+      element.removeEventListener('pointercancel', pointerCancel);
       element.removeEventListener('pointerup', rememberPane);
       series.detachPrimitive(priceMarker);
       api.remove();
@@ -247,6 +276,9 @@ export function ResearchChart({
   useLayoutEffect(() => {
     chart.current?.timeScale().applyOptions({ shiftVisibleRangeOnNewBar: source.mode !== 'replay' || selecting });
   }, [source.mode, selecting]);
+  useLayoutEffect(() => {
+    chart.current?.applyOptions({ crosshair: selecting ? selectionCrosshair : normalCrosshair });
+  }, [selecting]);
 
   useLayoutEffect(() => {
     let formatter: Intl.DateTimeFormat;
@@ -357,7 +389,8 @@ export function ResearchChart({
   const invalidTrend = calcTrend && !supportsGapTimeframe(String(smc.stFrame), timeframe, market, exchange);
   const invalidFvg = calcSmc && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe, market, exchange);
   const lastTrend = trend.at(-1);
-  return <div className="research-chart" data-selecting={selecting || undefined}>
+  return <div className="research-chart" data-selecting={selecting || undefined}
+    data-crosshair={selecting ? 'selection' : 'default'}>
     <div className="research-readout">
       {instrument && <span className="research-context">{instrument}</span>}
       {display && <span className="num">

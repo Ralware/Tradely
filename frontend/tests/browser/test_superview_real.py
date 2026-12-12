@@ -1,6 +1,5 @@
 """Opt-in browser verification using the running Tradely app and its real candle feed."""
 import os
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -41,6 +40,11 @@ def test_real_algo_replay_and_indicator_editor(engine):
         expect(section.locator(".research-readout")).to_contain_text("C ", timeout=45_000)
         expect(ticker).to_have_text("ALGOUSDT")
         assert ticker.locator("svg").count() == 0
+        assert ticker.get_attribute("data-tooltip") is None
+        assert ticker.get_attribute("title") is None
+        expect(section.get_by_role("button", name="Watchlist", exact=True)).to_have_count(0)
+        assert section.locator(".research-toolbar [data-tooltip], .research-footer [data-tooltip]").count() == 0
+        assert section.locator(".research-toolbar [title], .research-footer [title]").count() == 0
         capture("live")
 
         ticker.hover()
@@ -78,25 +82,15 @@ def test_real_algo_replay_and_indicator_editor(engine):
         replay_button.click()
         selecting = section.get_by_label("Select replay start")
         expect(selecting).to_be_visible()
+        expect(selecting).to_contain_text("Select a closed candle")
+        expect(selecting.get_by_role("button", name="Start by date")).to_have_count(0)
+        expect(section.locator(".research-chart")).to_have_attribute("data-crosshair", "selection")
         capture("replay-start")
-        selecting.get_by_role("button", name="Start by date").click()
-        date = page.get_by_role("dialog", name="Start replay by close time")
-        date.get_by_role("button", name="Calendar date", exact=False).click()
-        calendar = page.get_by_role("dialog", name="Calendar date", exact=True)
-        expect(calendar.get_by_role("group", name="Choose calendar date")).to_be_visible()
-        capture("calendar")
-        page.keyboard.press("Escape")
-
-        query = urlencode({"instrument_id": ALGO, "interval": "1d", "days": 40})
-        response = page.request.get(REAL_URL + "/api/market/candles?" + query)
-        assert response.ok
-        rows = response.json()["candles"]
-        assert len(rows) > 7 and all(candle.get("expected_close_at") for candle in rows)
-        start = datetime.fromisoformat(rows[-6]["expected_close_at"]).strftime("%Y-%m-%d %H:%M")
-        date.get_by_label("Date and time (UTC)").fill(start)
-        date.get_by_role("button", name="Start replay", exact=True).click()
+        bounds = chart.bounding_box()
+        page.mouse.click(bounds["x"] + bounds["width"] * .7, bounds["y"] + 190)
         replay = section.get_by_label("Replay controls")
         expect(replay).to_be_visible()
+        expect(section.locator(".research-chart")).to_have_attribute("data-crosshair", "default")
         cursor = replay.locator("output")
         before = cursor.inner_text()
         page.mouse.move(3, 3)
@@ -134,12 +128,12 @@ def test_real_algo_replay_and_indicator_editor(engine):
         page.mouse.click(bounds["x"] + bounds["width"] * .7, bounds["y"] + 190)
         expect(replay).to_be_visible()
         replay.get_by_role("button", name="Exit replay", exact=True).click()
-        section.get_by_role("button", name="Watchlist", exact=True).click()
-        watchlist = page.get_by_role("dialog", name="Watchlist", exact=True)
-        expect(watchlist).to_be_visible()
+        ticker.click()
+        symbol = page.get_by_role("dialog", name="Symbol search")
+        expect(symbol.get_by_text("Watchlist", exact=True)).to_be_visible()
         # Rows may contain the operator's private watchlist. Evidence stays local.
-        capture("watchlist")
-        watchlist.get_by_role("button", name="Close watchlist").click()
+        capture("symbol-watchlist")
+        symbol.get_by_role("combobox").press("Escape")
         page.set_viewport_size({"width": 390, "height": 844})
         expect(section.get_by_role("button", name="Open navigation")).to_be_visible()
         assert section.evaluate("node => node.scrollWidth <= node.clientWidth + 1")

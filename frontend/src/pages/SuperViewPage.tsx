@@ -5,7 +5,6 @@ import { useChartCandles } from '../hooks/useChartCandles';
 import { useResearchIndicators } from '../hooks/useResearchIndicators';
 import { ResearchChart, type ResearchChartControls, type ResearchSource } from '../components/charts/ResearchChart';
 import { ResearchIndicatorSettings } from '../components/charts/ResearchIndicatorSettings';
-import { ResearchWatchlist } from '../components/charts/ResearchWatchlist';
 import { parseTimestampToEpochSeconds } from '../components/charts/liveCandleUtils';
 import { reconcileCandles, type ReconciledCandle } from '../components/charts/candleReconcile';
 import { SymbolSelector } from '../components/instruments/SymbolSelector';
@@ -40,7 +39,7 @@ export function SuperViewPage() {
   const [sessionInterval, setSessionInterval] = useState('');
   const [replayTimezone, setReplayTimezone] = useState('UTC');
   const [history, setHistory] = useState<{ key: string; days: number }>();
-  const [modal, setModal] = useState<'indicators' | 'watchlist' | 'chart' | 'date' | 'start' | null>(null);
+  const [modal, setModal] = useState<'indicators' | 'chart' | 'date' | null>(null);
   const [confirmSymbol, setConfirmSymbol] = useState<string>();
   const [date, setDate] = useState('');
   const [message, setMessage] = useState<string>();
@@ -188,7 +187,7 @@ export function SuperViewPage() {
     setReplayScope(instrumentId);
     setSessionInterval(interval);
     setReplayTimezone(clockZone);
-    setMessage(frozen.omitted ? frozen.omitted + ' historical bars could not be verified for replay.' : undefined);
+    setMessage(undefined);
     dispatch({ type: 'select', timeline: frozen });
   }
 
@@ -237,10 +236,10 @@ export function SuperViewPage() {
     setHistory({ key: viewKey, days: Math.min(3650, historyDays * 2) });
   }
 
-  function dateDialog(kind: 'date' | 'start') {
+  function dateDialog() {
     setDate('');
     setMessage(undefined);
-    setModal(kind);
+    setModal('date');
   }
 
   function applyDate(event: React.FormEvent) {
@@ -251,15 +250,8 @@ export function SuperViewPage() {
       setMessage('Enter a valid UTC date and time.');
       return;
     }
-    const instant = time * 1000;
-    if (modal === 'start' && selectingTimeline) {
-      const index = selectingTimeline.indexAt(instant);
-      if (index < 0 || instant > selectingTimeline.closeAt(selectingTimeline.count - 1)) {
-        setMessage('Choose a close time within the loaded historical range.');
-        return;
-      }
-      dispatch({ type: 'start', index });
-    } else if (!controls.current?.goTo(time)) {
+    if (!controls.current?.goTo(time)) {
+      const instant = time * 1000;
       if (session || selecting || instant > Date.now() || (Date.now() - instant) / day > 3650 || live.history?.truncated) {
         setMessage('That date is outside the available chart history.');
         return;
@@ -300,9 +292,8 @@ export function SuperViewPage() {
         if (session) dispatch({ type: 'pause' });
         setModal('indicators');
       }} />
-      <Tool label="Replay" active={Boolean(selecting || session)} icon="chevronLeft" disabled={!session && !selecting && live.replayGate.kind !== 'ready'}
+      <Tool label="Replay" active={Boolean(selecting || session)} icon="replay" disabled={!session && !selecting && live.replayGate.kind !== 'ready'}
         onClick={() => session || selecting ? exitReplay() : chooseReplay()} />
-      <Tool label="Watchlist" icon="star" onClick={() => setModal('watchlist')} />
       <span className="research-spacer" />
       <Tool label="Chart settings" icon="settings" onClick={() => setModal('chart')} />
       <Tool label={shell.focused ? 'Exit focus mode' : 'Focus mode'} icon="sidebar" active={shell.focused}
@@ -316,10 +307,7 @@ export function SuperViewPage() {
         smc={smc} squeeze={squeeze} selecting={selecting} onOlder={expandHistory} onReplayFollow={setFollowing}
         onSelectStart={time => {
           const index = time === null ? -1 : selectingTimeline?.indexOfOpen(time) ?? -1;
-          if (index < 0) {
-            setMessage('Choose a completed candle in the price pane, or start by date.');
-            return;
-          }
+          if (index < 0 || index >= selectionBars.length) return;
           setMessage(undefined);
           dispatch({ type: 'start', index });
         }} />
@@ -332,8 +320,7 @@ export function SuperViewPage() {
     </div>
     <footer className="research-footer">
       {selecting ? <div className="research-replay" aria-label="Select replay start">
-        <span>Click a completed candle</span>
-        <button type="button" onClick={() => dateDialog('start')}>Start by date</button>
+        <span>Select a closed candle</span>
         <button type="button" onClick={exitReplay}>Cancel</button>
       </div> : session ? <div className="research-replay" aria-label="Replay controls">
         <button type="button" disabled={switching} onClick={() => dispatch({ type: 'restart' })}>Restart</button>
@@ -360,19 +347,18 @@ export function SuperViewPage() {
       </div>}
       <span className="research-spacer" />
       <div className="research-footer-tools">
-        <button type="button" onClick={() => dateDialog('date')} disabled={!source.candles.length}>Go to date</button>
-        <button type="button" onClick={() => controls.current?.fit()} disabled={!source.candles.length}>Fit</button>
+        {!selecting && <button type="button" onClick={dateDialog} disabled={!source.candles.length}>Go to date</button>}
+        {!selecting && <button type="button" onClick={() => controls.current?.fit()} disabled={!source.candles.length}>Fit</button>}
         <span>{clockZone}</span>
-        {!session && !selecting && supported && <span className="research-freshness" tabIndex={0} data-tooltip={[live.history?.source, live.freshness, live.marketStatus].filter(Boolean).join(' · ')}>
+        {!session && !selecting && supported && <span className="research-freshness" tabIndex={0}>
           {live.marketStatus === 'closed' ? 'Market closed' : live.freshness.replaceAll('_', ' ')}
         </span>}
       </div>
     </footer>
-    {message && modal !== 'start' && modal !== 'date' && <div className="research-message" role="status">
+    {message && modal !== 'date' && <div className="research-message" role="status">
       {message}<button type="button" aria-label="Dismiss" onClick={() => setMessage(undefined)}>×</button>
     </div>}
     {modal === 'indicators' && <ResearchIndicatorSettings model={research} onClose={() => setModal(null)} />}
-    {modal === 'watchlist' && <ResearchWatchlist instrument={instrument} replay={Boolean(session || selecting)} onSelect={navigateSymbol} onClose={() => setModal(null)} />}
     {modal === 'chart' && <Dialog title="Chart settings" onClose={() => setModal(null)}>
       <div className="research-chart-settings">
         <label><input type="checkbox" checked={preferences.grid !== false}
@@ -387,11 +373,11 @@ export function SuperViewPage() {
         <Button type="button" onClick={() => setModal(null)}>Done</Button>
       </div>
     </Dialog>}
-    {(modal === 'date' || modal === 'start') && <Dialog title={modal === 'start' ? 'Start replay by close time' : 'Go to date'} onClose={() => setModal(null)}>
+    {modal === 'date' && <Dialog title="Go to date" onClose={() => setModal(null)}>
       <form className="research-chart-settings" onSubmit={applyDate}>
         <DateTimeField value={date} onChange={setDate} />
         {message && <p role="alert">{message}</p>}
-        <Button variant="primary" type="submit">{modal === 'start' ? 'Start replay' : 'Go to date'}</Button>
+        <Button variant="primary" type="submit">Go to date</Button>
         <Button type="button" onClick={() => setModal(null)}>Cancel</Button>
       </form>
     </Dialog>}
@@ -413,5 +399,5 @@ function Tool({ label, icon, active, disabled, onClick }: {
   label: string; icon: IconName; active?: boolean; disabled?: boolean; onClick: () => void;
 }) {
   return <button type="button" className="research-tool" aria-label={label} aria-pressed={active}
-    data-tooltip={label} disabled={disabled} onClick={onClick}><Icon name={icon} size={15} /><span>{label}</span></button>;
+    disabled={disabled} onClick={onClick}><Icon name={icon} size={15} /><span>{label}</span></button>;
 }

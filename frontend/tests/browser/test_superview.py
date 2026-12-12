@@ -1,4 +1,5 @@
 """Exercise the production SuperView bundle with a fixed market contract."""
+import re
 from datetime import UTC, datetime, timedelta
 from math import sin
 from pathlib import Path
@@ -90,6 +91,35 @@ def ui_price(value):
     return f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
+def readout_close(readout):
+    found = re.search(r"C\s+([\d,]+(?:\.\d+)?)", readout.inner_text())
+    assert found, readout.inner_text()
+    return found.group(1)
+
+
+def candle_index(closes, close):
+    target = ui_price(float(close.replace(",", "")))
+    for index, candle in enumerate(closes):
+        if ui_price(candle["close"]) == target:
+            return index
+    raise AssertionError(f"Close {close} does not belong to the rendered fixture")
+
+
+def start_replay_from_chart(page, section, chart, fraction=None):
+    bounds = chart.bounding_box()
+    replay = section.get_by_label("Replay controls")
+    start = bounds["x"] + bounds["width"] - 100
+    points = [bounds["x"] + bounds["width"] * fraction] if fraction is not None \
+        else [start - 6 * step for step in range(45)]
+    for x in points:
+        page.mouse.click(x, bounds["y"] + 180)
+        page.wait_for_timeout(40)
+        if replay.count():
+            expect(replay).to_be_visible()
+            return replay
+    raise AssertionError("Clicking a closed candle did not start replay")
+
+
 def test_superview_replay_layout_and_symbol_dialog(page, site):
     polls, _, closes = market_fixture(page)
     page.goto(site + VIEW)
@@ -105,8 +135,15 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     rail = page.get_by_role("complementary", name="Application sidebar")
     logo = rail.get_by_role("link", name="Tradely home")
     assert logo.get_attribute("data-tooltip") is None
+    expect(section.get_by_role("button", name="Watchlist", exact=True)).to_have_count(0)
+    assert section.locator(".research-toolbar [data-tooltip], .research-footer [data-tooltip]").count() == 0
+    assert section.locator(".research-toolbar [title], .research-footer [title]").count() == 0
 
     selector = section.get_by_role("button", name="BTCUSDT")
+    expect(selector).to_have_text("BTCUSDT")
+    assert selector.locator("svg").count() == 0
+    assert selector.get_attribute("data-tooltip") is None
+    assert selector.get_attribute("title") is None
     selector.click()
     dialog = page.get_by_role("dialog", name="Symbol search")
     search = dialog.get_by_role("combobox")
@@ -129,22 +166,50 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     settings.get_by_role("button", name="Cancel").click()
     assert canvas.evaluate("node => node === window.superviewCanvas")
 
-    section.get_by_role("button", name="Replay", exact=True).click()
-    section.get_by_role("button", name="Start by date").click()
-    date_dialog = page.get_by_role("dialog", name="Start replay by close time")
-    start = datetime.fromisoformat(closes["2h"][-12]["expected_close_at"])
-    date_dialog.get_by_label("Date and time (UTC)").fill(start.strftime("%Y-%m-%dT%H:%M"))
-    date_dialog.get_by_role("button", name="Start replay").click()
-    replay = section.get_by_label("Replay controls")
-    expect(replay).to_be_visible()
+    replay_button = section.get_by_role("button", name="Replay", exact=True)
+    assert replay_button.get_attribute("data-tooltip") is None
+    assert replay_button.get_attribute("title") is None
+    replay_button.click()
+    selecting = section.get_by_label("Select replay start")
+    expect(selecting.get_by_text("Select a closed candle", exact=True)).to_be_visible()
+    expect(selecting.get_by_role("button", name="Start by date")).to_have_count(0)
+    expect(section.locator(".research-chart")).to_have_attribute("data-crosshair", "selection")
+    bounds = plot.bounding_box()
+    page.mouse.move(bounds["x"] + bounds["width"] * .5, bounds["y"] + 220)
+    page.mouse.down()
+    page.mouse.move(bounds["x"] + bounds["width"] * .5 + 70, bounds["y"] + 230, steps=6)
+    page.mouse.up()
+    expect(selecting).to_be_visible()
+    page.mouse.click(bounds["x"] + bounds["width"] - 30, bounds["y"] + 180)
+    page.mouse.click(bounds["x"] + bounds["width"] * .6, bounds["y"] + bounds["height"] - 40)
+    expect(selecting).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(selecting).to_have_count(0)
+    replay_button.click()
+    expect(selecting).to_be_visible()
+    replay_button.click()
+    expect(selecting).to_have_count(0)
+    expect(section.locator(".research-chart")).to_have_attribute("data-crosshair", "default")
+    replay_button.click()
+    expect(selecting).to_be_visible()
+    selecting.get_by_role("button", name="Cancel").click()
+    expect(selecting).to_have_count(0)
+    replay_button.click()
+    expect(selecting).to_be_visible()
+    replay = start_replay_from_chart(page, section, plot)
+    expect(section.locator(".research-chart")).to_have_attribute("data-crosshair", "default")
+    assert canvas.evaluate("node => node === window.superviewCanvas")
     page.mouse.move(8, 8)
-    initial_close = ui_price(closes["2h"][-12]["close"])
+    initial_close = readout_close(readout)
+    initial_index = candle_index(closes["2h"], initial_close)
     expect(readout).to_contain_text("C " + initial_close)
     current_poll = polls["poll"]
     section.get_by_role("button", name="Next candle").click()
-    expect(readout).to_contain_text("C " + ui_price(closes["2h"][-11]["close"]))
+    expect(readout).to_contain_text("C " + ui_price(closes["2h"][initial_index + 1]["close"]))
     section.get_by_role("button", name="Previous candle").click()
     expect(readout).to_contain_text("C " + initial_close)
+    assert replay.get_by_role("button", name="Next candle").get_attribute("title") is None
+    assert replay.get_by_role("button", name="Next candle").get_attribute("data-tooltip") is None
     replay.get_by_role("combobox", name="Playback speed").click()
     page.get_by_role("option", name="10\u00d7", exact=True).click()
     replay.get_by_role("button", name="Play", exact=True).click()
@@ -156,10 +221,11 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     page.get_by_role("option", name="4H", exact=True).click()
     expect(page).to_have_url(site + "/superview?instrument=crypto%3ABINANCE%3ABTCUSDT&interval=4h")
     expect(replay).to_be_visible()
-    section.get_by_role("button", name="Watchlist").click()
-    watchlist = page.get_by_role("dialog", name="Watchlist")
-    expect(watchlist.get_by_text("Live quotes are suspended in replay.")).to_be_visible()
-    watchlist.get_by_role("button", name="ETHUSDT", exact=False).first.click()
+    section.get_by_role("button", name="BTCUSDT", exact=True).click()
+    symbol = page.get_by_role("dialog", name="Symbol search")
+    expect(symbol.get_by_text("Watchlist", exact=True)).to_be_visible()
+    expect(symbol.get_by_role("option", name="ETHUSDT", exact=False)).to_be_visible()
+    symbol.get_by_role("option", name="ETHUSDT", exact=False).click()
     confirm = page.get_by_role("dialog", name="Exit replay and switch symbol?")
     confirm.get_by_role("button", name="Keep replay").click()
     expect(replay).to_be_visible()
@@ -283,7 +349,10 @@ def test_superview_recovery_from_legacy_history_and_missing_identity(page, site)
     section.get_by_role("button", name="Retry replay history").click()
     expect(section.get_by_role("button", name="Retry replay history")).to_have_count(0)
     section.get_by_role("button", name="Replay", exact=True).click()
-    expect(section.get_by_label("Select replay start")).to_be_visible()
+    selecting = section.get_by_label("Select replay start")
+    expect(selecting).to_be_visible()
+    expect(selecting).to_contain_text("Select a closed candle")
+    expect(selecting.get_by_role("button", name="Start by date")).to_have_count(0)
 
 
 def test_superview_settings_failure_can_apply_temporarily_and_retry(page, site):
@@ -331,21 +400,17 @@ def test_superview_settings_failure_can_apply_temporarily_and_retry(page, site):
 
 
 def test_apply_both_indicator_packages_recalculates_frozen_replay(page, site):
-    _, _, closes = market_fixture(page)
+    market_fixture(page)
     endpoint = site + "/api/indicator-preferences"
     original = page.request.get(endpoint).json()["values"]
     page.goto(site + VIEW)
     section = page.get_by_role("region", name="SuperView", exact=True)
-    section.get_by_role("button", name="Replay", exact=True).click()
-    section.get_by_role("button", name="Start by date").click()
-    date = page.get_by_role("dialog", name="Start replay by close time")
-    start = datetime.fromisoformat(closes["2h"][-24]["expected_close_at"])
-    date.get_by_label("Date and time (UTC)").fill(start.strftime("%Y-%m-%d %H:%M"))
-    date.get_by_role("button", name="Start replay", exact=True).click()
-    replay = section.get_by_label("Replay controls")
-    expect(replay).to_be_visible()
-    cursor = replay.locator("output").inner_text()
     chart = section.get_by_label("SuperView price and indicator chart")
+    expect(section.locator(".research-readout")).to_contain_text("O ", timeout=15_000)
+    section.get_by_role("button", name="Replay", exact=True).click()
+    expect(section.get_by_label("Select replay start")).to_be_visible()
+    replay = start_replay_from_chart(page, section, chart)
+    cursor = replay.locator("output").inner_text()
     chart.locator("canvas").first.evaluate("node => window.replayIndicatorCanvas = node")
     page.mouse.move(3, 3)
     previous = chart.screenshot()
@@ -374,7 +439,7 @@ def test_apply_both_indicator_packages_recalculates_frozen_replay(page, site):
 
 
 def test_superview_production_bundle_with_ten_thousand_bars(page, site):
-    polls, _, closes = market_fixture(page, count=10_000)
+    polls, _, _ = market_fixture(page, count=10_000)
     cdp = page.context.new_cdp_session(page)
     cdp.send("Performance.enable")
 
@@ -398,14 +463,10 @@ def test_superview_production_bundle_with_ten_thousand_bars(page, site):
     warm_ms = (perf_counter() - started) * 1000
     assert polls["history"] == captured
 
+    chart = section.get_by_label("SuperView price and indicator chart")
     section.get_by_role("button", name="Replay", exact=True).click()
-    section.get_by_role("button", name="Start by date").click()
-    dialog = page.get_by_role("dialog", name="Start replay by close time")
-    start = datetime.fromisoformat(closes["2h"][-122]["expected_close_at"])
-    dialog.get_by_label("Date and time (UTC)").fill(start.strftime("%Y-%m-%dT%H:%M"))
-    dialog.get_by_role("button", name="Start replay").click()
-    replay = section.get_by_label("Replay controls")
-    expect(replay).to_be_visible()
+    expect(section.get_by_label("Select replay start")).to_be_visible()
+    replay = start_replay_from_chart(page, section, chart, .25)
     replay.get_by_role("combobox", name="Playback speed").click()
     page.get_by_role("option", name="10\u00d7", exact=True).click()
     started = perf_counter()
@@ -416,5 +477,5 @@ def test_superview_production_bundle_with_ten_thousand_bars(page, site):
     cdp.send("HeapProfiler.collectGarbage")
     after = used_heap()
     print(f"SuperView 10000 bars, cold={cold_ms:.0f}ms, cache return={warm_ms:.0f}ms, "
-          f"121 replay steps={playback:.0f}ms, heap before={before / 1024**2:.1f}MiB, "
+          f"replay playback={playback:.0f}ms, heap before={before / 1024**2:.1f}MiB, "
           f"heap before GC={before_collection / 1024**2:.1f}MiB, retained at end={after / 1024**2:.1f}MiB.")
