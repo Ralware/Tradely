@@ -120,6 +120,237 @@ def start_replay_from_chart(page, section, chart, fraction=None):
     raise AssertionError("Clicking a closed candle did not start replay")
 
 
+def chart_range(chart):
+    return float(chart.get_attribute("data-visible-from")), float(chart.get_attribute("data-visible-to"))
+
+
+def expect_range(page, chart, expected, tolerance=.08, note=""):
+    page.wait_for_timeout(350)
+    actual = chart_range(chart)
+    assert abs(actual[0] - expected[0]) <= tolerance and abs(actual[1] - expected[1]) <= tolerance, \
+        f"{note}: expected {expected}, got {actual}"
+    return actual
+
+
+def drag_chart(page, chart, dx, fraction=.45):
+    bounds = chart.bounding_box()
+    x = bounds["x"] + bounds["width"] * fraction
+    y = bounds["y"] + bounds["height"] * .35
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx, y, steps=10)
+    page.mouse.up()
+
+
+def wheel_zoom(page, chart, delta=-220):
+    bounds = chart.bounding_box()
+    page.mouse.move(bounds["x"] + bounds["width"] * .45, bounds["y"] + bounds["height"] * .35)
+    page.mouse.wheel(0, delta)
+
+
+def chart_time_range(chart):
+    return float(chart.get_attribute("data-visible-time-from")), float(chart.get_attribute("data-visible-time-to"))
+
+
+def chart_data_window(chart):
+    """Visible time range clipped to real candles, ignoring blank right/left space."""
+    start, end = chart_time_range(chart)
+    first = float(chart.get_attribute("data-first-time"))
+    last = float(chart.get_attribute("data-last-time"))
+    return max(start, first), min(end, last)
+
+
+def expect_time_range(page, chart, expected, tolerance=1, note=""):
+    page.wait_for_timeout(450)
+    actual = chart_data_window(chart)
+    assert abs(actual[0] - expected[0]) <= tolerance and abs(actual[1] - expected[1]) <= tolerance, \
+        f"{note}: expected time range {expected}, got {actual}"
+    return actual
+
+
+def click_closed_candle(page, section, chart):
+    """Clicks horizontally until a real candle starts replay (never an axis or empty space)."""
+    bounds = chart.bounding_box()
+    replay = section.get_by_label("Replay controls")
+    y = bounds["y"] + bounds["height"] * .3
+    for fraction in (.5, .45, .55, .4, .6, .35, .65, .3, .7, .25, .75):
+        page.mouse.click(bounds["x"] + bounds["width"] * fraction, y)
+        page.wait_for_timeout(60)
+        if replay.count():
+            expect(replay).to_be_visible()
+            return replay
+    raise AssertionError("Clicking a closed candle did not start replay")
+
+
+def expect_stable(page, chart, expected, tolerance=.05, note=""):
+    actual = expect_range(page, chart, expected, tolerance=tolerance, note=note)
+    # A second observation catches asynchronous snap-backs scheduled after the first.
+    page.wait_for_timeout(450)
+    again = chart_range(chart)
+    assert abs(again[0] - actual[0]) <= tolerance and abs(again[1] - actual[1]) <= tolerance, \
+        f"{note}: viewport drifted from {actual} to {again}"
+    return again
+
+
+def test_superview_replay_selection_navigation_is_free(page, site):
+    market_fixture(page)
+    page.goto(site + VIEW)
+    section = page.get_by_role("region", name="SuperView", exact=True)
+    chart = section.get_by_label("SuperView price and indicator chart")
+    readout = section.locator(".research-readout")
+    expect(readout).to_contain_text("O ", timeout=15_000)
+    canvas = chart.locator("canvas").first
+    canvas.evaluate("node => window.selectionCanvas = node")
+
+    initial = chart_range(chart)
+    replay_button = section.get_by_role("button", name="Replay", exact=True)
+    replay_button.click()
+    selecting = section.get_by_label("Select replay start")
+    expect(selecting).to_be_visible()
+    expect_range(page, chart, initial, tolerance=1, note="entering selection preserves the viewport")
+    assert canvas.evaluate("node => node === window.selectionCanvas")
+
+    before = chart_range(chart)
+    drag_chart(page, chart, -150)
+    moved = chart_range(chart)
+    assert abs(moved[0] - before[0]) > 2 or abs(moved[1] - before[1]) > 2, \
+        f"dragging during selection did not move the chart: {before} -> {moved}"
+    assert chart.get_attribute("data-viewport") == "manual"
+    expect_stable(page, chart, moved, note="selection pan must not snap back")
+    expect(selecting).to_be_visible()
+    assert section.get_by_label("Replay controls").count() == 0
+
+    span = moved[1] - moved[0]
+    wheel_zoom(page, chart, -340)
+    page.wait_for_timeout(150)
+    zoomed = chart_range(chart)
+    assert zoomed[1] - zoomed[0] < span - .5, f"wheel did not zoom: {moved} -> {zoomed}"
+    expect_stable(page, chart, zoomed, note="selection zoom must persist")
+
+    # A long drag across many candles is navigation, never a replay start.
+    drag_chart(page, chart, -220, fraction=.55)
+    page.wait_for_timeout(120)
+    expect(selecting).to_be_visible()
+    assert section.get_by_label("Replay controls").count() == 0
+    assert canvas.evaluate("node => node === window.selectionCanvas")
+
+    # Clicks outside the price pane (indicator pane / time axis) are ignored.
+    bounds = chart.bounding_box()
+    page.mouse.click(bounds["x"] + bounds["width"] * .5, bounds["y"] + bounds["height"] - 12)
+    page.wait_for_timeout(120)
+    expect(selecting).to_be_visible()
+
+    selected_view = chart_range(chart)
+    replay = click_closed_candle(page, section, chart)
+    expect(section.locator(".research-chart")).to_have_attribute("data-crosshair", "default")
+    expect_stable(page, chart, selected_view, tolerance=.5, note="manual candle selection preserves the viewport")
+    assert canvas.evaluate("node => node === window.selectionCanvas")
+    expect(replay.get_by_role("button", name="Play", exact=True)).to_be_visible()
+
+    replay.get_by_role("button", name="Exit replay").click()
+    expect(selecting).to_have_count(0)
+    live = chart_range(chart)
+    drag_chart(page, chart, 140)
+    live_moved = chart_range(chart)
+    assert abs(live_moved[0] - live[0]) > 2 or abs(live_moved[1] - live[1]) > 2, \
+        f"live navigation broke after cancelling selection: {live} -> {live_moved}"
+    expect_stable(page, chart, live_moved, note="live navigation after cancel")
+
+
+def test_superview_replay_navigation_stays_independent_of_cursor(page, site):
+    market_fixture(page)
+    endpoint = site + "/api/indicator-preferences"
+    original = page.request.get(endpoint).json()["values"]
+    page.goto(site + VIEW)
+    section = page.get_by_role("region", name="SuperView", exact=True)
+    chart = section.get_by_label("SuperView price and indicator chart")
+    expect(section.locator(".research-readout")).to_contain_text("O ", timeout=15_000)
+    canvas = chart.locator("canvas").first
+    canvas.evaluate("node => window.replayCanvas = node")
+
+    section.get_by_role("button", name="Replay", exact=True).click()
+    expect(section.get_by_label("Select replay start")).to_be_visible()
+    replay = click_closed_candle(page, section, chart)
+    output = replay.locator("output")
+
+    # Paused replay: drag the chart and keep the manual position.
+    paused = chart_range(chart)
+    cursor = output.inner_text()
+    drag_chart(page, chart, -170)
+    moved = chart_range(chart)
+    assert abs(moved[0] - paused[0]) > 2 or abs(moved[1] - paused[1]) > 2, \
+        f"paused replay did not pan: {paused} -> {moved}"
+    assert output.inner_text() == cursor, "panning must not move the replay cursor"
+    assert chart.get_attribute("data-viewport") == "manual"
+    follow = replay.get_by_role("button", name="Follow cursor")
+    expect(follow).to_be_visible()
+    expect_stable(page, chart, moved, note="paused replay pan must not snap back")
+
+    # Stepping must advance the cursor without moving the viewport.
+    cursor = output.inner_text()
+    replay.get_by_role("button", name="Next candle").click()
+    expect(output).not_to_have_text(cursor)
+    expect_stable(page, chart, moved, note="advance must preserve manual viewport")
+    cursor = output.inner_text()
+    replay.get_by_role("button", name="Previous candle").click()
+    expect(output).not_to_have_text(cursor)
+    expect_stable(page, chart, moved, note="reverse must preserve a valid viewport")
+
+    # Follow cursor is the only action that re-enables automatic following.
+    follow.click()
+    page.wait_for_timeout(200)
+    followed = chart_range(chart)
+    newest = int(chart.get_attribute("data-newest"))
+    assert newest >= 0 and newest <= followed[1] <= newest + 10, \
+        f"Follow cursor did not return to the replay cursor: {moved} -> {followed}, newest={newest}"
+    assert chart.get_attribute("data-viewport") == "follow"
+    expect(replay.get_by_role("button", name="Follow cursor")).to_have_count(0)
+
+    # Any further drag immediately disables following, even with the newest
+    # candle still visible.
+    drag_chart(page, chart, -70)
+    page.wait_for_timeout(150)
+    after_drag = chart_range(chart)
+    assert abs(after_drag[0] - followed[0]) > 1 or abs(after_drag[1] - followed[1]) > 1
+    expect(replay.get_by_role("button", name="Follow cursor")).to_be_visible()
+    assert chart.get_attribute("data-viewport") == "manual"
+    expect_stable(page, chart, after_drag, note="drag after follow disables following")
+
+    # Playback advances candles without repositioning a manually navigated chart.
+    replay.get_by_role("combobox", name="Playback speed").click()
+    page.get_by_role("option", name="5\u00d7", exact=True).click()
+    cursor = output.inner_text()
+    replay.get_by_role("button", name="Play", exact=True).click()
+    expect(output).not_to_have_text(cursor, timeout=4000)
+    expect_stable(page, chart, after_drag, note="active playback must preserve manual viewport")
+    replay.get_by_role("button", name="Pause", exact=True).click()
+    assert canvas.evaluate("node => node === window.replayCanvas")
+
+    # Browser resize keeps the visible time window.
+    window = chart_data_window(chart)
+    page.set_viewport_size({"width": 1120, "height": 780})
+    expect_time_range(page, chart, window, tolerance=2, note="resize keeps the time window")
+    page.set_viewport_size({"width": 1280, "height": 850})
+    expect_time_range(page, chart, window, tolerance=2, note="resize back keeps the time window")
+
+    # Indicator recalculation must not reset the viewport.
+    window = chart_data_window(chart)
+    view = chart_range(chart)
+    try:
+        section.get_by_role("button", name="Indicators", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Indicators", exact=True)
+        dialog.get_by_role("button", name="SuperTrend Inputs").click()
+        dialog.get_by_role("spinbutton", name="ATR Period").fill("27")
+        dialog.get_by_role("button", name="Apply", exact=True).click()
+        expect(dialog).to_have_count(0)
+        expect_stable(page, chart, view, tolerance=.5, note="indicator apply keeps the viewport")
+        expect_time_range(page, chart, window, tolerance=2, note="indicator apply keeps the time window")
+        assert canvas.evaluate("node => node === window.replayCanvas")
+    finally:
+        assert page.request.post(endpoint + "/superview_smc_v1",
+                                 data={"changes": original["superview_smc_v1"]}).ok
+
+
 def test_superview_replay_layout_and_symbol_dialog(page, site):
     polls, _, closes = market_fixture(page)
     page.goto(site + VIEW)

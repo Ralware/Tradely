@@ -69,7 +69,9 @@ export function SuperViewPage() {
   const cursor = session?.cursor;
   const revealed = useMemo(() => cursor === undefined ? empty : timeline!.prefix(cursor), [cursor, timeline]);
   const selectingTimeline = selecting && replay.phase === 'SELECTING_START' ? replay.timeline : null;
-  const selectionBars = useMemo(() => selectingTimeline?.prefix(selectingTimeline.count - 1) ?? empty, [selectingTimeline]);
+  // Keep the newest eligible candle hidden during selection so replay always
+  // starts with at least one future bar available.
+  const selectionBars = useMemo(() => selectingTimeline?.prefix(selectingTimeline.count - 2) ?? empty, [selectingTimeline]);
   const source = useMemo<ResearchSource>(() => replayRouting ? { mode: 'replay', candles: empty } : session
     ? { mode: 'replay', candles: revealed }
     : selecting ? { mode: 'replay', candles: selectionBars }
@@ -300,7 +302,7 @@ export function SuperViewPage() {
         onClick={() => shell.setFocused(!shell.focused)} />
     </header>
     <div className="research-main">
-      <ResearchChart ref={controls} source={source} viewKey={viewKey + (session ? '.replay' : '')}
+      <ResearchChart ref={controls} source={source} contextKey={viewKey} viewKey={viewKey + (session ? '.replay' : '')}
         instrument={selected.symbol ? [compactTimeframe(interval), selected.exchange].filter(Boolean).join(' · ') : ''}
         timeframe={interval} market={market} exchange={selected.exchange} grid={preferences.grid !== false} timezone={clockZone}
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
