@@ -55,10 +55,12 @@ def is_secret(path: str, line: str, match: re.Match[str]) -> bool:
     value = match.group(1)
     if _is_placeholder(value):
         return False
-    if (value == "unauthorized_user_token"
-            and path.startswith("TradingView-API/TradingView-API-main/")
-            and path.endswith(("/client/client.ts", "/client/client.js"))):
-        return False  # Upstream's public anonymous-access sentinel.
+    if (
+        value == "unauthorized_user_token"
+        and path.startswith("TradingView-API/TradingView-API-main/")
+        and path.endswith(("/client/client.ts", "/client/client.js"))
+    ):
+        return False  # Upstream's public anonymous-access sentinel in retained Git history.
     if Path(path).suffix in {".py", ".js", ".ts", ".mjs", ".tsx"}:
         quoted = line[match.start(1) - 1] in {"'", '"'}
         if not quoted and re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", value):

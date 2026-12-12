@@ -31,6 +31,28 @@ frontend/node_modules/.tmp/
 node_modules/
 *.zip
 *.bundle
+
+# IDE, editor and operating-system metadata must not be committed.
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Retired vendored/bridge trees and downloaded upstream archives.
+TradingView-API/
+tradingview-bridge/
+downloads/
+*.msi
+*.dmg
+
+# Local screenshots, captured evidence and generated reports stay on this machine.
+.screenshots/
+screenshots/
+evidence/
+*.log
+coverage.xml
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
