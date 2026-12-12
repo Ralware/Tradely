@@ -1,206 +1,21 @@
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
 
 import pandas as pd
 import pytest
+from app.core.candle_finality import drop_incomplete_final_bar
 from app.core.config import Settings
-from app.core.instruments import TRADINGVIEW_PROVIDER
-from app.providers.base import ProviderError, normalize_candles
-from app.providers.tradingview import TradingViewArchiveSettings, TradingViewProvider
+from app.providers.base import get_adjustment_status, normalize_candles
 from app.services.market import MarketService
 
 
-class FakeResponse:
-    def __init__(self, payload, status_code=200):
-        self._payload = payload
-        self.status_code = status_code
-        self.text = str(payload)
-
-    def json(self):
-        return self._payload
-
-
-def candle_row(timestamp, close=104.0, volume=1000):
-    return {
-        "time": int(pd.Timestamp(timestamp).timestamp()),
-        "open": close - 4,
-        "high": close + 1,
-        "low": close - 5,
-        "close": close,
-        "volume": volume,
+def _closed(frame):
+    result = normalize_candles(frame)
+    result.attrs["close_times"] = {
+        ts.isoformat(): (ts + pd.Timedelta(hours=20)).isoformat() for ts in result.index
     }
-
-
-def test_tradingview_candle_adapter_uses_exchange_symbol_and_split_adjustment(monkeypatch):
-    captured = {}
-
-    def fake_get(self, url, params=None, timeout=None):
-        captured["url"] = url
-        captured["params"] = params
-        captured["timeout"] = timeout
-        return FakeResponse({"candles": [candle_row("2026-11-10T00:00:00Z")]})
-
-    monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
-    frame = provider.fetch_candles(
-        "RELIANCE", market="india", exchange="NSE", interval="1d",
-        start=date(2026, 1, 1), end=date(2026, 11, 10),
-    )
-
-    assert captured["url"].endswith("/candles")
-    assert captured["params"]["symbol"] == "NSE:RELIANCE"
-    assert captured["params"]["timeframe"] == "D"
-    assert captured["params"]["adjustment"] == "splits"
-    assert captured["params"]["from"] == int(pd.Timestamp("2026-01-01", tz="UTC").timestamp())
-    assert captured["params"]["to"] == int(pd.Timestamp("2026-11-11", tz="UTC").timestamp()) - 1
-    assert "count" not in captured["params"]
-    assert frame.iloc[-1]["close"] == 104.0
-    assert frame.attrs["is_adjusted"] is None
-    assert frame.attrs["adjustment_status"] == "unknown"
-    assert frame.attrs["provider_symbol"] == "NSE:RELIANCE"
-    assert frame.attrs["source"] == TRADINGVIEW_PROVIDER
-
-
-def test_tradingview_keeps_forming_intraday_bar_for_chart_without_adding_it_to_completed_bars(monkeypatch):
-    current_hour = pd.Timestamp.now(tz="UTC").floor("h")
-    completed_hour = current_hour - pd.Timedelta(hours=1)
-    rows = [
-        candle_row(completed_hour, close=100.0),
-        candle_row(current_hour, close=101.0),
-    ]
-
-    def fake_get(self, _url, params=None, timeout=None):
-        return FakeResponse({"candles": rows})
-
-    monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    frame = TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).fetch_candles(
-        "BTCUSDT", market="crypto", exchange="BINANCE", interval="1h",
-        start=current_hour.date(), end=current_hour.date(),
-    )
-
-    assert len(frame) == 1
-    assert frame.index[-1] == completed_hour
-    assert frame.attrs["forming_bar_excluded"] is True
-    assert frame.attrs["forming_candle"]["timestamp"] == current_hour.isoformat()
-    assert frame.attrs["forming_candle"]["close"] == 101.0
-
-
-def test_tradingview_candle_adapter_bounds_history_request_when_no_range(monkeypatch):
-    captured = {}
-
-    def fake_get(self, url, params=None, timeout=None):
-        captured["params"] = params
-        return FakeResponse({"candles": [candle_row("2026-11-10T00:00:00Z")]})
-
-    monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    frame = TradingViewProvider(
-        TradingViewArchiveSettings(_env_file=None, tradingview_history_max_bars=20_000)
-    ).fetch_candles(
-        "AAPL", market="global", exchange="NASDAQ", interval="1d",
-        start=None, end=None,
-    )
-
-    # The bridge pages in 5,000-bar batches; an unbounded count would run into
-    # the request timeout, so the configured ceiling is always sent.
-    assert captured["params"]["count"] == 20_000
-    assert captured["params"]["maxCount"] == 20_000
-    assert "from" not in captured["params"]
-    assert "to" not in captured["params"]
-    assert len(frame) == 1
-    assert frame.attrs["history_truncated"] is False
-
-
-def test_tradingview_candle_adapter_can_bypass_bridge_cache(monkeypatch):
-    captured = {}
-
-    def fake_get(self, _url, params=None, timeout=None):
-        captured["params"] = params
-        return FakeResponse({"candles": [candle_row("2026-11-10T00:00:00Z")]})
-
-    monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).fetch_candles(
-        "BTCUSDT", market="crypto", exchange="BINANCE", interval="4h",
-        start=date(2026, 11, 1), end=date(2026, 11, 10), bypass_cache=True,
-    )
-    assert captured["params"]["bypass_cache"] == "true"
-
-
-def test_tradingview_reports_truncation_when_provider_returns_a_full_batch(monkeypatch):
-    rows = [
-        candle_row(pd.Timestamp("2026-01-01", tz="UTC") + pd.Timedelta(days=offset))
-        for offset in range(5)
-    ]
-    monkeypatch.setattr(
-        "app.providers.tradingview.httpx.Client.get",
-        lambda *a, **k: FakeResponse({"candles": rows}),
-    )
-    frame = TradingViewProvider(
-        TradingViewArchiveSettings(_env_file=None, tradingview_history_max_bars=5)
-    ).fetch_candles(
-        "AAPL", market="global", exchange="NASDAQ", interval="1d",
-        start=None, end=None,
-    )
-    assert frame.attrs["history_truncated"] is True
-    assert frame.attrs["provider_rows"] == 5
-    assert frame.attrs["requested_bars"] == 5
-
-
-def test_price_metadata_translates_pricescale_to_display_precision():
-    from app.providers.tradingview import price_metadata_from_symbol_info
-
-    metadata = price_metadata_from_symbol_info(
-        {"pricescale": 10000, "minmov": 5, "currency_code": "usd"}
-    )
-    assert metadata["price_precision"] == 4
-    assert metadata["min_move"] == pytest.approx(0.0005)
-    assert metadata["price_currency"] == "USD"
-    assert price_metadata_from_symbol_info(None) == {}
-    assert price_metadata_from_symbol_info({"pricescale": 0}) == {}
-
-
-def test_tradingview_retries_rate_limited_requests(monkeypatch):
-    calls = []
-
-    def fake_get(self, url, params=None, timeout=None):
-        calls.append(1)
-        if len(calls) == 1:
-            return FakeResponse({"error": "rate limited"}, status_code=429)
-        return FakeResponse({"candles": [candle_row("2026-11-10T00:00:00Z")]})
-
-    monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    monkeypatch.setattr("app.providers.tradingview.time.sleep", lambda *_: None)
-    frame = TradingViewProvider(
-        TradingViewArchiveSettings(
-            _env_file=None,
-            tradingview_request_retries=2,
-            tradingview_retry_backoff_seconds=0,
-        )
-    ).fetch_candles(
-        "AAPL", market="global", exchange="NASDAQ", interval="1d",
-        start=None, end=None,
-    )
-    assert len(calls) == 2
-    assert len(frame) == 1
-
-
-def test_tradingview_rejects_unsupported_interval():
-    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
-    with pytest.raises(ProviderError, match="Unsupported TradingView interval"):
-        provider.fetch_candles(
-            "AAPL", market="global", exchange="NASDAQ", interval="2d",
-            start=None, end=None,
-        )
-
-
-def test_tradingview_requires_an_exchange():
-    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
-    with pytest.raises(ProviderError, match="exchange-qualified"):
-        provider.fetch_candles(
-            "AAPL", market="global", exchange=None, interval="1d",
-            start=None, end=None,
-        )
+    return result
 
 
 def test_normalize_candles_keeps_the_full_requested_range():
@@ -214,61 +29,20 @@ def test_normalize_candles_keeps_the_full_requested_range():
     assert normalized.index[-1] == frame.index[-1]
 
 
-def test_tradingview_drops_the_still_forming_final_candle(monkeypatch):
-    now = pd.Timestamp.now(tz="UTC").floor("min")
-    rows = [
-        candle_row(now - pd.Timedelta(minutes=2), close=100.0),
-        candle_row(now - pd.Timedelta(minutes=1), close=101.0),
-        candle_row(now, close=999.0),
-    ]
-    monkeypatch.setattr(
-        "app.providers.tradingview.httpx.Client.get",
-        lambda *a, **k: FakeResponse({"candles": rows}),
-    )
-    today = datetime.now(UTC).date()
-    frame = TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).fetch_candles(
-        "BTCUSDT", market="crypto", exchange="BINANCE", interval="1m",
-        start=today, end=today,
-    )
-    assert len(frame) == 2
-    assert frame.iloc[-1]["close"] == 101.0
-
-
-def test_tradingview_bridge_http_error_is_actionable(monkeypatch):
-    monkeypatch.setattr(
-        "app.providers.tradingview.httpx.Client.get",
-        lambda *a, **k: FakeResponse({"error": {"message": "symbol not found"}}, status_code=404),
-    )
-    with pytest.raises(ProviderError, match="HTTP 404: symbol not found"):
-        TradingViewProvider(TradingViewArchiveSettings(_env_file=None)).symbol_info("NASDAQ:MISSING")
-
-
-def test_tradingview_symbol_metadata_and_search(monkeypatch):
-    def fake_get(self, url, params=None, timeout=None):
-        if url.endswith("/symbol"):
-            assert params == {"symbol": "NSE:RELIANCE"}
-            return FakeResponse({"info": {"pricescale": 100, "minmov": 1, "currency_code": "INR"}})
-        if url.endswith("/search"):
-            assert params == {"q": "RELIANCE", "limit": 5}
-            return FakeResponse({"results": [{"symbol": "RELIANCE", "exchange": "NSE"}]})
-        raise AssertionError(url)
-
-    monkeypatch.setattr("app.providers.tradingview.httpx.Client.get", fake_get)
-    provider = TradingViewProvider(TradingViewArchiveSettings(_env_file=None))
-    info = provider.symbol_info("NSE:RELIANCE")
-    results = provider.search("RELIANCE", limit=5)
-    assert info["pricescale"] == 100
-    assert results[0]["exchange"] == "NSE"
-
-
-def _closed(frame):
-    from app.providers.base import normalize_candles
-
-    result = normalize_candles(frame)
-    result.attrs["close_times"] = {
-        ts.isoformat(): (ts + pd.Timedelta(hours=20)).isoformat() for ts in result.index
-    }
-    return result
+def test_normalize_candles_drops_invalid_rows_and_duplicates():
+    index = pd.to_datetime(["2026-01-02", "2026-01-01", "2026-01-02"], utc=True)
+    frame = pd.DataFrame({
+        "open": [2.0, 1.0, 3.0],
+        "high": [3.0, 2.0, 4.0],
+        "low": [1.0, 0.5, 2.0],
+        "close": [2.0, 1.0, 3.0],
+        "volume": [20.0, 10.0, 30.0],
+    }, index=index)
+    normalized = normalize_candles(frame)
+    assert normalized.index.is_monotonic_increasing
+    assert not normalized.index.has_duplicates
+    assert normalized.iloc[-1]["close"] == 3.0
+    assert normalized.attrs["duplicate_rows"] == 1
 
 
 def test_market_cache_normalizes_identity_and_returns_copies(monkeypatch, tmp_path):
@@ -301,8 +75,6 @@ def test_market_cache_normalizes_identity_and_returns_copies(monkeypatch, tmp_pa
 
 
 def test_explicit_unknown_adjustment_status_overrides_legacy_true_boolean():
-    from app.providers.base import get_adjustment_status
-
     frame = pd.DataFrame({"close": [1.0]})
     frame.attrs.update({"adjustment_status": "unknown", "is_adjusted": True})
     assert get_adjustment_status(frame) == "unknown"
@@ -416,11 +188,20 @@ def test_market_service_quote_dispatches_exact_yahoo_symbol(monkeypatch, tmp_pat
     ("1mo", "2024-01-01", "2024-01-31T23:59Z", "2024-02-01T00:00Z"),
 ])
 def test_crypto_finality_uses_continuous_utc_sessions(interval, start, before, after):
-    from app.providers.tradingview import _drop_incomplete_final_bar
-
     frame = pd.DataFrame({"close": [100.]}, index=[pd.Timestamp(start, tz="UTC")])
-    assert _drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(before)).empty
-    assert len(_drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(after))) == 1
+    assert drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(before)).empty
+    assert len(drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(after))) == 1
+
+
+@pytest.mark.parametrize("interval,start,before,after", [
+    ("1m", "2026-01-01T10:00Z", "2026-01-01T10:00:59Z", "2026-01-01T10:01:00Z"),
+    ("1h", "2026-01-01T10:00Z", "2026-01-01T10:59:59Z", "2026-01-01T11:00:00Z"),
+    ("1d", "2026-01-01T00:00Z", "2026-01-01T23:59:59Z", "2026-01-02T00:00:00Z"),
+])
+def test_intraday_finality_uses_the_interval_boundary(interval, start, before, after):
+    frame = pd.DataFrame({"close": [100.]}, index=[pd.Timestamp(start, tz="UTC")])
+    assert drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(before)).empty
+    assert len(drop_incomplete_final_bar(frame, interval, "crypto", now=pd.Timestamp(after))) == 1
 
 
 def test_repository_correction_changes_only_the_observation_revision(tmp_path):

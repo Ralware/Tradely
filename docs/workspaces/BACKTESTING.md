@@ -1,0 +1,7 @@
+# Backtesting workspace
+
+Backtesting runs the strategies currently implemented in Tradely against historical market data and presents results such as performance statistics, equity curves and risk metrics. The supported Trend + Donchian Breakout strategy exposes configuration for its implemented indicators, direction, sizing and costs; consult the source and UI for the exact current options.
+
+The simulator uses chronological candles, excludes explicitly unfinished bars, and evaluates signals using completed data with execution timing defined by the implementation. Data gaps, market sessions and warm-up requirements affect results. Backtests are simulations, not predictions or evidence of future profitability, and cannot model every fee, tax, borrow, liquidity, execution or settlement condition.
+
+See [backtesting methodology](../BACKTESTING_METHODOLOGY.md) and [performance methodology](../FINANCIAL_CALCULATIONS.md).

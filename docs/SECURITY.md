@@ -1,6 +1,6 @@
 # Security
 
-Tradely opens directly on loopback without sign-in. Processes running locally can call its API. The backend validates the connected peer, Host and exact browser Origin, rejects cross-site API requests, limits writes to 120 per minute and concurrent API requests to 32, and caps JSON request bodies at 256 KiB. The launchers disable forwarded peer headers and access logs. The bridge also binds to loopback and serves read-only provider operations.
+Tradely opens directly on loopback without sign-in. Processes running locally can call its API. The backend validates the connected peer, Host and exact browser Origin, rejects cross-site API requests, limits writes to 120 per minute and concurrent API requests to 32, and caps JSON request bodies at 256 KiB. The launchers disable forwarded peer headers and access logs. The retired market-data bridge is not part of current startup or runtime dispatch.
 
 Keep provider credentials and financial files in ignored local storage. The repository guards check staged Git blobs and GitHub Actions checks each introduced revision, including intermediate commits. The checks report finding locations and categories. Review the historical exposure and follow the owner remediation procedure. [Overhaul report](OVERHAUL_REPORT.md#owner-required-security-remediation)
 

@@ -1,7 +1,67 @@
 # Architecture
 
-Tradely runs locally as a React and Vite interface served by FastAPI or a Vite development proxy. FastAPI owns instrument resolution, portfolio calculations, market-data policy, analytics jobs, and storage. SQLite stores both user records and regenerable datasets. The Node.js bridge connects the Python provider adapter to the vendored TradingView library over loopback HTTP.
+Tradely is a local-first, single-user application. The React frontend is served by Vite during development and by FastAPI from the committed `frontend/dist/` bundle in production mode. FastAPI owns application APIs, instrument resolution, market-data policy, analytics jobs, portfolio calculations, backtesting, and backup operations. SQLite is the durable local store; browser memory and IndexedDB are caches.
 
-Portfolio preview and confirmation share the same validated inputs. The backend signs a preview against the requested values and current ledger revision. The confirmation verifies its signature and the quote, then writes through the SQLite ledger. The browser stores the unresolved request key before sending. Recovery reads the durable ledger or commits a cancellation under the same SQLite write lock that protects recording.
+## System context
 
-Backtesting computes indicators from the complete loaded candle frame and begins simulation at the effective evaluation boundary. Trade logic uses candle data, while risk ratios use a return sequence selected for the market and interval. See [backtesting methodology](BACKTESTING_METHODOLOGY.md).
+```mermaid
+flowchart LR
+  UI[React and TypeScript]
+  CHART[Shared chart engine<br/>Lightweight Charts 5.3.0]
+  IND[Indicator system]
+  DRAW[Drawing tools]
+  REPLAY[Replay engine]
+  API[FastAPI]
+  MARKET[Market-data services]
+  ANALYTICS[Analytics and jobs]
+  PORT[Portfolio engine]
+  BT[Backtesting engine]
+  NEWS[News service]
+  DB[(SQLite)]
+  CACHE[(Browser memory and IndexedDB)]
+  BACKUP[Local backup and recovery]
+  BINANCE[Binance Spot]
+  FUTURES[Binance Futures<br/>supported derivatives statistics]
+  YAHOO[Yahoo Finance]
+  UI --> CHART
+  CHART --> IND
+  CHART --> DRAW
+  CHART --> REPLAY
+  UI <--> CACHE
+  UI <-->|HTTP and SSE| API
+  API --> MARKET
+  API --> ANALYTICS
+  API --> PORT
+  API --> BT
+  API --> NEWS
+  API --> BACKUP
+  MARKET --> DB
+  ANALYTICS --> MARKET
+  ANALYTICS --> DB
+  PORT --> DB
+  PORT --> MARKET
+  BT --> MARKET
+  NEWS --> DB
+  MARKET --> BINANCE
+  MARKET --> YAHOO
+  API --> FUTURES
+  BACKUP --> DB
+```
+
+## Market data and persistence
+
+The active market-data services dispatch cryptocurrency market data to Binance Spot and equity data to Yahoo Finance. Binance Futures is used for supported derivatives statistics. Yahoo Finance also supplies supported news. The former unofficial TradingView data adapter and Node bridge are retired and are not used by application startup or active dispatch. Historical provider identifiers remain valid provenance for older stored observations and are not renamed by this cleanup.
+
+Market history, coverage, provenance and revision metadata are stored in SQLite. Durable analytics jobs and prepared snapshots share the market services. Browser caches are regenerable and validated against backend dataset identity before reuse. Backup and restoration preserve user records and historical datasets; they do not require resetting the database.
+
+## Portfolio and backtesting
+
+The portfolio is a manual transaction ledger. Server-side preview and confirmation validate inputs, quote eligibility and ledger revision before writing an idempotent transaction. Long and short positions are accounted for independently using FIFO lots and decimal-safe monetary calculations in each instrument's native currency.
+
+Backtesting uses the supported strategy implementations and historical candle data. Simulation rules, methodology and limitations are described in [Backtesting methodology](BACKTESTING_METHODOLOGY.md).
+
+## Frontend charting
+
+The shared chart engine is built on TradingView Lightweight Charts 5.3.0 under Apache-2.0. Indicator rendering, drawing tools, SuperView, and replay build on this chart infrastructure. Required library attribution and packaged license/NOTICE assets are retained. This charting dependency is separate from the retired unofficial market-data integration.
+
+See the [documentation index](README.md) for user, workspace and engineering guides.

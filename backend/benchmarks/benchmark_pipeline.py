@@ -5,8 +5,8 @@ Run from the repository root:
     .venv\\Scripts\\python.exe -m backend.benchmarks.benchmark_pipeline
 
 The benchmark uses synthetic OHLCV data and a temporary SQLite database. It
-never contacts TradingView, so request counts and timings are deterministic and
-safe to compare across revisions.
+never contacts a market-data provider, so request counts and timings are
+deterministic and safe to compare across revisions.
 """
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ def benchmark_candles() -> dict[str, Any]:
         calls["count"] += 1
         return frame.copy()
 
-    service.tradingview.fetch_candles = fetch  # type: ignore[method-assign]
+    service.yahoo.fetch_candles = fetch  # type: ignore[method-assign]
     cold_ms = timed(lambda: service.candles(
         "BENCH", market="global", exchange="NASDAQ", interval="1d",
         days=365, full_history=False,
