@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
 REAL_URL = os.getenv("TRADELY_REAL_URL")
 ARTIFACTS = os.getenv("TRADELY_REAL_ARTIFACTS")
@@ -18,9 +18,8 @@ def route(instrument=ALGO, interval="1d"):
 
 @pytest.mark.skipif(not REAL_URL, reason="Requires a running Tradely app with the actual market data database")
 @pytest.mark.parametrize("engine", FORMATS)
-def test_real_algo_replay_and_indicator_editor(engine):
-    with sync_playwright() as pw:
-        browser = pw.firefox.launch() if engine == "firefox" else pw.chromium.launch(channel=engine)
+def test_real_algo_replay_and_indicator_editor(engine, playwright_browser):
+    with playwright_browser(engine) as browser:
         page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -117,7 +116,7 @@ def test_real_algo_replay_and_indicator_editor(engine):
         replay.get_by_role("combobox", name="Playback speed").click()
         page.get_by_role("option", name="10\u00d7", exact=True).click()
         replay.get_by_role("button", name="Play", exact=True).click()
-        expect(replay.get_by_text("End of data", exact=True)).to_be_visible()
+        expect(replay.get_by_text("End of data", exact=True)).to_be_visible(timeout=15_000)
         expect(replay.get_by_role("button", name="Play", exact=True)).to_be_disabled()
         capture("replay-disabled")
         replay.get_by_role("button", name="Exit replay", exact=True).click()
@@ -170,12 +169,10 @@ def test_real_algo_replay_and_indicator_editor(engine):
                 replay.get_by_role("button", name="Next candle").click()
                 replay.get_by_role("button", name="Exit replay", exact=True).click()
                 print("Real replay", instrument, interval)
-        browser.close()
 
 @pytest.mark.skipif(not REAL_URL, reason="Requires a running Tradely app with the actual market data database")
-def test_real_algo_indexeddb_close_timestamp_migration():
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="msedge")
+def test_real_algo_indexeddb_close_timestamp_migration(playwright_browser):
+    with playwright_browser("msedge") as browser:
         page = browser.new_page()
         requested = page.request.get(REAL_URL + "/api/analytics/on-demand/" + quote(ALGO, safe="") + "/1d")
         assert requested.ok
@@ -248,4 +245,3 @@ def test_real_algo_indexeddb_close_timestamp_migration():
         section.get_by_role("button", name="Replay", exact=True).click()
         expect(section.get_by_label("Select replay start")).to_be_visible()
         print("Real ALGOUSDT cache upgraded in IndexedDB:", len(snapshot["analysis"]["candles"]), "candles")
-        browser.close()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -234,10 +235,21 @@ class YahooFinanceProvider(MarketDataProvider):
             except ProviderError:
                 pass  # Keep the timestamped quote available without a prior close.
         previous = float(previous) * scale if previous is not None else None
+
+        def market_stat(field: str, factor: float = 1.0) -> float | None:
+            try:
+                value = float(metadata[field]) * factor
+            except (KeyError, TypeError, ValueError):
+                return None
+            return value if math.isfinite(value) and value >= 0 else None
+
         return {
             "provider": self.name, "provider_exchange": exchange, "currency": currency, "price": price,
             "price_decimal": str(exact_price), "quote_time": observed.isoformat(),
             "previous_close": previous, "quote_type": "delayed", "delay_status": "unknown",
+            "day_high": market_stat("regularMarketDayHigh", scale), "day_low": market_stat("regularMarketDayLow", scale),
+            "volume": market_stat("regularMarketVolume"),
+            "high_52_week": market_stat("fiftyTwoWeekHigh", scale), "low_52_week": market_stat("fiftyTwoWeekLow", scale),
             "transport": "provider_rest", "provider_session": "regular", "is_tradable": None,
             "observation_timestamp_source": "Yahoo Finance regularMarketTime",
             "adjustment_status": "unadjusted",

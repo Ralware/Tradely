@@ -110,21 +110,27 @@ export class SqueezeMarkers extends SeriesCanvas {
       context.textAlign = 'left';
       context.fillStyle = tokens.colors.muted;
       context.fillText('Squeeze Momentum', 10, 14);
-      if (!this.settings.markers || y === null) return;
-      context.lineWidth = Number(this.settings.markerWidth);
+    });
+    if (!this.settings.markers || y === null) return;
+    target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
+      const centerY = Math.round(y * verticalPixelRatio);
+      const halfX = Math.max(1, Math.round(half * horizontalPixelRatio));
+      const halfY = Math.max(1, Math.round(half * verticalPixelRatio));
+      const width = Number(this.settings.markerWidth);
+      const thicknessX = Math.max(1, Math.round(width * horizontalPixelRatio));
+      const thicknessY = Math.max(1, Math.round(width * verticalPixelRatio));
       for (let i = lowerBound(this.points, from); i < this.points.length; i++) {
         const row = this.points[i];
         if (row.time > to) break;
         if (!row.squeeze) continue;
         const x = scale.timeToCoordinate(row.time as UTCTimestamp);
         if (x === null) continue;
-        context.strokeStyle = String(this.settings[row.squeeze]);
+        const centerX = Math.round(x * horizontalPixelRatio);
+        context.fillStyle = String(this.settings[row.squeeze]);
         context.beginPath();
-        context.moveTo(x - half, y);
-        context.lineTo(x + half, y);
-        context.moveTo(x, y - half);
-        context.lineTo(x, y + half);
-        context.stroke();
+        context.rect(centerX - halfX, centerY - Math.floor(thicknessY / 2), 2 * halfX + 1, thicknessY);
+        context.rect(centerX - Math.floor(thicknessX / 2), centerY - halfY, thicknessX, 2 * halfY + 1);
+        context.fill();
       }
     });
   }

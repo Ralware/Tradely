@@ -17,6 +17,7 @@ export function InstrumentSearch({
   className,
   inputClassName,
   inputId,
+  ariaLabel = 'Instrument Search',
   autoFocus = false,
   disabled = false,
   clearOnSelect = false,
@@ -28,6 +29,7 @@ export function InstrumentSearch({
   className?: string;
   inputClassName?: string;
   inputId?: string;
+  ariaLabel?: string;
   autoFocus?: boolean;
   disabled?: boolean;
   clearOnSelect?: boolean;
@@ -174,7 +176,7 @@ export function InstrumentSearch({
         onBlur={dismiss}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        aria-label="Instrument Search"
+        aria-label={ariaLabel}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={showDropdown}

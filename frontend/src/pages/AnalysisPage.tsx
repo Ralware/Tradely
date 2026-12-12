@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelectedInstrument } from '../contexts/SelectedInstrumentContext';
 import { AnalysisWorkspace } from '../components/analysis/AnalysisWorkspace';
 import { AnalysisWatchlist } from '../components/analysis/AnalysisWatchlist';
 import { MarketSyncStatus } from '../components/analysis/MarketSyncStatus';
-import { StockNewsPreview } from '../components/analysis/StockNewsPreview';
 import { Dialog } from '../components/common/Dialog';
 import { Icon } from '../components/common/Icon';
 import type { WatchlistItem } from '../types/api';
 import { instrumentPath } from '../utils/navigation';
+import '../styles/analytics.css';
 
 const DESKTOP = '(min-width: 1280px)';
 const WATCHLIST_PREF = 'tradely.analytics.watchlist.v1';
@@ -32,6 +32,7 @@ function initialWidth(): number {
 
 export function AnalysisPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const selected = useSelectedInstrument();
   const [expanded, setExpanded] = useState(() => {
     try { return localStorage.getItem(WATCHLIST_PREF) !== 'collapsed'; } catch { return true; }
@@ -40,6 +41,14 @@ export function AnalysisPage() {
   const [desktop, setDesktop] = useState(() => window.matchMedia(DESKTOP).matches);
   const [drawer, setDrawer] = useState<'unused' | 'open' | 'closed'>('unused');
   const railRef = useRef<HTMLElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const restoreWatchlistFocus = useRef(false);
+  useEffect(() => {
+    if (!restoreWatchlistFocus.current) return;
+    restoreWatchlistFocus.current = false;
+    if (expanded) railRef.current?.querySelector<HTMLButtonElement>('[aria-label="Collapse watchlist"]')?.focus();
+    else expandButton.current?.focus();
+  }, [expanded]);
   const drag = useRef<{ startX: number; startWidth: number; width: number; frame: number | null } | null>(null);
 
   useEffect(() => {
@@ -57,6 +66,7 @@ export function AnalysisPage() {
 
   function toggleWatchlist() {
     const next = !expanded;
+    restoreWatchlistFocus.current = true;
     setExpanded(next);
     try { localStorage.setItem(WATCHLIST_PREF, next ? 'expanded' : 'collapsed'); } catch { /* Session preference remains available. */ }
   }
@@ -102,38 +112,29 @@ export function AnalysisPage() {
 
   function handleSelectInstrument(item: WatchlistItem) {
     if (drawer === 'open') setDrawer('closed');
-    navigate(instrumentPath(
-      { instrument_id: item.instrument_id ?? `${item.market}:${item.exchange}:${item.symbol}`, market: item.market },
+    const path = instrumentPath(
+      { instrument_id: item.instrument_id ?? [item.market, item.exchange, item.symbol].join(':'), market: item.market },
       { interval: selected.interval, days: selected.days },
-    ));
+    );
+    const section = searchParams.get('section');
+    navigate(section ? path + '&section=' + encodeURIComponent(section) : path);
   }
 
   return (
     <div className="tv-analysis-page flex h-full w-full overflow-hidden">
-      <div className="tv-analysis-main h-full min-w-0 flex-1 overflow-y-auto px-3 pb-3 pt-2 lg:px-4">
-        <div className="mb-2 flex justify-end xl:hidden">
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={drawer === 'open'}
-            onClick={() => setDrawer('open')}
-            className="tv-analysis-watchlist-toggle inline-flex items-center gap-1.5 rounded border border-terminal-border bg-terminal-panel px-2.5 py-1.5 text-2xs font-medium text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
-          >
-            <Icon name="star" size={13} />
-            Watchlist
+      <div className="tv-analysis-main h-full min-w-0 flex-1 overflow-y-auto">
+        <AnalysisWorkspace watchlistControl={!desktop ? (
+          <button type="button" aria-haspopup="dialog" aria-expanded={drawer === 'open'}
+            onClick={() => setDrawer('open')} className="analytics-toolbar-action analytics-open-watchlist">
+            <Icon name="star" size={15} /> Watchlist
           </button>
-        </div>
-        {!selected.instrumentId && !expanded ? (
-          <button type="button" onClick={toggleWatchlist} aria-controls="analytics-watchlist" aria-expanded={false}
-            className="mb-2 hidden items-center gap-1 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text xl:inline-flex">
-            <Icon name="chevronLeft" size={12} /> Expand watchlist
+        ) : !expanded ? (
+          <button ref={expandButton} type="button" onClick={toggleWatchlist} aria-controls="analytics-watchlist"
+            aria-expanded={false} aria-label="Expand watchlist" className="analytics-toolbar-action analytics-open-watchlist">
+            <Icon name="sidebar" size={16} /> Watchlist
           </button>
-        ) : null}
-        <AnalysisWorkspace watchlistExpanded={expanded} onToggleWatchlist={toggleWatchlist} />
-        {selected.instrumentId ? (
-          <div className="mt-3"><StockNewsPreview key={selected.instrumentId} instrumentId={selected.instrumentId} symbol={selected.symbol} /></div>
-        ) : null}
-        <div className="mt-3"><MarketSyncStatus /></div>
+        ) : null} />
+        <div className="analytics-sync-status"><MarketSyncStatus /></div>
       </div>
 
       <aside id="analytics-watchlist" ref={railRef} aria-label="Analytics watchlist"
@@ -155,7 +156,7 @@ export function AnalysisPage() {
               saveWidth(next);
             }} />
           <div className="tv-watchlist-panel" id="analytics-watchlist-panel">
-            <AnalysisWatchlist selectedInstrumentId={selected.instrumentId} onSelectInstrument={handleSelectInstrument} />
+            <AnalysisWatchlist selectedInstrumentId={selected.instrumentId} onSelectInstrument={handleSelectInstrument} onCollapse={toggleWatchlist} />
           </div>
         </>}
       </aside>

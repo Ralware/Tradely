@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../services/api';
 import { preferencesPath, savePreferences, type ResearchIndicatorId, type Settings } from '../indicators/preferences';
-import { parseResearchPreferences, parseSettings, researchDefaults } from '../indicators/researchSettings';
+import { parseResearchPreferences, parseSettings, researchDefaults, researchKinds } from '../indicators/researchSettings';
 
 type Status =
   | { phase: 'loading' | 'ready' | 'saving' }
@@ -58,14 +58,23 @@ export function useResearchIndicators() {
     }
   }
 
-  function applyForSession(kind: ResearchIndicatorId, draft: Settings) {
+  function sessionChanges(kind: ResearchIndicatorId, draft: Settings) {
     const validated = parseSettings(kind, draft);
     const changes = Object.fromEntries(Object.entries(validated).filter(([key, value]) => persisted[kind][key] !== value));
-    setTemporary(current => ({ ...current, [kind]: Object.keys(changes).length ? changes : undefined }));
+    return Object.keys(changes).length ? changes : undefined;
+  }
+
+  function applyForSession(kind: ResearchIndicatorId, draft: Settings) {
+    const changes = sessionChanges(kind, draft);
+    setTemporary(current => ({ ...current, [kind]: changes }));
+  }
+
+  function applyPresetForSession(preset: typeof defaults) {
+    setTemporary(Object.fromEntries(researchKinds.map(kind => [kind, sessionChanges(kind, preset[kind])])));
   }
 
   return { values,
-    status, canSave, temporary, save, applyForSession,
+    status, canSave, temporary, save, applyForSession, applyPresetForSession,
     retry: () => { setStatus({ phase: 'loading' }); setAttempt(value => value + 1); },
   };
 }

@@ -65,6 +65,8 @@ describe('native current-price marker', () => {
     marker.set({ mode: 'live', candle: bar, forming: bar, marketStatus: 'closed' });
     expect(vi.getTimerCount()).toBe(0);
     marker.set({ mode: 'live', candle: bar, forming: bar, marketStatus: 'open' });
+    expect(vi.getTimerCount()).toBe(0);
+    marker.set({ mode: 'live', candle: bar, forming: bar, clockOffset: 0, marketStatus: 'open' });
     expect(vi.getTimerCount()).toBe(1);
     marker.detached();
     expect(vi.getTimerCount()).toBe(0);

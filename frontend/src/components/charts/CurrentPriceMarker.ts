@@ -46,6 +46,7 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
         target.useMediaCoordinateSpace(({ context, mediaSize }) => {
           const height = 16;
           if (y < height / 2 || y > mediaSize.height - height / 2) return;
+          context.save();
           context.font = '11px monospace';
           const width = context.measureText(this.text).width + 10;
           context.fillStyle = state.color;
@@ -54,6 +55,7 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
           context.textBaseline = 'middle';
           context.textAlign = 'right';
           context.fillText(this.text, mediaSize.width - 5, y);
+          context.restore();
         });
       },
     }),
@@ -97,7 +99,8 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
         else this.line = this.series.createPriceLine({ ...style, lineWidth: 1, lineStyle: LineStyle.Dashed, title: '' });
       }
     }
-    this.close = value.mode === 'live' && candle?.status === 'forming' && value.forming?.timestamp === candle.timestamp
+    this.close = value.mode === 'live' && Number.isFinite(value.clockOffset)
+      && candle?.status === 'forming' && value.forming?.timestamp === candle.timestamp
       ? countdownClose(value.forming, value.marketStatus) : null;
     this.clockOffset = value.mode === 'live' ? value.clockOffset : undefined;
     if (this.close !== previousClose || this.clockOffset !== previousOffset) this.syncTimer();

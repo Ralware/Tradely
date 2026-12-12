@@ -37,6 +37,9 @@ import { CurrentPriceMarker } from './CurrentPriceMarker';
 import { CandleObservation } from './CandleCountdown';
 import type { RangeLevel } from '../analysis/PriceRangeDashboard';
 import { EmptyState } from '../common/States';
+import { Button } from '../common/Button';
+import { ChartDisplay, type ChartDisplayType } from './chartDisplay';
+import './chartSurface.css';
 
 export interface OverlayToggles {
   sma: boolean;
@@ -74,6 +77,9 @@ interface PriceChartProps {
   rangeLevels?: RangeLevel[];
   clockOffset?: number;
   marketStatus?: string;
+  chartType?: ChartDisplayType;
+  showVolume?: boolean;
+  rangeDays?: number | 'all';
 }
 
 const NO_RANGE_LEVELS: RangeLevel[] = [];
@@ -259,14 +265,21 @@ export function PriceChart({
   rangeLevels = NO_RANGE_LEVELS,
   clockOffset,
   marketStatus,
+  chartType = 'candlestick',
+  showVolume = true,
+  rangeDays,
 }: PriceChartProps) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const primitive = useRef<IndicatorPrimitive | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const rangeLines = useRef(new Map<string, { line: IPriceLine; price: number }>());
   const marker = useRef<CurrentPriceMarker | null>(null);
-  const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const displayRef = useRef<ChartDisplay | null>(null);
+  const appliedRange = useRef<{ key: string; days: number | 'all' } | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState('');
   const overlaySeriesRef = useRef(new Map<string, {
     line: ISeriesApi<'Line'>;
     source: IndicatorSeriesRow[] | null;
@@ -289,6 +302,23 @@ export function PriceChart({
   // Keep the header readout in sync with the crosshair and live candle.
   const [hoveredTime, setHoveredTime] = useState<UTCTimestamp | null>(null);
   const chartIdentity = `${instrumentId || symbol}\u0000${timeframe}\u0000${datasetScope}`;
+  useEffect(() => {
+    const update = () => {
+      setFullscreen(document.fullscreenElement === surfaceRef.current);
+      setFullscreenError('');
+    };
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      if (fullscreen) await document.exitFullscreen();
+      else await surfaceRef.current?.requestFullscreen();
+    } catch {
+      setFullscreenError('Fullscreen is unavailable in this window.');
+    }
+  }
   const [cachedLiveState, setCachedLiveState] = useState<{
     key: string;
     entries: LiveCandleEntry[];
@@ -505,7 +535,7 @@ export function PriceChart({
     marker.current = priceMarker;
     primitive.current = indicatorPrimitive;
     candleSeriesRef.current = candleSeries;
-    volumeSeriesRef.current = volumeSeries;
+    displayRef.current = new ChartDisplay(chart, candleSeries, CHART_POINT_COLORS, volumeSeries);
 
     const handleCrosshair = (param: MouseEventParams) => {
       // `param.time` is absent when the pointer leaves the plot area, which is
@@ -575,7 +605,8 @@ export function PriceChart({
       candleSeriesRef.current = null;
       marker.current = null;
       rangeLines.current.clear();
-      volumeSeriesRef.current = null;
+      displayRef.current = null;
+      appliedRange.current = null;
       overlaySeriesRef.current.clear();
       rsiSeriesRef.current = null;
       macdSeriesRef.current = null;
@@ -586,10 +617,14 @@ export function PriceChart({
   useLayoutEffect(() => {
     // Instrument-specific precision from the provider price scale; candle
     // values themselves are never rounded.
-    candleSeriesRef.current?.applyOptions({
-      priceFormat: { type: 'price', precision: digits, minMove },
-    });
+    displayRef.current?.setFormat({ type: 'price', precision: digits, minMove });
   }, [digits, minMove]);
+
+  useLayoutEffect(() => {
+    displayRef.current?.setType(chartType, chartSyncRef.current);
+  }, [chartType]);
+
+  useLayoutEffect(() => { displayRef.current?.setVolumeOverlay(showVolume); }, [showVolume]);
 
   useLayoutEffect(() => {
     const candleSeries = candleSeriesRef.current;
@@ -636,9 +671,9 @@ export function PriceChart({
   useLayoutEffect(() => {
     const chart = chartRef.current;
     const element = containerRef.current;
-    const candleSeries = candleSeriesRef.current;
-    const volumeSeries = volumeSeriesRef.current;
-    if (!chart || !element || !candleSeries || !volumeSeries) return;
+    const display = displayRef.current;
+    if (!chart || !element || !display) return;
+    const { candles: candleSeries, volumeSeries } = display;
 
     const previous = chartSyncRef.current;
     if (!chartCandles.length) {
@@ -647,7 +682,7 @@ export function PriceChart({
       chartSyncRef.current = null;
       lastIdentity.current = { instrument: '', interval: '' };
       candleSeries.setData([]);
-      volumeSeries.setData([]);
+      volumeSeries?.setData([]);
       return;
     }
     const changed = previous?.key !== chartIdentity;
@@ -704,6 +739,19 @@ export function PriceChart({
       changingSeries.current = false;
     }
   }, [cancelTransition, chartCandles, chartIdentity, instrumentId, timeframe, symbol, smcResult]);
+
+  useLayoutEffect(() => {
+    if (rangeDays === undefined) { appliedRange.current = null; return; }
+    const axis = chartRef.current?.timeScale();
+    const rows = chartSyncRef.current?.candles;
+    if (!axis || !rows?.length || (appliedRange.current?.key === chartIdentity && appliedRange.current.days === rangeDays)) return;
+    appliedRange.current = { key: chartIdentity, days: rangeDays };
+    if (rangeDays === 'all') { axis.fitContent(); return; }
+    const last = rows.length - 1;
+    const start = rows[last].time - rangeDays * 86_400;
+    const first = rows.findIndex(row => row.time >= start);
+    axis.setVisibleLogicalRange({ from: Math.min(first, Math.max(0, last - 1)), to: last + 3 });
+  }, [chartIdentity, rangeDays, chartCandles]);
 
   useLayoutEffect(() => {
     primitive.current?.set(chartCandles, mlmaPoints, smcResult?.drawings ?? [], mlma ?? {});
@@ -843,7 +891,7 @@ export function PriceChart({
   }
 
   return (
-    <>
+    <div ref={surfaceRef} className="analytics-chart-surface" data-chart-type={chartType}>
       <header className="chart-toolbar">
         <div className="chart-title flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h2 className="text-xs font-semibold text-terminal-text">Price Chart</h2>
@@ -867,9 +915,14 @@ export function PriceChart({
             </span>
           ))}
         </div>
-        <div className="chart-indicators flex flex-wrap items-center gap-1">{controls}</div>
+        <div className="chart-indicators flex flex-wrap items-center gap-1">
+          {controls}
+          {typeof document !== 'undefined' && document.fullscreenEnabled && <Button type="button" variant="ghost"
+            onClick={toggleFullscreen} aria-pressed={fullscreen}>{fullscreen ? 'Exit chart fullscreen' : 'Fullscreen chart'}</Button>}
+        </div>
       </header>
       <div className="chart-body px-1.5 py-1.5">
+        {fullscreenError && <p className="text-2xs text-terminal-muted" role="status">{fullscreenError}</p>}
         {notice}
         <div className="chart-plot relative flex flex-col" style={{ maxHeight: height }}>
           <CandleObservation candle={hasSnapshot ? formingCandle : null}
@@ -885,6 +938,6 @@ export function PriceChart({
         )}
         {kernelError && <p role="alert" className="px-1 py-1 text-2xs text-terminal-red">MLMA: {kernelError}</p>}
       </div>
-    </>
+    </div>
   );
 }

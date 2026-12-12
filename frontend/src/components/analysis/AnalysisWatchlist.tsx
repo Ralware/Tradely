@@ -1,11 +1,19 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuotes } from '../../hooks/useQuotes';
+import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
 import { useWatchlist } from '../../hooks/useWatchlist';
 import { portfolioService } from '../../services/portfolioService';
 import type { Instrument, WatchlistItem } from '../../types/api';
-import { cn, formatNumber, formatPercent, toneForNumber } from '../../utils/format';
-import { quoteDayChangePct, quoteRefFromWatchlist } from '../../utils/quotes';
+import { cn, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
+import { marketStatusLabel, quoteDayChange, quoteDayChangePct, quoteRefFromWatchlist } from '../../utils/quotes';
 import { Icon } from '../common/Icon';
+import { buildWatchlistRows, nextWatchlistSort, sortWatchlistRows, type WatchlistSort, type WatchlistSortColumn } from '../../utils/watchlistSort';
+
+const SORT_COLUMNS = [
+  { column: 'price', label: 'Last' },
+  { column: 'change', label: 'Chg' },
+  { column: 'changePct', label: 'Chg %' },
+] as const satisfies readonly { column: WatchlistSortColumn; label: string }[];
 import { EmptyState, ErrorState, LoadingPanel } from '../common/States';
 import { InstrumentSearch } from '../instruments/InstrumentSearch';
 
@@ -16,20 +24,21 @@ function toneClass(value: number | null | undefined): string {
   return 'text-terminal-muted';
 }
 
-function itemKey(item: WatchlistItem): string {
-  return item.instrument_id ?? `${item.market}:${item.exchange}:${item.symbol}`;
-}
-
 export function AnalysisWatchlist({
   selectedInstrumentId,
   onSelectInstrument,
   onClose,
+  onCollapse,
 }: {
   selectedInstrumentId: string;
   onSelectInstrument: (item: WatchlistItem) => void;
   onClose?: () => void;
+  onCollapse?: () => void;
 }) {
   const watchlist = useWatchlist();
+  const selected = useSelectedInstrument();
+  const [filter, setFilter] = useState('');
+  const [sort, setSort] = useState<WatchlistSort | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const addInput = useId();
   const addButton = useRef<HTMLButtonElement>(null);
@@ -43,6 +52,12 @@ export function AnalysisWatchlist({
   const items = useMemo(() => watchlist.data?.items ?? [], [watchlist.data]);
   const refs = useMemo(() => items.map(quoteRefFromWatchlist), [items]);
   const { quotes, refresh } = useQuotes(refs);
+  const rows = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    const matched = buildWatchlistRows(items, quotes).filter(({ item }) =>
+      [item.symbol, item.exchange, item.name, item.display_name].some(value => value?.toLowerCase().includes(query)));
+    return sort ? sortWatchlistRows(matched, sort.column, sort.direction) : matched;
+  }, [filter, items, quotes, sort]);
 
   async function handleAdd(instrument: Instrument) {
     setAdding(true);
@@ -109,7 +124,7 @@ export function AnalysisWatchlist({
               watchlist.reload();
               refresh();
             }}
-            aria-label="Refresh Watchlist" data-tooltip="Refresh Watchlist"
+            aria-label="Refresh Watchlist"
             className="flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
           >
             <Icon name="refresh" size={12} />
@@ -120,7 +135,7 @@ export function AnalysisWatchlist({
             onClick={() => setAddOpen((value) => !value)}
             aria-expanded={addOpen}
             aria-controls={`${addInput}-panel`}
-            aria-label="Add Instrument" data-tooltip="Add Instrument"
+            aria-label="Add Instrument"
             className={cn(
               'flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text',
               addOpen && 'bg-terminal-accentSoft text-terminal-accent',
@@ -128,11 +143,14 @@ export function AnalysisWatchlist({
           >
             <Icon name="plus" size={13} />
           </button>
+          {onCollapse && <button type="button" onClick={onCollapse} aria-label="Collapse watchlist"
+            aria-controls="analytics-watchlist" aria-expanded="true"
+            className="analytics-toolbar-action"><Icon name="sidebar" size={15} /></button>}
           {onClose ? (
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Drawer" data-tooltip="Close Drawer"
+              aria-label="Close Drawer"
               className="analytics-watchlist-close flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
             >
               <Icon name="close" size={13} />
@@ -161,9 +179,20 @@ export function AnalysisWatchlist({
         </div>
       ) : null}
 
+      <div className="analytics-watchlist-filter">
+        <Icon name="search" size={13} />
+        <input type="search" aria-label="Filter analytics watchlist" placeholder="Filter symbols" value={filter}
+          onChange={event => setFilter(event.target.value)} />
+      </div>
+
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div className="tv-watchlist-labels h-7 items-center" aria-hidden="true">
-          <span>Instrument</span><span className="text-right">Last</span><span className="text-right">1D %</span>
+        <div className="analytics-watchlist-labels">
+          <span>Symbol</span>
+          {SORT_COLUMNS.map(({ column, label }) => <button type="button" key={column}
+            aria-label={label === 'Last' ? 'Sort by last price' : label === 'Chg' ? 'Sort by absolute change' : 'Sort by percentage change'}
+            aria-pressed={sort?.column === column} onClick={() => setSort(value => nextWatchlistSort(value, column))}>
+            {label}{sort?.column === column ? sort.direction === 'asc' ? ' ↑' : ' ↓' : ''}
+          </button>)}
         </div>
         {watchlist.loading && !watchlist.data ? (
           <LoadingPanel className="p-3" label="Loading Watchlist" rows={6} />
@@ -176,15 +205,17 @@ export function AnalysisWatchlist({
             description="Use Add Instrument to build your watchlist."
             icon="portfolio"
           />
+        ) : rows.length === 0 ? (
+          <p role="status" className="analytics-section-note px-3">No matching instruments.</p>
         ) : (
-          items.map((item) => {
-            const key = itemKey(item);
+          rows.map(({ item, key, quote }) => {
             const isSelected =
               key === selectedInstrumentId ||
               item.symbol === selectedInstrumentId ||
               (item.instrument_id && item.instrument_id === selectedInstrumentId);
-            const quote = quotes.get(key);
+            const dayChange = quoteDayChange(quote);
             const dayChangePct = quoteDayChangePct(quote);
+            const digits = quote?.price != null && quote.price > 0 && quote.price < 1 ? 6 : 2;
 
             return (
               <div key={key} className={cn(
@@ -192,19 +223,22 @@ export function AnalysisWatchlist({
                 isSelected ? 'border-l-terminal-accent bg-terminal-selected' : 'border-l-transparent hover:bg-terminal-hover',
               )}>
                 <button type="button" aria-label={`Open analysis for ${item.symbol}`}
+                  aria-description={['Last price ' + formatNumber(quote?.price, digits),
+                    'Change ' + formatSignedFixed(dayChange, digits), 'Percentage change ' + formatPercent(dayChangePct, 2, true)].join('. ')}
                   aria-current={isSelected ? 'true' : undefined} onClick={() => onSelectInstrument(item)}
-                  className="tv-watchlist-row focus-visible:outline-offset-[-2px]">
+                  className="analytics-watchlist-row focus-visible:outline-offset-[-2px]">
                   <span className="min-w-0 truncate">
                     <span className={cn('block truncate text-xs font-semibold', isSelected && 'text-terminal-accent')}>
                       {item.symbol}
                     </span>
-                    <span className="mt-0.5 block truncate text-2xs leading-tight text-terminal-muted">
-                      {item.name ?? item.display_name}
-                    </span>
+
                   </span>
                   <span className="num whitespace-nowrap text-right text-xs font-medium">
                     {quote?.price !== null && quote?.price !== undefined
-                      ? formatNumber(quote.price, quote.price >= 1000 ? 2 : quote.price >= 1 ? 4 : 6) : '—'}
+                      ? formatNumber(quote.price, digits) : '—'}
+                  </span>
+                  <span className={cn('num whitespace-nowrap text-right text-2xs font-medium', toneClass(dayChange))}>
+                    {formatSignedFixed(dayChange, digits)}
                   </span>
                   <span className={cn('num whitespace-nowrap text-right text-2xs font-medium', toneClass(dayChangePct))}>
                     {formatPercent(dayChangePct, 2, true)}
@@ -220,6 +254,11 @@ export function AnalysisWatchlist({
           })
         )}
       </div>
+      {selected.instrumentId && <div className="analytics-watchlist-details">
+        <strong>{selected.name && selected.name !== selected.symbol ? selected.name : selected.symbol}</strong>
+        <span>{selected.exchange} · {selected.currency}</span>
+        <span>{marketStatusLabel(selected.quote?.marketStatus)}{selected.quote?.isStale && ' · Stale quote'}</span>
+      </div>}
     </div>
   );
 }

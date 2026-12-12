@@ -1,4 +1,6 @@
-type WorkspaceView = { instrumentId?: string; interval?: string; paneHeight?: number; grid?: boolean; timezone?: 'exchange' | 'utc' };
+import type { ChartDisplayType } from '../components/charts/chartDisplay';
+
+type WorkspaceView = { instrumentId?: string; interval?: string; paneHeight?: number; grid?: boolean; timezone?: 'exchange' | 'utc'; chartType?: ChartDisplayType };
 const key = 'tradely.superview.v1';
 
 export function readSuperView(): WorkspaceView {

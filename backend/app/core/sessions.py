@@ -53,6 +53,28 @@ def regular_session_schedule(market: str, exchange: str | None) -> pd.DataFrame 
     return _calendar(name).schedule if name else None
 
 
+def regular_session_windows(market: str, exchange: str, start: int, end: int) -> dict:
+    """Return UTC regular-session windows over a requested interval, including real breaks."""
+    name = calendar_name(market, exchange)
+    if name is None:
+        return {"calendar": None, "status": "continuous" if market == "crypto" else "unavailable", "windows": []}
+    calendar = _calendar(name)
+    timezone = calendar.tz
+    left, right = (pd.Timestamp(value, unit="s", tz="UTC").tz_convert(timezone) for value in (start, end))
+    first, last = (value.normalize().tz_localize(None) for value in (left, right))
+    schedule = calendar.schedule.loc[first:last]
+    status = ("partial" if first < calendar.first_session - pd.Timedelta(days=3)
+              or last > calendar.last_session + pd.Timedelta(days=3) else "available")
+    windows = []
+    for _, row in schedule.iterrows():
+        bounds = ((row["open"], row["break_start"]), (row["break_end"], row["close"])) if pd.notna(row["break_start"]) else (
+            (row["open"], row["close"]),)
+        for opened, closed in bounds:
+            if opened <= right and closed > left:
+                windows.append({"start": int(opened.timestamp()), "end": int(closed.timestamp())})
+    return {"calendar": name, "status": status, "windows": windows}
+
+
 def exchange_timezone(market: str, exchange: str | None) -> str:
     name = calendar_name(market, exchange)
     return str(_calendar(name).tz) if name else "UTC"

@@ -157,6 +157,8 @@ export interface Quote {
   day_change_pct: number | null;
   day_high: number | null;
   day_low: number | null;
+  high_52_week?: number | null;
+  low_52_week?: number | null;
   volume: number | null;
   quote_time: string | null;
   retrieved_at: string;

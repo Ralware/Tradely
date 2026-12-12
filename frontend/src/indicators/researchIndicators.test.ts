@@ -110,6 +110,18 @@ describe('research indicator numerical fixtures', () => {
       .filter(drawing => drawing.label?.startsWith('PD')).map(drawing => [drawing.label, drawing.y]))
       .toEqual([['PDH', 117], ['PDL', 115]]);
   });
+
+  it('preserves earlier ties and isolates provisional extremes when tracking completed periods', () => {
+    const bars = Array.from({ length: 48 }, (_, i) => candle(i, [100, 120, 120, 80, 80][i % 5], 3600));
+    const config = { ...researchIndicators.superview_smc_v1.defaults, daily: true };
+    const calculate = createSmcCalculator(config, '1h', 'crypto', { confirmedGapsOnly: true });
+    const levels = (rows: ReconciledCandle[]) => calculate(rows).drawings
+      .filter(drawing => drawing.label?.startsWith('PD')).map(drawing => [drawing.label, drawing.from, drawing.y]);
+    expect(levels(bars.slice(0, 24))).toEqual([]);
+    expect(levels([...bars.slice(0, 24), { ...candle(24, 300, 3600), status: 'forming' }])).toEqual([['PDH', 1, 121], ['PDL', 3, 79]]);
+    expect(levels(bars)).toEqual([['PDH', 1, 121], ['PDL', 3, 79]]);
+    expect(levels([...bars, candle(48, 500, 3600)])).toEqual([['PDH', 26, 121], ['PDL', 24, 79]]);
+  });
 });
 
 describe('replay prefix and mutable future isolation', () => {

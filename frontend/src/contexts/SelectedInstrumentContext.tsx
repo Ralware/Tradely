@@ -32,6 +32,8 @@ export interface SelectedQuote {
   changePct: number | null;
   high: number | null;
   low: number | null;
+  yearHigh?: number | null;
+  yearLow?: number | null;
   volume: number | null;
   source: string;
   freshness?: string;
@@ -39,6 +41,7 @@ export interface SelectedQuote {
   providerSymbol?: string | null;
   currency: string;
   providerSession?: string | null;
+  marketStatus?: string;
   observationAt?: string | null;
   asOf: string | null;
   isStale: boolean;
@@ -659,6 +662,8 @@ export function SelectedInstrumentProvider({
       changePct: live.day_change_pct,
       high: live.day_high,
       low: live.day_low,
+      yearHigh: live.high_52_week,
+      yearLow: live.low_52_week,
       volume: live.volume,
       source: live.provider,
       freshness: live.freshness,
@@ -666,6 +671,7 @@ export function SelectedInstrumentProvider({
       providerSymbol: live.provider_symbol,
       currency: live.currency,
       providerSession: live.provider_session,
+      marketStatus: live.market_status,
       observationAt: live.quote_time,
       asOf: live.quote_time ?? live.retrieved_at,
       isStale: live.is_stale,

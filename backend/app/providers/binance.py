@@ -183,6 +183,13 @@ class BinanceProvider(MarketDataProvider):
         self.symbol_info(symbol)
         return str(self._get("ticker/price", symbol=symbol)["price"])
 
+    def rolling_ticker(self, symbol: str) -> dict:
+        self.symbol_info(symbol)
+        ticker = self._get("ticker/24hr", symbol=symbol)
+        if not isinstance(ticker, dict) or ticker.get("symbol") != symbol:
+            raise ProviderError("Binance returned mismatched rolling statistics")
+        return ticker
+
     def quote(self, symbol: str, exchange: str) -> dict:
         info = self.symbol_info(symbol)
         trade = self._get("aggTrades", symbol=symbol, limit=1)[-1]

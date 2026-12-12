@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.backup_routes import router as backup_router
+from app.api.market_intelligence_routes import router as market_intelligence_router
 from app.api.news_routes import router as news_router
 from app.api.routes import router
 from app.backup.manager import BackupManager
@@ -18,6 +19,7 @@ from app.core.config import get_settings
 from app.core.database import Database
 from app.core.local_access import LocalAccessMiddleware
 from app.instruments.resolver import InstrumentResolver
+from app.providers.binance_futures import BinanceFuturesPublic
 from app.services.analytics_precompute import AnalyticsPrecompute
 from app.services.chart_indicators import router as indicator_router
 from app.services.database_maintenance import checkpoint, optimize_database
@@ -72,6 +74,9 @@ async def lifespan(app: FastAPI):
             app.state.backup_manager.maybe_backup("shutdown")
         app.state.quote_service.shutdown()
         app.state.market_service.close()
+        binance_futures = getattr(app.state, "binance_futures", None)
+        if binance_futures is not None:
+            binance_futures.close()
 
 
 app = FastAPI(
@@ -85,6 +90,7 @@ app.add_middleware(LocalAccessMiddleware)
 app.state.settings = settings
 app.state.db = Database(settings.database_file)
 app.state.market_service = MarketService(settings, app.state.db)
+app.state.binance_futures = BinanceFuturesPublic()
 app.state.instrument_resolver = InstrumentResolver(settings, app.state.db, app.state.market_service)
 app.state.instrument_resolver.ensure_catalogue()
 app.state.quote_service = QuoteService(settings, app.state.market_service, app.state.db)
@@ -96,6 +102,7 @@ app.state.market_stream = MarketStream(
 app.state.news_service = NewsService(app.state.db, app.state.instrument_resolver, settings)
 app.state.backup_manager = BackupManager(app.state.db, settings)
 app.include_router(router)
+app.include_router(market_intelligence_router)
 app.include_router(indicator_router)
 app.include_router(news_router)
 app.include_router(backup_router)

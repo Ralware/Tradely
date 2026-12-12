@@ -3,10 +3,20 @@ import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useSelectedInstrument } from '../contexts/SelectedInstrumentContext';
 import { useChartCandles } from '../hooks/useChartCandles';
 import { useResearchIndicators } from '../hooks/useResearchIndicators';
+import { useIndicatorCatalog } from '../hooks/useIndicatorCatalog';
+import { useIndicatorComparison } from '../hooks/useIndicatorComparison';
 import { ResearchChart, type ResearchChartControls, type ResearchSource } from '../components/charts/ResearchChart';
 import { ResearchIndicatorSettings } from '../components/charts/ResearchIndicatorSettings';
 import { parseTimestampToEpochSeconds } from '../components/charts/liveCandleUtils';
 import { reconcileCandles, type ReconciledCandle } from '../components/charts/candleReconcile';
+import { CHART_DISPLAY_TYPES, type ChartDisplayType } from '../components/charts/chartDisplay';
+import type { DrawingSurface } from '../components/charts/drawing/DrawingPrimitive';
+import { DrawingPanels, DrawingRail } from '../components/charts/drawing/DrawingTools';
+import { PriceAlertSettings, StudySettings } from '../components/charts/drawing/StudySettings';
+import { drawingBasis } from '../components/charts/drawing/drawingStore';
+import { useChartDrawings } from '../components/charts/drawing/useChartDrawings';
+import { useChartStudies } from '../components/charts/drawing/useChartStudies';
+import { usePriceAlerts } from '../components/charts/drawing/usePriceAlerts';
 import { SymbolSelector } from '../components/instruments/SymbolSelector';
 import { type ChartShellControls } from '../components/layout/AppShell';
 import { MobileNavigationButton } from '../components/layout/WorkspaceHeader';
@@ -36,10 +46,12 @@ export function SuperViewPage() {
   const controls = useRef<ResearchChartControls>(null);
   const [replay, dispatch] = useReducer(replayReducer, initialReplay);
   const [replayScope, setReplayScope] = useState('');
+  const [replayDrawingId, setReplayDrawingId] = useState<string>();
   const [sessionInterval, setSessionInterval] = useState('');
   const [replayTimezone, setReplayTimezone] = useState('UTC');
   const [history, setHistory] = useState<{ key: string; days: number }>();
-  const [modal, setModal] = useState<'indicators' | 'chart' | 'date' | null>(null);
+  const [modal, setModal] = useState<'indicators' | 'chart' | 'date' | 'studies' | 'alerts' | null>(null);
+  const [drawingSurface, setDrawingSurface] = useState<DrawingSurface | null>(null);
   const [confirmSymbol, setConfirmSymbol] = useState<string>();
   const [date, setDate] = useState('');
   const [message, setMessage] = useState<string>();
@@ -77,8 +89,32 @@ export function SuperViewPage() {
     : selecting ? { mode: 'replay', candles: selectionBars }
       : { mode: 'live', candles: liveBars, forming: live.forming, clockOffset: live.clockOffset, marketStatus: live.marketStatus },
   [Boolean(session), replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.clockOffset, live.marketStatus]);
-  const smc = research.values.superview_smc_v1;
-  const squeeze = research.values.superview_squeeze_v1;
+  const catalog = useIndicatorCatalog();
+  const comparison = useIndicatorComparison(catalog, {
+    instrumentId, currency: instrument?.price_currency ?? instrument?.currency, interval, days: historyDays, mode: source.mode, candles: source.candles,
+    replayCeiling: session?.ceiling ?? (selectingTimeline ? selectingTimeline.closeAt(selectingTimeline.count - 1) : undefined),
+  });
+  const catalogActive = (id: keyof typeof catalog.entries) => catalog.entries[id].enabled && catalog.entries[id].visible;
+  const smcActive = catalogActive('superview_smc_v1');
+  const squeezeActive = catalogActive('superview_squeeze_v1');
+  const smc = useMemo(() => smcActive ? research.values.superview_smc_v1
+    : { ...research.values.superview_smc_v1, enabled: false, stEnabled: false }, [research.values.superview_smc_v1, smcActive]);
+  const squeeze = useMemo(() => squeezeActive ? research.values.superview_squeeze_v1
+    : { ...research.values.superview_squeeze_v1, enabled: false }, [research.values.superview_squeeze_v1, squeezeActive]);
+  const basis = drawingBasis(session?.timeline.identity ?? selectingTimeline?.identity ?? live.history?.identity);
+  const drawingReplay = source.mode === 'replay' ? replayDrawingId : undefined;
+  const drawingScope = useMemo(() => ({ instrumentId, timeframe: interval, basis, replayId: drawingReplay }), [instrumentId, interval, basis, drawingReplay]);
+  const drawing = useChartDrawings({ surface: drawingSurface, scope: drawingScope, candles: source.candles,
+    selecting: selecting || replayRouting, replayClose });
+  const alertObservation = !session && !selecting && live.forming && !['stale', 'reconnecting', 'awaiting_confirmation'].includes(live.freshness)
+    ? live.forming : null;
+  const alerts = usePriceAlerts({ instrumentId, basis, enabled: source.mode === 'live' && !!supported,
+    price: alertObservation?.close, observation: alertObservation?.provider_observation_at ?? alertObservation?.observed_at });
+  const showProfile = catalogActive('volumeProfile');
+  const showSessions = catalogActive('sessionHighlighting');
+  const studies = useChartStudies({ surface: drawingSurface, candles: source.candles, instrumentId, timeframe: interval,
+    displayed: drawing.displayed, showProfile, showSessions, alertLines: alerts.lines });
+  const chartType = CHART_DISPLAY_TYPES.some(option => option.id === preferences.chartType) ? preferences.chartType : 'candlestick';
 
   useEffect(() => {
     if (!import.meta.env.DEV || !instrumentId) return;
@@ -172,6 +208,7 @@ export function SuperViewPage() {
     setSwitching(false);
     frozenFrames.current.clear();
     dispatch({ type: 'exit' });
+    setReplayDrawingId(undefined);
     setMessage(undefined);
   }
 
@@ -186,6 +223,7 @@ export function SuperViewPage() {
       return;
     }
     frozenFrames.current.set(interval, frozen);
+    setReplayDrawingId(crypto.randomUUID());
     setReplayScope(instrumentId);
     setSessionInterval(interval);
     setReplayTimezone(clockZone);
@@ -290,6 +328,9 @@ export function SuperViewPage() {
       <Select aria-label="Timeframe" wrapperClassName="research-timeframe" value={interval} disabled={!supported || switching}
         options={selected.timeframes.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))}
         onChange={event => void chooseInterval(event.target.value)} />
+      <Select aria-label="Chart type" wrapperClassName="research-chart-type" value={chartType ?? 'candlestick'}
+        options={CHART_DISPLAY_TYPES.map(({ id, label }) => ({ value: id, label }))}
+        onChange={event => chartPreference({ chartType: event.target.value as ChartDisplayType })} />
       <Tool label="Indicators" icon="chart" onClick={() => {
         if (session) dispatch({ type: 'pause' });
         setModal('indicators');
@@ -297,15 +338,22 @@ export function SuperViewPage() {
       <Tool label="Replay" active={Boolean(selecting || session)} icon="replay" disabled={!session && !selecting && live.replayGate.kind !== 'ready'}
         onClick={() => session || selecting ? exitReplay() : chooseReplay()} />
       <span className="research-spacer" />
+      <Tool label="Drawings" icon="trendingUp" active={drawing.open} onClick={() => {
+        if (drawing.open) drawing.choose('crosshair');
+        drawing.setOpen(!drawing.open);
+      }} />
       <Tool label="Chart settings" icon="settings" onClick={() => setModal('chart')} />
       <Tool label={shell.focused ? 'Exit focus mode' : 'Focus mode'} icon="sidebar" active={shell.focused}
         onClick={() => shell.setFocused(!shell.focused)} />
     </header>
-    <div className="research-main">
+    <div className="research-main" data-drawing-tools={drawing.open || undefined}>
+      <DrawingRail model={drawing} />
       <ResearchChart ref={controls} source={source} contextKey={viewKey} viewKey={viewKey + (session ? '.replay' : '')}
         instrument={selected.symbol ? [compactTimeframe(interval), selected.exchange].filter(Boolean).join(' · ') : ''}
         timeframe={interval} market={market} exchange={selected.exchange} grid={preferences.grid !== false} timezone={clockZone}
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
+        chartType={chartType} onDrawingSurface={setDrawingSurface}
+        indicatorOptions={{ entries: catalog.entries, comparison: comparison.values, comparisonStatus: comparison.status }}
         smc={smc} squeeze={squeeze} selecting={selecting} onOlder={expandHistory} onReplayFollow={setFollowing}
         onSelectStart={time => {
           const index = time === null ? -1 : selectingTimeline?.indexOfOpen(time) ?? -1;
@@ -319,6 +367,7 @@ export function SuperViewPage() {
           <span>{selected.error ?? live.error ?? 'This listing has no supported historical candle feed.'}</span>}
         {live.error && <Button onClick={live.retry}>Retry</Button>}
       </div>}
+      <DrawingPanels model={drawing} replay={Boolean(session)} />
     </div>
     <footer className="research-footer">
       {selecting ? <div className="research-replay" aria-label="Select replay start">
@@ -360,7 +409,21 @@ export function SuperViewPage() {
     {message && modal !== 'date' && <div className="research-message" role="status">
       {message}<button type="button" aria-label="Dismiss" onClick={() => setMessage(undefined)}>×</button>
     </div>}
-    {modal === 'indicators' && <ResearchIndicatorSettings model={research} onClose={() => setModal(null)} />}
+    {alerts.notice && <div className="research-message" role="status">{alerts.notice}
+      <button type="button" aria-label="Dismiss price alert" onClick={alerts.dismiss}>×</button>
+    </div>}
+    {modal === 'indicators' && <ResearchIndicatorSettings model={research} catalog={catalog} onClose={() => setModal(null)} />}
+    {modal === 'studies' && <StudySettings studies={studies} showProfile={showProfile} showSessions={showSessions}
+      onFixedRange={drawing.canEdit ? () => {
+        drawing.setOpen(true);
+        drawing.setShow(true);
+        drawing.choose('fixedProfile');
+        setModal(null);
+      } : undefined}
+      onProfile={enabled => catalog.setEnabled('volumeProfile', enabled)} onSessions={enabled => catalog.setEnabled('sessionHighlighting', enabled)}
+      onClose={() => setModal(null)} />}
+    {modal === 'alerts' && <PriceAlertSettings model={alerts} price={source.mode === 'live' ? source.candles.at(-1)?.close : undefined}
+      onClose={() => setModal(null)} />}
     {modal === 'chart' && <Dialog title="Chart settings" onClose={() => setModal(null)}>
       <div className="research-chart-settings">
         <label><input type="checkbox" checked={preferences.grid !== false}
@@ -368,6 +431,8 @@ export function SuperViewPage() {
         <Select label="Display timezone" value={preferences.timezone ?? 'exchange'}
           options={[{ value: 'exchange', label: 'Exchange' }, { value: 'utc', label: 'UTC' }]}
           onChange={event => chartPreference({ timezone: event.target.value === 'utc' ? 'utc' : 'exchange' })} />
+        <Button type="button" onClick={() => setModal('studies')}>Chart studies</Button>
+        <Button type="button" onClick={() => setModal('alerts')}>Price alerts</Button>
         <Button type="button" onClick={() => {
           const request = fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen();
           void request.then(() => setModal(null)).catch(() => { setMessage('Fullscreen is unavailable in this browser.'); setModal(null); });

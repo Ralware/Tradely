@@ -33,3 +33,17 @@ The pages reduce the serialized scope for API clients. Each page still decodes t
 Call `GET /api/analytics/precomputed/{instrument_id}/{interval}/page` with `section=candles` or `section=indicators`, a `limit` from 1 through 1,000, and optional repeated `indicator` field names. The first page contains the most recent rows in chronological order. Send the returned `snapshot_id` and `next_offset` on the next request. Restart with the current snapshot if the server returns HTTP 409.
 
 Run `backend/benchmarks/benchmark_pipeline.py` and `backend/benchmarks/benchmark_financial.py` with `backend` on `PYTHONPATH` or in the installed package environment. Cached-navigation frame times, idle CPU, browser heap over extended sessions and live provider throughput remain unmeasured.
+
+## Native chart engine
+
+`scripts/benchmark_chart_engine.py --iterations 1000` ran Tradely's shared renderer in headless Edge 158 on Windows. It used deterministic in-memory OHLCV, a 1,200 × 700 chart, 50 trendlines, and 1,000 additional replay bars after each initial dataset. Cached render repeats with the input and modules already in memory. Paint waits for two animation frames. Replay timings cover prefix creation and native-series submission. Drawing timings cover hit testing and magnet coordinate conversion. Provider requests, React rendering and indicator calculations are outside these timing intervals.
+
+| Initial bars | Initial ingest / paint | Cached ingest / paint | Replay step median / p95 | Rewind 1,000 bars | Drawing median / p95 | Six type switches and paint |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 47.1 / 141.8 ms | 12.2 / 38.2 ms | 0.1 / 0.3 ms | 2.7 ms | 0.5 / 1.3 ms | 85.1 ms |
+| 10,000 | 74.5 / 113.2 ms | 80.3 / 115.3 ms | 0.4 / 1.3 ms | 1.8 ms | 0.5 / 0.9 ms | 373.2 ms |
+| 50,000 | 347.4 / 462.5 ms | 550.1 / 648.9 ms | 2.6 / 4.1 ms | 5.2 ms | 0.1 / 0.3 ms | 2,051.9 ms |
+
+The browser reported approximate used JavaScript heap before and after replay and chart-type switches of 6.5 / 16.3 MB, 33.5 / 58.5 MB, and 99.7 / 178.6 MB, respectively. These snapshots include pending garbage collection and do not measure retained heap. In each run, the chart finished with the same seven canvases it started with and removed all of them on disposal. The test covers sustained repeated interaction and cleanup, with multi-hour browser and live-provider stability still unmeasured.
+
+The separate 10,000-bar indicator regression timed initialization at 353.2 ms, 200 forward steps at 378.9 ms total, and rewind with independent calculation at 105.2 ms in one run after the SMC completed-period optimization. Results from these runs are machine-specific observations.

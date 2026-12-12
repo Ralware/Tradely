@@ -1,7 +1,7 @@
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart,
-  type IChartApi, type ISeriesApi, type Logical, type MouseEventParams, type Time, type TickMarkType, type UTCTimestamp,
+  type IChartApi, type IPaneApi, type ISeriesApi, type Logical, type MouseEventParams, type Time, type TickMarkType, type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Candle, Market, PriceMetadata } from '../../types/api';
 import type { Settings } from '../../indicators/preferences';
@@ -19,6 +19,9 @@ import { parseTimestampToEpochSeconds } from './liveCandleUtils';
 import type { ReconciledCandle } from './candleReconcile';
 import { syncChartSeries, type ChartSyncState, type LogicalRange } from './chartSeriesSync';
 import { readSuperView, saveSuperView } from '../../services/superViewStore';
+import { ChartDisplay, type ChartDisplayType } from './chartDisplay';
+import type { DrawingSurface } from './drawing/DrawingPrimitive';
+import { studyValueFormat, useOptionalIndicatorSeries, type OptionalIndicatorChartOptions } from '../../hooks/useOptionalIndicatorSeries';
 
 export type ResearchSource =
   | { mode: 'live'; candles: ReconciledCandle[]; forming: Candle | null; clockOffset?: number; marketStatus?: string }
@@ -50,8 +53,12 @@ interface Props {
   onSelectStart: (time: number | null) => void;
   onReplayFollow: (following: boolean) => void;
   onOlder: () => void;
+  chartType?: ChartDisplayType;
+  onDrawingSurface?: (surface: DrawingSurface | null) => void;
+  indicatorOptions?: OptionalIndicatorChartOptions;
 }
-const palette = { ...candlePalette, volumeUp: '', volumeDown: '', volumeNeutral: '' };
+const palette = { ...candlePalette, volumeUp: tokens.chart.candleUp, volumeDown: tokens.chart.candleDown,
+  volumeNeutral: tokens.chart.candleNeutral };
 const emptySqueeze: readonly SqueezePoint[] = [];
 
 const normalCrosshair = {
@@ -62,9 +69,9 @@ const normalCrosshair = {
     visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
 };
 const selectionCrosshair = {
-  mode: CrosshairMode.Normal,
-  vertLine: { color: '#FFFFFF', style: LineStyle.Solid, width: 2 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.text },
+  mode: CrosshairMode.Magnet,
+  vertLine: { color: '#FFFFFF', style: LineStyle.Solid, width: 3 as const,
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
   horzLine: { visible: false, labelVisible: false },
 };
 
@@ -90,11 +97,12 @@ function saveViewport(key: string, range: LogicalRange, candles: readonly Reconc
 
 export function ResearchChart({
   ref, source, contextKey, viewKey, instrument, timeframe, market, exchange, metadata, timezone, grid, smc, squeeze, selecting, onSelectStart, onReplayFollow, onOlder,
+  chartType = 'candlestick', onDrawingSurface, indicatorOptions,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi>(null);
-  const main = useRef<ISeriesApi<'Candlestick'>>(null);
-  const squeezeSeries = useRef<{ histogram: ISeriesApi<'Histogram'>; markers: SqueezeMarkers }>(null);
+  const displayRef = useRef<ChartDisplay>(null);
+  const squeezeSeries = useRef<{ histogram: ISeriesApi<'Histogram'>; markers: SqueezeMarkers; pane: IPaneApi<Time> }>(null);
   const smcOverlay = useRef<IndicatorPrimitive>(null);
   const trendOverlay = useRef<SuperTrendPrimitive>(null);
   const marker = useRef<CurrentPriceMarker>(null);
@@ -102,6 +110,8 @@ export function ResearchChart({
   const squeezed = useRef<{ key: string; points: readonly SqueezePoint[]; settings: Settings }>(null);
   const callbacks = useRef({ onSelectStart, onReplayFollow, onOlder, selecting, viewKey, mode: source.mode });
   callbacks.current = { onSelectStart, onReplayFollow, onOlder, selecting, viewKey, mode: source.mode };
+  const drawingCallback = useRef(onDrawingSurface);
+  drawingCallback.current = onDrawingSurface;
   const changing = useRef(false);
   const viewport = useRef<'follow' | 'manual'>('follow');
   const initialized = useRef('');
@@ -242,11 +252,14 @@ export function ResearchChart({
     series.attachPrimitive(trendPrimitive);
     series.attachPrimitive(smcPrimitive);
     series.attachPrimitive(priceMarker);
-    main.current = series;
     chart.current = api;
+    displayRef.current = new ChartDisplay(api, series, palette);
     smcOverlay.current = smcPrimitive;
     trendOverlay.current = trendPrimitive;
     marker.current = priceMarker;
+    drawingCallback.current?.({ chart: api, pane: api.panes()[0], priceScale: {
+      coordinateToPrice: y => series.coordinateToPrice(y), priceToCoordinate: price => series.priceToCoordinate(price),
+    } });
     const hover = (event: MouseEventParams) => setHovered(typeof event.time === 'number' ? event.time : undefined);
     const gesture = { x: 0, y: 0, active: false, dragged: false, suppress: false, pointers: new Set<number>() };
     const pointerDown = (event: PointerEvent) => {
@@ -306,12 +319,13 @@ export function ResearchChart({
       const candles = sync.current.candles;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        if (callbacks.current.mode !== 'live' || callbacks.current.viewKey !== key) return;
         saveViewport(key, range, candles);
-        if (range.from < 22 && callbacks.current.viewKey === key && callbacks.current.mode === 'live') callbacks.current.onOlder();
+        if (range.from < 22) callbacks.current.onOlder();
       }, 140);
     };
     const rememberPane = () => {
-      const pane = api.panes()[1];
+      const pane = squeezeSeries.current?.pane;
       if (pane) {
         const height = pane.getHeight() / Math.max(1, element.clientHeight);
         const previous = readSuperView().paneHeight ?? .2;
@@ -324,6 +338,7 @@ export function ResearchChart({
     element.dataset.viewport = viewport.current;
     element.addEventListener('pointerdown', pointerDown);
     element.addEventListener('wheel', wheel, { passive: true });
+    element.addEventListener('dblclick', selectManual);
     window.addEventListener('pointermove', pointerMove);
     window.addEventListener('pointerup', pointerUp);
     window.addEventListener('pointercancel', pointerCancel);
@@ -335,14 +350,16 @@ export function ResearchChart({
       api.timeScale().unsubscribeVisibleLogicalRangeChange(save);
       element.removeEventListener('pointerdown', pointerDown);
       element.removeEventListener('wheel', wheel);
+      element.removeEventListener('dblclick', selectManual);
       window.removeEventListener('pointermove', pointerMove);
       window.removeEventListener('pointerup', pointerUp);
       window.removeEventListener('pointercancel', pointerCancel);
       element.removeEventListener('pointerup', rememberPane);
+      drawingCallback.current?.(null);
       series.detachPrimitive(priceMarker);
       api.remove();
       chart.current = null;
-      main.current = null;
+      displayRef.current = null;
       squeezeSeries.current = null;
       sync.current = null;
       squeezed.current = null;
@@ -376,33 +393,43 @@ export function ResearchChart({
   }, [grid, timeframe, timezone]);
 
   useLayoutEffect(() => {
-    main.current?.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: minMoveFromMetadata(metadata) ?? Number('1e-' + digits) } });
+    displayRef.current?.setFormat({ type: 'price', precision: digits, minMove: minMoveFromMetadata(metadata) ?? Number('1e-' + digits) });
   }, [digits, metadata]);
+
+  useLayoutEffect(() => {
+    const axis = chart.current?.timeScale();
+    if (!axis) return;
+    changing.current = true;
+    try { displayRef.current?.setType(chartType, sync.current); } finally { changing.current = false; }
+    publishAxis(axis);
+  }, [chartType, publishAxis]);
 
   useLayoutEffect(() => {
     const api = chart.current;
     if (!api) return;
     if (!squeeze.enabled && squeezeSeries.current) {
-      api.removePane(1);
+      api.removePane(squeezeSeries.current.pane.paneIndex());
       squeezeSeries.current = null;
       squeezed.current = null;
     }
     if (squeeze.enabled && !squeezeSeries.current) {
-      const histogram = api.addSeries(HistogramSeries, { lastValueVisible: true, priceLineVisible: false, base: 0 }, 1);
+      const paneIndex = api.panes().length;
+      const histogram = api.addSeries(HistogramSeries, { lastValueVisible: true, priceLineVisible: false, base: 0,
+        priceFormat: studyValueFormat }, paneIndex);
       const markers = new SqueezeMarkers();
       histogram.attachPrimitive(markers);
       histogram.priceScale().applyOptions({ scaleMargins: { top: .15, bottom: .15 } });
-      const pane = api.panes()[1];
+      const pane = api.panes()[paneIndex];
       const ratio = Math.max(.12, Math.min(.58, readSuperView().paneHeight ?? .2));
       pane?.setStretchFactor(ratio / (1 - ratio));
-      squeezeSeries.current = { histogram, markers };
+      squeezeSeries.current = { histogram, markers, pane };
     }
   }, [squeeze.enabled]);
 
   useLayoutEffect(() => {
     const api = chart.current;
-    const series = main.current;
-    if (!series || !api) return;
+    const display = displayRef.current;
+    if (!display || !api) return;
     const previous = sync.current;
     const axis = api.timeScale();
     const range = axis.getVisibleLogicalRange();
@@ -412,7 +439,8 @@ export function ResearchChart({
     if (sessionStart) callbacks.current.onReplayFollow(viewport.current === 'follow');
     changing.current = true;
     try {
-      const updated = syncChartSeries({ key: viewKey, candles, previous, candleSeries: series, colors: palette, trendColors: structure?.colors });
+      const updated = syncChartSeries({ key: viewKey, candles, previous, candleSeries: display.candles,
+        volumeSeries: display.volumeSeries, colors: palette, trendColors: structure?.colors });
       sync.current = updated;
       const newest = candles.length - 1;
       if (newest < 0) return;
@@ -436,8 +464,11 @@ export function ResearchChart({
       const cursorChanged = previous.candles.at(-1)?.time !== candles.at(-1)?.time;
       if (inSession && viewport.current === 'follow' && (cursorChanged || sessionStart)) {
         moveToCursor(axis, newest, range);
-      } else if (updated.mutation === 'replace') {
-        axis.setVisibleLogicalRange(clampRange(rebaseRange(range, previous.candles, candles), newest));
+      } else if (updated.mutation === 'replace' || candles.length < previous.candles.length) {
+        const rebased = rebaseRange(range, previous.candles, candles);
+        axis.setVisibleLogicalRange(inSession && !sessionStart ? rebased : clampRange(rebased, newest));
+      } else if (inSession && viewport.current === 'manual' && cursorChanged) {
+        axis.setVisibleLogicalRange(range);
       }
       publishAxis(axis);
     } finally {
@@ -459,22 +490,28 @@ export function ResearchChart({
       ? { time: row.time as UTCTimestamp }
       : { time: row.time as UTCTimestamp, value: row.momentum, color: String(squeeze[row.momentumState!]) };
     const tail = momentum.at(-1);
-    const shared = previous?.settings === squeeze && previous.key === viewKey
-      && previous.points.length <= momentum.length && momentum.length <= previous.points.length + 1
-      && previous.points.slice(0, -1).every((point, index) => point === momentum[index])
-      && (momentum.length === previous.points.length || previous.points.at(-1) === momentum.at(-2));
-    if (tail && shared) {
-      if (tail !== previous?.points.at(-1)) pane.histogram.update(toData(tail));
-    } else pane.histogram.setData(momentum.map(toData));
+    const older = previous?.settings === squeeze && previous.key === viewKey ? previous.points : emptySqueeze;
+    const difference = momentum.length - older.length;
+    if (older.length && difference < 0 && momentum.every((point, index) => point === older[index])
+      && older.slice(momentum.length).every(point => point.momentum !== null)) {
+      pane.histogram.pop(-difference);
+    } else if (older.length && tail && (difference === 0 || difference === 1)
+      && older.every((point, index) => (difference === 0 && index === older.length - 1) || point === momentum[index])) {
+      if (tail !== older.at(-1)) pane.histogram.update(toData(tail));
+    } else {
+      pane.histogram.setData(momentum.map(toData));
+    }
     pane.markers.set(momentum, squeeze);
     squeezed.current = { key: viewKey, points: momentum, settings: squeeze };
   }, [momentum, squeeze, viewKey]);
+
+  useOptionalIndicatorSeries(chart, candles, viewKey, timeframe, market, exchange, indicatorOptions);
 
   const invalidTrend = calcTrend && !supportsGapTimeframe(String(smc.stFrame), timeframe, market, exchange);
   const invalidFvg = calcSmc && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe, market, exchange);
   const lastTrend = trend.at(-1);
   return <div className="research-chart" data-selecting={selecting || undefined}
-    data-crosshair={selecting ? 'selection' : 'default'}>
+    data-crosshair={selecting ? 'selection' : 'default'} data-chart-type={chartType}>
     <div className="research-readout">
       {instrument && <span className="research-context">{instrument}</span>}
       {display && <span className="num">
@@ -485,6 +522,7 @@ export function ResearchChart({
       {calcTrend && !invalidTrend && !lastTrend?.atr && <span>SuperTrend warming up</span>}
       {lastTrend?.provisional && <span>SuperTrend provisional</span>}
       {squeeze.enabled && momentum.at(-1)?.momentum == null && <span>Squeeze warming up</span>}
+      {indicatorOptions?.comparisonStatus && <span>{indicatorOptions.comparisonStatus}</span>}
     </div>
     <div ref={container} className="research-canvas" aria-label="SuperView price and indicator chart" />
   </div>;

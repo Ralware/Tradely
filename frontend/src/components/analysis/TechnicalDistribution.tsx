@@ -28,7 +28,6 @@ export function TechnicalDistribution({ label, summary }: TechnicalDistributionP
           <div
             className="tv-rating-counts"
             aria-label={`${group.label}: ${group.summary.sell} sell, ${group.summary.neutral} neutral, ${group.summary.buy} buy`}
-            tabIndex={0} data-tooltip={`${group.summary.available} of ${group.summary.total} indicators available; ${group.summary.unavailable} unavailable`}
           >
             <div className="tv-rating-count tv-rating-count-sell">
               <span>Sell</span>

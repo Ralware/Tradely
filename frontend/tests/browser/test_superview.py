@@ -192,6 +192,45 @@ def expect_stable(page, chart, expected, tolerance=.05, note=""):
     return again
 
 
+def test_native_chart_types_share_live_and_replay_lifecycle(page, site):
+    counters, _, _ = market_fixture(page)
+    page.goto(site + VIEW)
+    section = page.get_by_role('region', name='SuperView', exact=True)
+    chart = section.get_by_label('SuperView price and indicator chart')
+    plot = section.locator('.research-chart')
+    replay_button = section.get_by_role('button', name='Replay', exact=True)
+    selector = section.get_by_role('combobox', name='Chart type', exact=True)
+    expect(replay_button).to_be_enabled()
+    expect(chart.locator('canvas').first).to_be_visible()
+    chart.evaluate("element => { element.knownCanvas = element.querySelector('canvas'); }")
+    history = counters['history']
+    initial = chart_range(chart)
+
+    def select_chart(label, key):
+        selector.click()
+        page.get_by_role('option', name=label, exact=True).click()
+        expect(plot).to_have_attribute('data-chart-type', key)
+        assert chart.evaluate('element => element.contains(element.knownCanvas)')
+
+    for label, key in [('OHLC bar', 'bar'), ('Line', 'line'), ('Area', 'area'), ('Baseline', 'baseline'),
+                       ('Volume histogram', 'volume'), ('Candlestick', 'candlestick')]:
+        select_chart(label, key)
+        actual = chart_range(chart)
+        assert max(abs(actual[i] - initial[i]) for i in (0, 1)) < 1, (key, initial, actual)
+    assert counters['history'] == history
+
+    replay_button.click()
+    replay = click_closed_candle(page, section, chart)
+    time = replay.locator('output').inner_text()
+    select_chart('Baseline', 'baseline')
+    expect(replay.locator('output')).to_have_text(time)
+    replay.get_by_role('button', name='Next candle').click()
+    expect(replay.locator('output')).not_to_have_text(time)
+    replay.get_by_role('button', name='Previous candle').click()
+    expect(replay.locator('output')).to_have_text(time)
+    assert chart.evaluate('element => element.contains(element.knownCanvas)')
+
+
 def test_superview_replay_selection_navigation_is_free(page, site):
     market_fixture(page)
     page.goto(site + VIEW)

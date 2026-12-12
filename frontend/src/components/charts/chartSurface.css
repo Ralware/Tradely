@@ -1,0 +1,18 @@
+.analytics-chart-surface:fullscreen {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg, #000);
+}
+
+.analytics-chart-surface:fullscreen .chart-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.analytics-chart-surface:fullscreen .chart-plot {
+  flex: 1;
+  height: auto;
+  max-height: none !important;
+}

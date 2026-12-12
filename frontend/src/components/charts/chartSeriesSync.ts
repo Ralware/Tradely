@@ -18,11 +18,13 @@ export interface CandlePointColors {
 export interface CandleSeriesLike {
   setData(data: CandlestickData<UTCTimestamp>[]): void;
   update(bar: CandlestickData<UTCTimestamp>): void;
+  pop?(count: number): void;
 }
 
 export interface VolumeSeriesLike {
   setData(data: HistogramData<UTCTimestamp>[]): void;
   update(bar: HistogramData<UTCTimestamp>): void;
+  pop?(count: number): void;
 }
 
 export interface ChartSyncState {
@@ -81,36 +83,42 @@ function sameCandle(left: ReconciledCandle, right: ReconciledCandle): boolean {
     && left.status === right.status);
 }
 
-function canUpdateNewest(
+function seriesMutation(
   previous: ChartSyncState | null,
   key: string,
   candles: ReconciledCandle[],
   requiresVolume: boolean,
+  canTruncate: boolean,
   trendColors?: ReadonlyMap<number, string>,
-): boolean {
-  if (!previous || previous.key !== key || previous.candles.length === 0) return false;
-  const sameLength = candles.length === previous.candles.length;
-  if (!sameLength && candles.length !== previous.candles.length + 1) {
-    return false;
-  }
-  const prefixLength = previous.candles.length - Number(sameLength);
+): 'update' | 'replace' | 'truncate' | 'unchanged' {
+  if (!previous || previous.key !== key) return 'replace';
+  const old = previous.candles;
+  const sameColors = previous.trendColors === trendColors;
+  if (old === candles && sameColors) return 'unchanged';
+  const sameLength = candles.length === old.length;
+  if (sameLength && !old.length) return 'unchanged';
+  const truncate = candles.length < old.length;
+  if (!old.length || candles.length > old.length + 1 || (truncate && !canTruncate)) return 'replace';
+  const prefixLength = truncate ? candles.length : old.length - Number(sameLength);
   for (let index = 0; index < prefixLength; index += 1) {
     const candle = candles[index];
-    if (!sameCandle(previous.candles[index], candle)
-      || previous.trendColors?.get(candle.time) !== trendColors?.get(candle.time)) return false;
+    if (!sameCandle(old[index], candle)
+      || (!sameColors && previous.trendColors?.get(candle.time) !== trendColors?.get(candle.time))) return 'replace';
   }
-  // `update()` requires a monotonically newer bar; a time regression must be
-  // written with `setData` instead.
-  if (candles[candles.length - 1].time < previous.candles[previous.candles.length - 1].time) {
-    return false;
-  }
-  // A null volume cannot be removed with update(); force a full setData.
-  return !requiresVolume || candles[candles.length - 1]?.volume !== null;
+  if (truncate) return 'truncate';
+  const newest = candles[candles.length - 1];
+  const previousNewest = old[old.length - 1];
+  if (sameLength && sameCandle(previousNewest, newest)
+    && (sameColors || previous.trendColors?.get(newest.time) === trendColors?.get(newest.time))) return 'unchanged';
+  if (sameLength ? newest.time !== previousNewest.time : newest.time <= previousNewest.time) return 'replace';
+  // An already plotted volume point can only be removed with setData.
+  const removesVolume = requiresVolume && newest.time === previousNewest.time && newest.volume === null && previousNewest.volume !== null;
+  return removesVolume ? 'replace' : 'update';
 }
 
 /**
  * Push reconciled candles into the chart series. History or key changes use
- * `setData`; a changed newest bar uses `update` so the viewport is stable.
+ * `setData`; an unchanged prefix uses `update` or `pop` at the newest edge.
  */
 export function syncChartSeries(params: {
   key: string;
@@ -122,24 +130,23 @@ export function syncChartSeries(params: {
   trendColors?: ReadonlyMap<number, string>;
 }): ChartSyncState {
   const { key, candles, previous, candleSeries, volumeSeries, colors, trendColors } = params;
-  const sameColors = Boolean(previous?.key === key && (previous.trendColors === trendColors
-    || previous.candles.every(bar => previous.trendColors?.get(bar.time) === trendColors?.get(bar.time))));
-  // Identical payloads (the common poll case) must not touch the chart.
-  if (
-    previous
-    && sameColors
-    && previous.key === key
-    && previous.candles.length === candles.length
-    && previous.candles.every((candle, index) => sameCandle(candle, candles[index]))
-  ) {
-    return previous;
-  }
-  const incremental = canUpdateNewest(previous, key, candles, Boolean(volumeSeries), trendColors);
-  if (incremental) {
+  const canTruncate = Boolean(candleSeries.pop && (!volumeSeries || volumeSeries.pop));
+  const mutation = seriesMutation(previous, key, candles, Boolean(volumeSeries), canTruncate, trendColors);
+  if (mutation === 'unchanged' && previous) return previous;
+  if (mutation === 'update') {
     const newest = candles[candles.length - 1];
     candleSeries.update(candlePoint(newest, colors, trendColors?.get(newest.time)));
     const volume = volumePoint(newest, colors);
     if (volume) volumeSeries?.update(volume);
+  } else if (mutation === 'truncate' && previous) {
+    candleSeries.pop?.(previous.candles.length - candles.length);
+    if (volumeSeries) {
+      let removed = 0;
+      for (let index = candles.length; index < previous.candles.length; index++) {
+        if (previous.candles[index].volume !== null) removed++;
+      }
+      if (removed) volumeSeries.pop?.(removed);
+    }
   } else {
     candleSeries.setData(candles.map(candle => candlePoint(candle, colors, trendColors?.get(candle.time))));
     volumeSeries?.setData(candles.flatMap(candle => {
@@ -148,7 +155,7 @@ export function syncChartSeries(params: {
     }));
   }
 
-  return { key, candles, trendColors, mutation: incremental ? 'update' : 'replace' };
+  return { key, candles, trendColors, mutation: mutation === 'replace' ? 'replace' : 'update' };
 }
 
 export interface LogicalRange {

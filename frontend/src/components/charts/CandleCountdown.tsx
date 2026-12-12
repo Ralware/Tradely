@@ -35,21 +35,27 @@ export function CandleObservation({ candle, clockOffset, marketStatus, children 
   children?: React.ReactNode;
 }) {
   const close = countdownClose(candle, marketStatus);
+  const synchronizedClose = Number.isFinite(clockOffset) ? close : null;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (close === null) return;
-    const refresh = () => setNow(Date.now());
+    if (synchronizedClose === null) return;
+    let timer: number | undefined;
+    const refresh = () => {
+      const tick = Date.now();
+      setNow(tick);
+      const remaining = remainingAt(synchronizedClose, tick, clockOffset);
+      if (remaining > 0) timer = window.setTimeout(refresh, Math.min(2_147_483_647, remaining));
+    };
     refresh();
-    const timer = window.setTimeout(refresh, Math.min(2_147_483_647, Math.max(0, remainingAt(close, Date.now(), clockOffset))));
     return () => window.clearTimeout(timer);
-  }, [close, clockOffset]);
+  }, [synchronizedClose, clockOffset]);
   const observed = Date.parse(candle?.provider_observation_at ?? '');
-  const remaining = close === null ? null : remainingAt(close, now, clockOffset);
+  const remaining = synchronizedClose === null ? null : remainingAt(synchronizedClose, now, clockOffset);
   const status = marketStatus === 'closed' ? 'Market closed' : remaining !== null && remaining <= 0
     ? 'Awaiting confirmation' : candle?.freshness?.replaceAll('_', ' ') ?? marketStatus?.replaceAll('_', ' ');
   return <div className="chart-observation num flex h-5 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap px-1 text-2xs text-terminal-muted">
     {status && <span>{status}</span>}
-    {close !== null && <span tabIndex={0} data-tooltip="Authoritative candle close">Closes {localStamp.format(close)}</span>}
+    {close !== null && <span>Closes {localStamp.format(close)}</span>}
     {Number.isFinite(observed) && <span>Observed {localStamp.format(observed)}</span>}
     {children}
   </div>;

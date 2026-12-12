@@ -1,4 +1,5 @@
 import type { TechnicalCounts } from '../../types/api';
+import tokens from '../../styles/tokens.json';
 import { cn } from '../../utils/format';
 import { TechnicalDistribution } from './TechnicalDistribution';
 
@@ -14,11 +15,11 @@ const NEEDLE_CY = 150.5;
 const RADIUS = 151.68;
 
 const SEGMENTS = [
-  { from: 178, to: 146, color: '#f04444' },
-  { from: 142, to: 110, color: '#8f3535' },
-  { from: 106, to: 74, color: '#4a4a4a' },
-  { from: 70, to: 38, color: '#1f6fdc' },
-  { from: 34, to: 2, color: '#268bff' },
+  { from: 176, to: 150, color: tokens.colors.red, opacity: 1 },
+  { from: 143, to: 112, color: tokens.colors.red, opacity: 0.58 },
+  { from: 105, to: 75, color: tokens.colors.faint, opacity: 0.74 },
+  { from: 68, to: 37, color: tokens.colors.accent, opacity: 0.58 },
+  { from: 30, to: 4, color: tokens.colors.accent, opacity: 1 },
 ] as const;
 
 function polar(angleDegrees: number, radius: number): { x: number; y: number } {
@@ -54,6 +55,7 @@ export function TechnicalGauge({ label, summary, size = 'default' }: TechnicalGa
 
   return (
     <div className={cn('tv-rating-gauge', hero && 'tv-rating-gauge-hero')}>
+      <p className="tv-rating-gauge-title">{label}</p>
       <div className="tv-rating-gauge-dial">
         <svg
           viewBox="0 0 316 158.5"
@@ -68,7 +70,8 @@ export function TechnicalGauge({ label, summary, size = 'default' }: TechnicalGa
               className="tv-rating-gauge-segment"
               pathLength={1}
               stroke={segment.color}
-              strokeWidth="12.64"
+              strokeWidth="9"
+              opacity={segment.opacity}
               strokeLinecap="round"
               fill="none"
             />
@@ -84,14 +87,13 @@ export function TechnicalGauge({ label, summary, size = 'default' }: TechnicalGa
             >
               <path
                 d="M 158 142.5 L 268.5 148.9 L 268.5 152.1 L 158 158.5 Z"
-                fill="#f5f5f5"
+                fill={tokens.colors.text}
               />
-              <circle cx="158" cy="150.5" r="8" fill="#f5f5f5" />
+              <circle cx="158" cy="150.5" r="8" fill={tokens.colors.text} />
             </g>
           ) : null}
         </svg>
       </div>
-      <p className="tv-rating-gauge-title">{label}</p>
       <p className={cn('tv-rating-gauge-action', actionTone(summary.action))}>
         {actionLabel(summary.action)}
       </p>

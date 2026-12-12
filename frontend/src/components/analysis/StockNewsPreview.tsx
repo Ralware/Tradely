@@ -10,7 +10,7 @@ function publishedLabel(value: string | null): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? 'Time unavailable'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
 export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: string; symbol: string }) {
@@ -52,14 +52,9 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
   }
 
   return (
-    <section className="panel-surface px-3 py-3 sm:px-4" aria-labelledby="stock-news-heading">
-      <header className="mb-1 flex flex-wrap items-center justify-between gap-2 border-b border-terminal-border pb-2">
-        <div className="min-w-0">
-          <p className="text-2xs font-semibold uppercase tracking-[0.2em] text-terminal-accent">{symbol}</p>
-          <h2 id="stock-news-heading" className="text-xs font-semibold tracking-wide text-terminal-text">
-            Stock News
-          </h2>
-        </div>
+    <section className="analytics-section" aria-labelledby="stock-news-heading">
+      <header className="analytics-section-heading">
+        <h2 id="stock-news-heading">Instrument news</h2>
         <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" icon="refresh" loading={loading} onClick={() => setReloadToken(value => value + 1)}>
           Refresh News
@@ -71,8 +66,9 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
         </div>
       </header>
       {loading && !feed ? <p className="py-4 text-xs text-terminal-muted">Loading Yahoo Finance headlines…</p> : null}
-      {error && !feed ? <p role="status" className="py-4 text-xs text-terminal-muted">Stock news is temporarily unavailable.</p> : null}
+      {error && !feed ? <p role="status" className="py-4 text-xs text-terminal-muted">Instrument news is temporarily unavailable.</p> : null}
       {!loading && !error && feed?.items.length === 0 ? <p className="py-4 text-xs text-terminal-muted">No cached headlines for {symbol} yet.</p> : null}
+      {feed?.stale && <p className="analytics-section-note" role="status">Showing cached news.</p>}
       <div>
         {(feed?.items ?? []).slice(0, 5).map((article: NewsArticle) => {
           const href = safeArticleHref(article.article_url);
@@ -83,8 +79,10 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
                 {article.title}
               </a> : <span className="text-xs font-medium">{article.title}</span>}
               <p className="mt-1 text-2xs text-terminal-muted">
-                {article.publisher || 'Yahoo Finance'} · {publishedLabel(article.published_at)}
+                {article.publisher || 'Yahoo Finance'} · <time dateTime={article.published_at ?? undefined}>{publishedLabel(article.published_at)}</time>
               </p>
+              {article.summary && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-terminal-muted">{article.summary}</p>}
+              {article.related_symbols.length > 0 && <p className="mt-1 text-2xs text-terminal-muted">{article.related_symbols.join(' · ')}</p>}
             </div>
             {href ? <a
               href={href}

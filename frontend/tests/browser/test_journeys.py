@@ -379,7 +379,8 @@ def test_luxalgo_toolbar_and_durable_indicator_preferences(page, site):
         buttons = page.locator(".tv-price-chart header").get_by_role("button")
         assert buttons.evaluate_all(
             "buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent.trim())"
-        ) == ["SMC", smc + " settings", "MLMA", mlma + " settings", "SMA", "EMA", "Bollinger", "RSI", "MACD"]
+        ) == ["SMC", smc + " settings", "MLMA", mlma + " settings", "SMA", "EMA", "Bollinger", "RSI", "MACD",
+              "Fullscreen chart"]
         dialog = open_settings(mlma)
         expect(page.get_by_role("button", name="MLMA", exact=True)).to_have_attribute("aria-pressed", "true")
         dialog.get_by_label("Window", exact=True).fill("150")

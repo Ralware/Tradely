@@ -2,6 +2,7 @@
 // https://creativecommons.org/licenses/by-nc-sa/4.0/
 import type { ReconciledCandle } from '../components/charts/candleReconcile';
 import { knownPeriodClose, periodKey, supportsGapTimeframe, closesIntradayBucket } from './periods';
+import { sameOhlc } from './ohlc';
 export { supportsGapTimeframe } from './periods';
 import type { Market } from '../types/api';
 import type { Settings } from './preferences';
@@ -25,6 +26,7 @@ interface Pivot { level: number; index: number; crossed: boolean }
 interface Structure { leg: 0 | 1; bias: number; high?: Pivot; low?: Pivot }
 interface Block { index: number; created: number; high: number; low: number; direction: number }
 interface Gap { from: number; created?: number; to: number; top: number; bottom: number; direction: number }
+interface PeriodLevels { key: number; high: number; low: number }
 export interface SmcEvent { type: string; time: number; confirmed: boolean; originTime?: number; availableAt?: number }
 export interface SmcResult { drawings: Drawing[]; events: SmcEvent[]; colors: Map<number, string> }
 
@@ -104,6 +106,9 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
   let displayBias = 0;
   const gapFrame = config.timeframe === 'Chart timeframe' ? timeframe : String(config.timeframe);
   const gapEnabled = config.gaps && supportsGapTimeframe(gapFrame, timeframe, market, exchange);
+  const levelTypes = ([['daily', '1d', 'D'], ['weekly', '1wk', 'W'], ['monthly', '1mo', 'M']] as const)
+    .filter(([name, interval]) => config[name] && supportsGapTimeframe(interval, timeframe, market, exchange));
+  let levels: Partial<Record<string, { current: PeriodLevels; previous?: PeriodLevels; beforeLatest?: PeriodLevels }>> = {};
   let aggregate: { key: number; first: number; high: number; low: number; open: number; close: number; published?: boolean; contiguous: boolean; lastClose: number } | undefined;
   let historical: NonNullable<typeof aggregate>[] = [];
   let deltaSum = 0;
@@ -144,6 +149,18 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
     activeIndex = i;
     const bar = bars[i];
     const before = bars[i - 1];
+    for (const [name, interval] of levelTypes) {
+      const key = periodKey(bar.time, interval, timeframe, market, exchange);
+      const tracker = levels[name];
+      const old = tracker?.current;
+      const same = old?.key === key;
+      levels[name] = {
+        current: same ? { key, high: bar.high > bars[old.high].high ? i : old.high,
+          low: bar.low < bars[old.low].low ? i : old.low } : { key, high: i, low: i },
+        previous: same ? tracker?.previous : old,
+        beforeLatest: old,
+      };
+    }
     if (config.candles) colors.set(bar.time, color('swing', internal.bias === 1 ? 1 : -1));
     const tr = before ? Math.max(bar.high - bar.low, Math.abs(bar.high - before.close), Math.abs(bar.low - before.close)) : bar.high - bar.low;
     trSum += tr;
@@ -294,21 +311,12 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
         output.push({ type: 'box', from: displayStart, to: last, y: top, endY: bottom, color: configurableZoneOpacity && !mono ? fill : fill.slice(0, 7) + '33', label: name, ...availability(displayStart, last) });
       }
     }
-    for (const [name, interval, tag] of [['daily', '1d', 'D'], ['weekly', '1wk', 'W'], ['monthly', '1mo', 'M']]) {
-      if (!config[name] || !supportsGapTimeframe(interval, timeframe, market, exchange)) continue;
-      let right = last - Number(Boolean(previousSameTimeframeLevels) && timeframe === interval);
-      if (timeframe !== interval) {
-        const current = periodKey(bars[last].time, interval, timeframe, market, exchange);
-        while (right >= 0 && periodKey(bars[right].time, interval, timeframe, market, exchange) === current) right--;
-      }
-      if (right < 0) continue;
-      const previous = periodKey(bars[right].time, interval, timeframe, market, exchange);
-      let high = right;
-      let low = right;
-      for (let i = right; i >= 0 && periodKey(bars[i].time, interval, timeframe, market, exchange) === previous; i--) {
-        if (bars[i].high >= bars[high].high) high = i;
-        if (bars[i].low <= bars[low].low) low = i;
-      }
+    for (const [name, interval, tag] of levelTypes) {
+      const tracker = levels[name];
+      const selected = timeframe !== interval ? tracker?.previous
+        : previousSameTimeframeLevels ? tracker?.beforeLatest : tracker?.current;
+      if (!selected) continue;
+      const { high, low } = selected;
       for (const [from, side, suffix] of [[high, 'high', 'H'], [low, 'low', 'L']] as const) {
         output.push({ type: 'line', from, to: last + 20, y: bars[from][side],
           color: String(config[name + 'Color']), style: String(config[name + 'Style']), label: 'P' + tag + suffix, extend: true, ...availability(from, last) });
@@ -335,14 +343,14 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
     const checkpoint = structuredClone({
       internal, swing, equal, blocks, events, drawings, present, gaps, historical,
       atr, trSum, rangeSum, trailingHigh, trailingLow, trailingStart,
-      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum,
+      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum, levels,
     });
     advance(finalCount);
     const result = collect();
     ({
       internal, swing, equal, blocks, events, drawings, present, gaps, historical,
       atr, trSum, rangeSum, trailingHigh, trailingLow, trailingStart,
-      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum,
+      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum, levels,
     } = checkpoint);
     highs.length = finalCount;
     lows.length = finalCount;
@@ -356,11 +364,7 @@ export function createSmcCalculator(config: Settings, timeframe: string, market?
   let committed: readonly ReconciledCandle[] = [];
   return (bars: readonly ReconciledCandle[]): SmcResult => {
     const count = bars.length - (bars.at(-1)?.status === 'forming' ? 1 : 0);
-    if (count < committed.length || committed.some((bar, i) => {
-      const next = bars[i];
-      return !next || bar.time !== next.time || bar.open !== next.open || bar.high !== next.high
-        || bar.low !== next.low || bar.close !== next.close || bar.status !== next.status || bar.expected_close_at !== next.expected_close_at;
-    })) {
+    if (count < committed.length || committed.some((bar, i) => !sameOhlc(bar, bars[i]))) {
       replay = createReplay(config, timeframe, market, options);
       committed = [];
     }

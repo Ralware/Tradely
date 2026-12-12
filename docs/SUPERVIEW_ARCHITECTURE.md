@@ -8,7 +8,7 @@ Open SuperView from the sidebar, Analytics, or a watchlist row’s actions. A ca
 
 The selected-instrument provider resolves URLs and validates listings through the existing instrument service. On a bare SuperView route, it checks the last SuperView listing, the current resolved listing, and finally the watchlist. An explicit unavailable listing stays selected and shows its error. The symbol dialog uses the same resolver, shows watchlist and recent listings, and cancels obsolete requests. Select a result with the arrow keys and Enter. Escape returns focus to the launcher.
 
-The page owns toolbar and modal state. The renderer owns one Lightweight Charts instance, a price pane, and an optional momentum pane on a shared time scale. The native separator resizes the momentum pane. Horizontal zoom and scroll are stored by instrument and timeframe with a timestamp anchor so prepending data preserves the viewport. The chart’s price axis handles vertical scaling and double-click reset. Focus mode removes the side rail. Browser fullscreen is available under Chart settings.
+The page owns toolbar, drawing controls, and modal state. The renderer owns one Lightweight Charts instance, a persistent OHLC anchor, and optional study panes on a shared time scale. Native separators resize the panes. Horizontal zoom and scroll are stored by instrument and timeframe with a timestamp anchor so prepending data preserves the viewport. The chart’s price axis handles vertical scaling and double-click reset. Focus mode removes the application sidebar. Browser fullscreen is available under Chart settings. See [chart engine architecture](CHART_ENGINE_ARCHITECTURE.md) for rendering and [drawing tools](DRAWING_TOOLS_SPECIFICATION.md) for the interaction model.
 
 ## Market data
 
@@ -20,6 +20,6 @@ Finalized OHLC responses include the repository’s stored closing timestamp whe
 
 ## Preferences and rendering
 
-The versioned workspace preferences live under `superview_smc_v1` and `superview_squeeze_v1` in the existing indicator preference table and backup format. Analytics uses its existing keys. The toolbar saves display and viewport preferences locally. The watchlist drawer uses the shared watchlist API, cache and quote hub. In replay it releases the drawer’s quote interest and hides live prices.
+The versioned original study preferences live under `superview_smc_v1` and `superview_squeeze_v1` in the existing indicator preference table and backup format. Analytics uses its existing keys. The toolbar saves display and viewport preferences locally. The shared symbol search provides watchlist and recent listings. See [indicator settings](INDICATOR_SETTINGS_SPECIFICATION.md) for the settings lifecycle.
 
-Both chart workspaces use one shared current-price marker. It uses the latest rendered bar’s close and body color. The library owns the price line and axis label. The countdown is canvas-drawn at the same price coordinate just inside the chart pane. See [the countdown specification](CANDLE_COUNTDOWN_SPECIFICATION.md) for timing and lifecycle details.
+Both chart workspaces use one shared current-price marker. It uses the latest rendered bar’s close and body color. The library owns the price line and axis label. The countdown is canvas-drawn at the same price coordinate just inside the chart pane.

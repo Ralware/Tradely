@@ -117,9 +117,52 @@ describe('chart series synchronization', () => {
     expect(candleSeries.setData).toHaveBeenCalledTimes(2);
   });
 
+  it('restores missing volume and changed historical colors without accumulating points', () => {
+    const candleSeries = series();
+    const volumeSeries = series();
+    const first = reconciled(BASE, 101);
+    const second = reconciled(BASE + 60, 102);
+    const initial = { key: 'k', candles: [first, second], previous: null, candleSeries, volumeSeries, colors };
+    let previous = syncChartSeries(initial);
+    previous = syncChartSeries({ ...initial, previous, candles: [first, second, reconciled(BASE + 120, 104, 'forming', null)] });
+    expect(candleSeries.update).toHaveBeenCalledOnce();
+    expect(volumeSeries.update).not.toHaveBeenCalled();
+
+    previous = syncChartSeries({ ...initial, previous, candles: [first, second, reconciled(BASE + 180, 105)] });
+    expect(candleSeries.setData).toHaveBeenCalledTimes(2);
+    expect(volumeSeries.setData.mock.calls.at(-1)?.[0].map((point: { time: number }) => point.time))
+      .toEqual([BASE, BASE + 60, BASE + 180]);
+
+    previous = syncChartSeries({ ...initial, previous, candles: [first, second, reconciled(BASE + 180, 105, 'final', null)] });
+    expect(volumeSeries.setData.mock.calls.at(-1)?.[0].map((point: { time: number }) => point.time)).toEqual([BASE, BASE + 60]);
+
+    const candles = previous.candles;
+    const trendColors = new Map([[BASE, '#ffffff']]);
+    const recolored = syncChartSeries({ ...initial, previous, candles, trendColors });
+    expect(candleSeries.setData.mock.calls.at(-1)?.[0][0].color).toBe('#ffffff');
+    expect(syncChartSeries({ ...initial, previous: recolored, candles, trendColors })).toBe(recolored);
+  });
+
   it('keeps the last two bars visible after a stored range restore', () => {
     expect(ensureRangeIncludesLatest({ from: 0, to: 2 }, 5)).toEqual({ from: 4, to: 6 });
     expect(ensureRangeIncludesLatest({ from: 10, to: 20 }, 5)).toEqual({ from: 4, to: 14 });
     expect(ensureRangeIncludesLatest({ from: 2, to: 8 }, 5)).toEqual({ from: 2, to: 8 });
+  });
+
+  it('rewinds an unchanged prefix and only removes actual volume points', () => {
+    const candleSeries = { ...series(), pop: vi.fn() };
+    const volumeSeries = { ...series(), pop: vi.fn() };
+    const first = reconciled(BASE, 101);
+    const candles = [first, reconciled(BASE + 60, 102, 'final', null), reconciled(BASE + 120, 104)];
+    const request = { key: 'k', candles, previous: null, candleSeries, volumeSeries, colors };
+    const previous = syncChartSeries(request);
+    syncChartSeries({ ...request, previous, candles: [first] });
+    expect(candleSeries.pop).toHaveBeenCalledWith(2);
+    expect(volumeSeries.pop).toHaveBeenCalledWith(1);
+    expect(candleSeries.setData).toHaveBeenCalledTimes(1);
+
+    syncChartSeries({ ...request, previous, candles: [first], trendColors: new Map([[BASE, '#ffffff']]) });
+    expect(candleSeries.pop).toHaveBeenCalledTimes(1);
+    expect(candleSeries.setData).toHaveBeenCalledTimes(2);
   });
 });

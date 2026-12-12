@@ -3,6 +3,7 @@ import os
 import socket
 import threading
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -68,6 +69,11 @@ def site(tmp_path_factory, write_window):
 
         patch.setattr(market, "candles", candles)
         patch.setattr(market, "quote", quote)
+        patch.setattr(market.binance, "rolling_ticker", lambda symbol: {
+            "symbol": symbol, "closeTime": int(time.time() * 1000), "openPrice": "99",
+            "highPrice": "111", "lowPrice": "90", "priceChangePercent": "1.0101",
+            "volume": "2000", "quoteVolume": "198000",
+        })
         patch.setattr(market, "symbol_info", lambda *args: {"filters": [
             {"filterType": "LOT_SIZE", "stepSize": "0.000001", "minQty": "0.000001", "maxQty": "100000"},
             {"filterType": "NOTIONAL", "minNotional": "1"},
@@ -95,11 +101,23 @@ def site(tmp_path_factory, write_window):
 
 
 @pytest.fixture(scope="session")
-def browser():
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=os.getenv("TRADELY_TEST_BROWSER_CHANNEL") or None)
-        yield browser
-        browser.close()
+def playwright_browser():
+    with sync_playwright() as driver:
+        @contextmanager
+        def launch(channel=None):
+            instance = driver.firefox.launch() if channel == "firefox" else driver.chromium.launch(channel=channel)
+            try:
+                yield instance
+            finally:
+                instance.close()
+
+        yield launch
+
+
+@pytest.fixture(scope="session")
+def browser(playwright_browser):
+    with playwright_browser(os.getenv("TRADELY_TEST_BROWSER_CHANNEL") or None) as instance:
+        yield instance
 
 
 @pytest.fixture

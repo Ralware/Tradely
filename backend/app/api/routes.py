@@ -32,6 +32,7 @@ from app.core.models import (
     WatchlistItem,
     position_key,
 )
+from app.core.sessions import regular_session_windows
 from app.core.timeframes import HISTORY_DAYS, canonical_interval
 from app.core.trading_rules import calculate_amount_transaction
 from app.instruments.resolver import (
@@ -458,6 +459,15 @@ def market_dataset(request: Request, instrument_id: str, interval: str = "1d",
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"instrument_id": instrument_id, "interval": key.timeframe, **market.dataset_identity(key)}
+
+
+@router.get("/market/session-windows")
+def market_session_windows(instrument_id: str, start: int = Query(ge=0, le=4_102_444_800),
+                           end: int = Query(ge=0, le=4_102_444_800)) -> dict[str, Any]:
+    instrument = parse_instrument_id(instrument_id)
+    if not instrument or end < start or end - start > 3660 * 86400:
+        raise HTTPException(status_code=422, detail="Invalid instrument or session coverage")
+    return {"instrument_id": instrument_id, **regular_session_windows(instrument[0], instrument[1], start, end)}
 
 
 @router.get("/market/live-candle")

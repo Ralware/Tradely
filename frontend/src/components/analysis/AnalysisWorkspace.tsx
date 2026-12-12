@@ -8,18 +8,17 @@ import { apiRequest } from '../../services/api';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
 import { snapshotStore, type PreparedSnapshot } from '../../services/snapshotStore';
 import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot } from '../../services/analyticsSnapshotLoader';
-import { portfolioService } from '../../services/portfolioService';
 import type { PolledCandleState } from '../../services/candlePolling';
 import { subscribeLiveCandles } from '../../services/liveCandleSubscription';
-import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
+import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, titleCase, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
 import { compactTimeframe, defaultDaysFor, intervalLabel, isDefaultInterval, isIntradayInterval } from '../../utils/timeframes';
 import { instrumentPath } from '../../utils/navigation';
-import { resolvePreviousClose } from '../charts/candleReconcile';
 import type { ChartShellControls } from '../layout/AppShell';
 import { MobileNavigationButton } from '../layout/WorkspaceHeader';
 import { SymbolSelector } from '../instruments/SymbolSelector';
 import { Button } from '../common/Button';
+import { Select } from '../common/Select';
 import { Icon } from '../common/Icon';
 import { EmptyState, ErrorState, LoadingPanel, Notice } from '../common/States';
 import { PriceChart } from '../charts/PriceChart';
@@ -31,6 +30,21 @@ import { TechnicalGauge } from './TechnicalGauge';
 import { TechnicalTable } from './TechnicalTable';
 import { TimeframeSelector } from './TimeframeSelector';
 import { AddIntervalPopover } from '../charts/AddIntervalPopover';
+import { CHART_DISPLAY_TYPES, type ChartDisplayType } from '../charts/chartDisplay';
+import { KeyMarketData, PerformanceSection } from './AnalyticsOverview';
+import { AnalyticsSeasonality } from './AnalyticsSeasonality';
+import { AnalyticsComparisons } from './AnalyticsComparisons';
+import { AnalyticsDerivatives, useSpotMetrics } from './AnalyticsDerivatives';
+import { StockNewsPreview } from './StockNewsPreview';
+import { useAnalyticsHistory } from './useAnalyticsHistory';
+
+const HISTORY_RANGES = [
+  { id: '1d', label: '1D', days: 1 }, { id: '1w', label: '1W', days: 7 },
+  { id: '1m', label: '1M', days: 30 }, { id: '3m', label: '3M', days: 90 },
+  { id: '6m', label: '6M', days: 180 }, { id: '1y', label: '1Y', days: 365 },
+  { id: '5y', label: '5Y', days: 1826 }, { id: 'all', label: 'All', days: 'all' },
+] as const;
+const DISPLAY_OPTIONS = CHART_DISPLAY_TYPES.map(({ id, label }) => ({ value: id, label }));
 
 const OPTIONAL_INTERVALS = 'tradely.optional-intervals';
 const NO_CANDLES: Candle[] = [];
@@ -104,11 +118,9 @@ function ToggleChip({
 }
 
 export function AnalysisWorkspace({
-  watchlistExpanded,
-  onToggleWatchlist,
+  watchlistControl,
 }: {
-  watchlistExpanded: boolean;
-  onToggleWatchlist: () => void;
+  watchlistControl: ReactNode;
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -116,6 +128,18 @@ export function AnalysisWorkspace({
   const selected = useSelectedInstrument();
 
   const { symbol, name, market, exchange, interval, days, instrumentId } = selected;
+  const binanceSpot = market === 'crypto' && exchange === 'BINANCE';
+  const sections = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'technicals', label: 'Technicals' },
+    ...(selected.capabilities?.news === false ? [] : [{ id: 'news', label: 'News' }]),
+    { id: 'seasonals', label: 'Seasonals' },
+    { id: 'markets', label: 'Markets' },
+  ];
+  const section = sections.find(item => item.id === searchParams.get('section'))?.id ?? 'overview';
+  const range = HISTORY_RANGES.find(item => item.id === searchParams.get('range'));
+  const [chartType, setChartType] = useState<ChartDisplayType>('candlestick');
+  const [showVolume, setShowVolume] = useState(true);
   const [optionalIntervals, setOptionalIntervals] = useState(savedOptionalIntervals);
   const defaults = selected.timeframes.filter(({ id }) => isDefaultInterval(id));
   const selectedExtras = selected.timeframes.filter(({ id }) => !isDefaultInterval(id)
@@ -142,18 +166,16 @@ export function AnalysisWorkspace({
   const [displayed, setDisplayed] = useState<{ instrumentId: string; interval: string; snapshot: PreparedSnapshot }>();
   const [refresh, setRefresh] = useState<{ key: string; busy: boolean; error: string | null }>();
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [dailyRevision, setDailyRevision] = useState(0);
   const forceNextLoadRef = useRef<string | null>(null);
   const [loadState, setLoadState] = useState<{
     key: string;
     status: 'loading' | 'ready' | 'error';
     error?: string;
   } | null>(null);
-  const [watchState, setWatchState] = useState<{
-    instrumentId: string;
-    loading: boolean;
-    message: string | null;
-    error: string | null;
-  }>();
+  const history = useAnalyticsHistory(instrumentId,
+    section === 'overview' || section === 'seasonals' || section === 'markets', dailyRevision);
+  const spot = useSpotMetrics(binanceSpot && section === 'overview' ? instrumentId : '');
 
   useEffect(() => {
     if (instrumentId) {
@@ -185,7 +207,6 @@ export function AnalysisWorkspace({
   requestedRef.current = snapshotKey;
   const refreshing = refresh?.key === snapshotKey && refresh.busy;
   const refreshError = refresh?.key === snapshotKey ? refresh.error : null;
-  const watchFeedback = watchState?.instrumentId === instrumentId ? watchState : null;
   const displayedChart = displayed?.instrumentId === instrumentId ? displayed : undefined;
   const displayedInterval = displayedChart?.interval ?? interval;
   const candleKey = `${instrumentId}\u0000${displayedInterval}`;
@@ -312,24 +333,10 @@ export function AnalysisWorkspace({
     ?? null;
   const pricePrecision = pricePrecisionFor(last, priceMetadata);
   const priceMinMove = minMoveFromMetadata(priceMetadata);
-  // While a forming bar is active the latest completed close is the prior
-  // close; without one it is the bar before the latest completed candle.
-  const previousClose = useMemo(() => resolvePreviousClose({
-    snapshotCandles: data?.candles ?? NO_CANDLES,
-    polledCandles: activePolledCandles,
-    formingCandle: activeFormingCandle,
-    interval: displayedInterval,
-    market,
-    now: Math.floor(Date.now() / 1000),
-  }), [data?.candles, activePolledCandles, activeFormingCandle, displayedInterval, market]);
-  const change =
-    activeLiveQuote?.change ??
-    quote?.change ??
-    (last !== null && previousClose !== null ? last - previousClose : null);
-  const changePct =
-    activeLiveQuote?.changePct ??
-    quote?.changePct ??
-    (change !== null && previousClose ? (change / previousClose) * 100 : null);
+  // Changes describe the same provider observation as the headline price.
+  // A fallback chart close can be from a different session and adjustment basis.
+  const change = activeLiveQuote?.last != null ? activeLiveQuote.change : null;
+  const changePct = activeLiveQuote?.last != null ? activeLiveQuote.changePct : null;
   const changeTone = toneForNumber(change);
 
   function changeTimeframe(nextInterval: string) {
@@ -352,6 +359,7 @@ export function AnalysisWorkspace({
       invalidateSnapshotValidation(instrumentId, interval);
       if (requestedRef.current === snapshotKey) {
         forceNextLoadRef.current = snapshotKey;
+        setDailyRevision(value => value + 1);
         setLoadAttempt((value) => value + 1);
       }
       setRefresh((state) => state?.key === snapshotKey ? { ...state, busy: false } : state);
@@ -361,95 +369,69 @@ export function AnalysisWorkspace({
     }
   }
 
-  async function addToWatchlist() {
-    if (!instrumentId) {
-      return;
-    }
-    setWatchState({ instrumentId, loading: true, message: null, error: null });
-    try {
-      await portfolioService.addWatchlist({ instrument_id: instrumentId });
-      setWatchState((state) => state?.instrumentId === instrumentId
-        ? { ...state, loading: false, message: `${symbol} Added to Watchlist` } : state);
-    } catch (caught) {
-      const error = caught instanceof Error ? caught.message : 'Could Not Add Instrument';
-      setWatchState((state) => state?.instrumentId === instrumentId ? { ...state, loading: false, error } : state);
-    }
+  function sectionUrl(nextSection: string) {
+    const next = new URLSearchParams(searchParams);
+    if (nextSection === 'overview') next.delete('section');
+    else next.set('section', nextSection);
+    return '?' + next.toString();
   }
 
+  function selectInstrument(instrument: Parameters<typeof instrumentPath>[0]) {
+    const target = instrumentPath(instrument, { interval, days });
+    navigate(section === 'overview' ? target : target + '&section=' + section);
+  }
+
+  const quoteObservedAt = activeLiveQuote?.last != null ? activeLiveQuote.observationAt : null;
+  const fallbackObservation = activeFormingCandle?.provider_observation_at
+    ?? latestPolledCandle?.expected_close_at ?? data?.candles.at(-1)?.expected_close_at;
+  const observedAt = quoteObservedAt ?? (activeLiveQuote?.last == null ? fallbackObservation : null);
+  const status = activePolledState?.marketStatus ?? quote?.marketStatus;
+  const marketStatus = market === 'crypto' && status === '24/7' ? '24/7 market'
+    : status === 'open' ? 'Market open' : status === 'closed' ? 'Market closed' : 'Session unavailable';
+  const assetLabel = binanceSpot ? 'Crypto spot'
+    : selected.instrument?.asset_label || (market === 'crypto' ? 'Crypto' : 'Equity');
+
   return (
-    <div className="tv-technicals space-y-3">
+    <div className="tv-technicals analytics-workspace" data-section={section}>
       {instrumentId ? (
         <>
-        <div className="tv-instrument-heading flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {shell && <MobileNavigationButton {...shell} />}
-                <SymbolSelector symbol={symbol} onSelect={instrument => navigate(instrumentPath(instrument, { interval, days }))} />
-                {name && name !== symbol && <span className="truncate text-xs text-terminal-muted">{name}</span>}
-              </div>
-              <div className="tv-quote-readout mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="num text-xl font-semibold leading-none text-terminal-text">
-                  {formatNumber(last, pricePrecision)}
-                  <span className="ml-1 text-2xs font-normal text-terminal-muted">{currency}</span>
-                </span>
-                <span
-                  className={cn(
-                    'num text-xs font-medium',
-                    changeTone === 'positive'
-                      ? 'text-terminal-green'
-                      : changeTone === 'negative'
-                        ? 'text-terminal-red'
-                        : 'text-terminal-muted',
-                  )}
-                >
-                  {change === null ? '—' : formatSignedFixed(change, changeDigits(change, pricePrecision))}
-                  {'  '}
-                  {formatPercent(changePct, 2, true)}
-                </span>
-                <span className="text-2xs text-terminal-muted">
-                  {intervalLabel(displayedInterval)} · As of {formatDateTime(activeLiveQuote?.last != null ? activeLiveQuote.asOf : activeFormingCandle?.provider_observation_at ?? latestPolledCandle?.timestamp ?? data?.as_of)}
-                </span>
-              </div>
+          <header className="tv-instrument-heading analytics-instrument">
+            <div className="analytics-instrument-identity">
+              {shell && <MobileNavigationButton {...shell} />}
+              <SymbolSelector symbol={symbol} onSelect={selectInstrument} />
+              {name && name !== symbol && <h1>{name}</h1>}
+              <span className="analytics-instrument-meta">{exchange} · {assetLabel}</span>
             </div>
-
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              {selected.instrument && <Link to={instrumentPath(selected.instrument, { workspace: '/superview', interval })}
-                className="inline-flex items-center gap-1 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text">
-                <Icon name="chart" size={12} /> SuperView
-              </Link>}
-              <button
-                type="button"
-                aria-label={watchlistExpanded ? 'Collapse watchlist' : 'Expand watchlist'}
-                aria-expanded={watchlistExpanded}
-                aria-controls="analytics-watchlist"
-                onClick={onToggleWatchlist}
-                className="hidden items-center gap-1 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text xl:inline-flex"
-              >
-                <Icon name={watchlistExpanded ? 'chevronRight' : 'chevronLeft'} size={12} />
-                Watchlist
-              </button>
-              {watchFeedback?.message ? (
-                <span role="status" className="mr-1 text-2xs text-terminal-green">{watchFeedback.message}</span>
-              ) : null}
-              {watchFeedback?.error ? (
-                <span role="alert" className="mr-1 text-2xs text-terminal-red">{watchFeedback.error}</span>
-              ) : null}
-              <Button size="sm" icon="refresh" onClick={() => void refreshAll()} loading={refreshing}>
-                Refresh
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                icon="plus"
-                loading={watchFeedback?.loading}
-                disabled={!instrumentId}
-                onClick={addToWatchlist}
-              >
-                Watchlist
-              </Button>
+            {watchlistControl}
+            <div className="analytics-instrument-quote">
+              <span className="analytics-last-price num">
+                {formatNumber(last, pricePrecision)} <small>{currency}</small>
+              </span>
+              <span className="analytics-quote-change num" data-tone={changeTone}>
+                {change === null ? '—' : formatSignedFixed(change, changeDigits(change, pricePrecision))}
+                {' '}
+                {formatPercent(changePct, 2, true)}
+              </span>
             </div>
+            <div className="analytics-observation">
+              <span className="analytics-market-status" data-open={status === 'open' || status === '24/7'}>{marketStatus}</span>
+              <span>
+                {observedAt ? <>Observed <time dateTime={observedAt}>{formatDateTime(observedAt)}</time></> : 'Observation unavailable'}
+                {activeLiveQuote?.last == null && last != null ? ' · Candle price' :
+                  quote?.freshness && !['live', 'unavailable'].includes(quote.freshness) ? ' · ' + titleCase(quote.freshness) : ''}
+              </span>
+            </div>
+          </header>
 
-            <div className="flex min-w-0 basis-full items-center gap-2" aria-label="Chart timeframe controls">
+          <nav aria-label="Analytics sections" className="analytics-section-navigation">
+            {sections.map(item => <Link
+              key={item.id} to={sectionUrl(item.id)} aria-current={section === item.id ? 'page' : undefined}
+              onClick={() => document.querySelector('.tv-analysis-main')?.scrollTo({ top: 0 })}
+            >{item.label}</Link>)}
+          </nav>
+
+          {(section === 'overview' || section === 'technicals') && <>
+            <div className="analytics-chart-tools" aria-label="Chart timeframe controls">
               <div className="min-w-0 flex-1 overflow-x-auto p-0.5">
                 <div className="flex w-max items-center gap-1">
                 <TimeframeSelector
@@ -475,26 +457,37 @@ export function AnalysisWorkspace({
                   }}>× {compactTimeframe(id)}</button>)}
                 </div>
               </div>
-              <span className="tv-chart-state num" role="status"
-                tabIndex={0} data-tooltip={snapshotError ?? manifest?.last_error ?? ''}>
+              <span className="tv-chart-state num" role="status">
                 {snapshotStale ? 'Stale' : updating ? 'Updating' : data?.history_truncated ? 'Partial history'
                   : data && snapshotError ? 'Cached' : data ? 'Ready' : manifest?.status === 'FAILED' ? 'Unavailable' : 'Preparing'}
               </span>
+              <Button size="sm" icon="refresh" onClick={() => void refreshAll()} loading={refreshing}>Refresh</Button>
             </div>
-          </div>
 
           {snapshotError && usableSnapshot && <div role="status" className="text-xs text-terminal-muted">
             {snapshotError} <button type="button" className="underline" onClick={() => setLoadAttempt((value) => value + 1)}>Retry</button>
           </div>}
           {refreshError && <Notice tone="negative">{refreshError}</Notice>}
           {visibleWarnings.map((warning: string) => <Notice key={warning} tone="warning">{warning}</Notice>)}
+          </>}
         </>
-      ) : <div className="flex items-center gap-2">
+      ) : <header className="analytics-instrument-identity">
         {shell && <MobileNavigationButton {...shell} />}
-        <SymbolSelector onSelect={instrument => navigate(instrumentPath(instrument, { interval, days }))} />
-      </div>}
+        <SymbolSelector onSelect={selectInstrument} />
+        {watchlistControl}
+      </header>}
 
+      {section === 'overview' && <>
           <section className="panel-surface tv-price-chart">
+            {instrumentId && <div className="analytics-chart-configuration">
+              <Select aria-label="Analytics chart type" value={chartType} options={DISPLAY_OPTIONS}
+                onChange={event => setChartType(event.target.value as ChartDisplayType)} />
+              <ToggleChip active={showVolume} onClick={() => setShowVolume(value => !value)}>Volume</ToggleChip>
+              {selected.instrument && <Link to={instrumentPath(selected.instrument, { workspace: '/superview', interval })}
+                className="analytics-toolbar-action">
+                <Icon name="chart" size={15} /> SuperView <Icon name="external" size={12} />
+              </Link>}
+            </div>}
             <PriceChart
               chartSummary={data ? `${intervalLabel(displayedInterval)} · ${data.candles.length} Bars` : ''}
               pendingLabel={transitioning && !snapshotError ? `Preparing ${intervalLabel(interval)}…` : undefined}
@@ -567,7 +560,19 @@ export function AnalysisWorkspace({
               pollSequence={activePollSequence}
               market={market}
               height={480}
+              chartType={chartType}
+              showVolume={showVolume}
+              rangeDays={range?.days}
             />
+            {instrumentId && <div className="analytics-range-controls" aria-label="Historical chart range">
+              <span>Range</span>
+              {HISTORY_RANGES.map(item => <button type="button" key={item.id} aria-pressed={range?.id === item.id}
+                onClick={() => setSearchParams(previous => {
+                  const next = new URLSearchParams(previous);
+                  next.set('range', item.id);
+                  return next;
+                })}>{item.label}</button>)}
+            </div>}
             {settings && saved && indicator.data && <IndicatorSettingsDialog key={settings.kind} kind={settings.kind}
               open={settings.open} values={saved[settings.kind]} fields={indicator.data.fields[settings.kind]} error={indicator.error}
               busy={indicator.busy} save={indicator.save} onClose={closeSettings} />}
@@ -577,8 +582,23 @@ export function AnalysisWorkspace({
         <PriceRangeDashboard key={instrumentId} instrumentId={instrumentId} market={market} currency={currency}
           digits={pricePrecision} onLevels={updateRangeLevels} quote={activeLiveQuote} />
       ) : null}
-
       {instrumentId && <>
+        <PerformanceSection {...history} market={market} quote={quote} spot={spot} />
+        <KeyMarketData market={market} observations={history.observations} quote={quote}
+          last={last} digits={pricePrecision} currency={currency} asset={selected.instrument?.base_currency} spot={spot} />
+      </>}
+      </>}
+
+      {instrumentId && section === 'news' && <StockNewsPreview key={instrumentId} instrumentId={instrumentId} symbol={symbol} />}
+      {instrumentId && section === 'seasonals' && (history.loading ? <LoadingPanel label="Loading seasonality history" rows={4} />
+        : history.error && !history.history ? <ErrorState message={history.error} onRetry={history.retry} />
+        : <AnalyticsSeasonality key={instrumentId} {...history} market={market} />)}
+      {instrumentId && section === 'markets' && <>
+        {selected.instrument && <AnalyticsComparisons key={instrumentId} instrument={selected.instrument} history={history.history} />}
+        {binanceSpot && <AnalyticsDerivatives key={instrumentId} instrumentId={instrumentId} />}
+      </>}
+
+      {instrumentId && (section === 'overview' || section === 'technicals') && <>
           <section className="tv-rating-overview">
             <header className="tv-rating-overview-header">
               <div>
@@ -587,16 +607,15 @@ export function AnalysisWorkspace({
               </div>
               {data && <span
                 className="tv-rating-overview-asof"
-                tabIndex={0} data-tooltip={`Latest completed candle: ${formatDate(technicals?.as_of ?? data.as_of)}`}
               >
-                Updated {formatDate(technicals?.calculation_timestamp ?? usableSnapshot?.generated_at ?? data.as_of)}
+                Latest completed candle {formatDate(technicals?.as_of ?? data.as_of)}
               </span>}
             </header>
             <div className="tv-rating-gauges">
               {technicals ? (
                 <>
                   <TechnicalGauge label="Oscillators" summary={technicals.summary.oscillators} />
-                  <TechnicalGauge label="Overview" summary={technicals.summary.overall} size="hero" />
+                  <TechnicalGauge label="Overall" summary={technicals.summary.overall} size="hero" />
                   <TechnicalGauge label="Moving Averages" summary={technicals.summary.moving_averages} />
                 </>
               ) : error ? (
