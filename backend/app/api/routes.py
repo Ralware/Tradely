@@ -92,6 +92,15 @@ def _to_json_records(
     frame: pd.DataFrame, limit: int | None = None
 ) -> list[dict[str, Any]]:
     selected = (frame.tail(limit) if limit is not None else frame).copy()
+    closed_epochs = selected.attrs.get("closed_epochs")
+    close_times = selected.attrs.get("close_times")
+    if closed_epochs:
+        selected["expected_close_at"] = [
+            pd.Timestamp(closed_epochs[opened.value], unit="ms", tz="UTC").isoformat()
+            if opened.value in closed_epochs else None for opened in selected.index
+        ]
+    elif close_times:
+        selected["expected_close_at"] = [close_times.get(ts.isoformat()) for ts in selected.index]
     selected.index = selected.index.strftime("%Y-%m-%dT%H:%M:%SZ")
     selected = selected.replace({float("nan"): None})
     return selected.reset_index(names="timestamp").to_dict(orient="records")
@@ -515,6 +524,7 @@ def candles(
     provider: str = "auto",
     refresh_latest: bool = False,
     adjustment_mode: str | None = None,
+    end_at: datetime | None = None,
 ) -> dict[str, Any]:
     instrument = _market_target(
         request, symbol=symbol, instrument_id=instrument_id, market=market, exchange=exchange
@@ -524,12 +534,14 @@ def candles(
     exchange = instrument["exchange"]
     interval = canonical_interval(interval)
     days = days if days is not None else HISTORY_DAYS.get(interval, 365)
+    if end_at is not None and end_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Historical end time must include a timezone.")
     price_metadata = _attach_price_metadata(request, instrument)
     try:
         frame, source = request.app.state.market_service.candles(
             symbol, market=market, exchange=exchange, interval=interval, days=days,
             provider=provider, full_history=False, refresh_latest=refresh_latest,
-            adjustment_mode=adjustment_mode,
+            adjustment_mode=adjustment_mode, end_at=pd.Timestamp(end_at) if end_at is not None else None,
         )
     except (ProviderError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -555,8 +567,8 @@ def candles(
         "is_stale": stale, "history_truncated": history_truncated,
         "history_pages": frame.attrs.get("history_pages"),
         "last_candle_confirmed": frame.attrs.get("last_bar_confirmed"),
-        "forming_bar_excluded": bool(frame.attrs.get("forming_bar_excluded", False)),
-        "forming_candle": frame.attrs.get("forming_candle"),
+        "forming_bar_excluded": end_at is None and bool(frame.attrs.get("forming_bar_excluded", False)),
+        "forming_candle": frame.attrs.get("forming_candle") if end_at is None else None,
         "provider_id": frame.attrs.get("provider_id"), "provider_symbol": frame.attrs.get("provider_symbol"),
         "data_revision": frame.attrs.get("data_revision"), "adjustment_mode": frame.attrs.get("adjustment_mode"),
         "session_policy": frame.attrs.get("session_policy"), "aggregation_version": frame.attrs.get("aggregation_version"),
@@ -979,6 +991,8 @@ def analytics_snapshot(
         "symbol": symbol, "market": market, "exchange": exchange,
         "interval": interval, "source": source, "is_adjusted": adjusted, "adjustment_status": get_adjustment_status(frame),
         "candle_count": len(frame),
+        "requested_coverage": frame.attrs.get("requested_coverage"),
+        "coverage": frame.attrs.get("coverage"),
         "latest_candle_timestamp": frame.index[-1].isoformat(),
         "last_candle_confirmed": frame.attrs.get("last_bar_confirmed"),
         "candle_status": (

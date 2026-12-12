@@ -70,7 +70,7 @@ export function InstrumentSearch({
     setSelecting(true);
     setResolutionError(null);
     try {
-      const instrument = await instrumentService.get(source.instrument_id);
+      const instrument = await instrumentService.get(source.instrument_id, request.signal);
       if (request.signal.aborted) return;
       onSelect(instrument);
       setOpen(false);

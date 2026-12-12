@@ -67,7 +67,7 @@ export function IndicatorPill({ kind, active, disabled, onToggle, onSettings }: 
   </span>;
 }
 
-function SettingControl({ field, value, onChange }: { field: Field; value: Settings[string]; onChange: (value: Settings[string]) => void }) {
+export function SettingControl({ field, value, onChange }: { field: Field; value: Settings[string]; onChange: (value: Settings[string]) => void }) {
   const inputClass = 'w-full rounded border border-terminal-border bg-terminal-panel px-2 py-1 text-xs';
   if (field.type === 'boolean') {
     return <label className="flex cursor-pointer items-center gap-2 text-xs">

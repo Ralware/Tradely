@@ -186,7 +186,8 @@ class MarketService:
             self._metrics["memory_misses"] += 1
         frame = self.repository.read(series["id"], left, right)
         self._record("sqlite_misses" if frame.empty else "sqlite_hits")
-        size = len(frame) * 48
+        closed_epochs = frame.attrs.get("closed_epochs", {})
+        size = len(frame) * 48 + closed_epochs.__sizeof__() + len(closed_epochs) * 64
         if frame.empty or size > 40_000_000:
             return frame
         with self._guard:
@@ -195,7 +196,8 @@ class MarketService:
                 self._frame_bytes += size
             while self._frame_bytes > 80_000_000 or len(self._frames) > 64:
                 _, old = self._frames.popitem(last=False)
-                self._frame_bytes -= len(old) * 48
+                old_closes = old.attrs.get("closed_epochs", {})
+                self._frame_bytes -= len(old) * 48 + old_closes.__sizeof__() + len(old_closes) * 64
                 self._metrics["memory_evictions"] += 1
         return frame.copy()
 
@@ -505,7 +507,9 @@ class MarketService:
                 self.key(instrument["symbol"], market, exchange, "1d"))[0]["revision"],
             "exchange_timezone": exchange_timezone(market, exchange), "market_status": status,
             "forming_candle": item, "forming_bar_excluded": item is not None,
-            "candles": [{"timestamp": ts.isoformat(), **{k: None if pd.isna(v) else v for k, v in row.items()}}
+            "candles": [{"timestamp": ts.isoformat(),
+                         "expected_close_at": stamp(frame.attrs["closed_epochs"][ts.value]).isoformat(),
+                         **{k: None if pd.isna(v) else v for k, v in row.items()}}
                         for ts, row in frame.iterrows()],
         }
 

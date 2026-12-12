@@ -27,6 +27,7 @@ export interface WatchlistTableProps {
   removing?: string | null;
   onRemove: (item: WatchlistItem) => void;
   onRowClick?: (item: WatchlistItem) => void;
+  onSuperView?: (item: WatchlistItem) => void;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -86,6 +87,7 @@ export function WatchlistTable({
   removing,
   onRemove,
   onRowClick,
+  onSuperView,
 }: WatchlistTableProps) {
   const menuOpener = useRef<HTMLButtonElement | null>(null);
   const menuId = useId();
@@ -310,6 +312,14 @@ export function WatchlistTable({
               <Icon name="chart" size={12} />
               View Analysis
             </button>
+            {onSuperView && <button type="button" role="menuitem"
+              onClick={() => {
+                dismissMenu();
+                if (menuRow) onSuperView(menuRow.item);
+              }}
+              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-terminal-text hover:bg-terminal-hover">
+              <Icon name="chart" size={12} /> Open SuperView
+            </button>}
             <button
               type="button"
               role="menuitem"

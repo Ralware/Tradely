@@ -28,6 +28,14 @@ export function samePolicy(left: DatasetIdentity, right: DatasetIdentity): boole
   return policyFields.every((field) => left[field] === right[field]);
 }
 
+/** Timeframes can have different aggregation versions while sharing the same price basis. */
+export function samePriceBasis(left: DatasetIdentity, right: DatasetIdentity): boolean {
+  return left.provider_id === right.provider_id && left.provider_symbol === right.provider_symbol
+    && left.adjustment_mode === right.adjustment_mode && left.session_policy === right.session_policy
+    && left.action_basis_revision === right.action_basis_revision
+    && left.price_basis_status !== 'pending' && left.price_basis_status === right.price_basis_status;
+}
+
 export function sameDataset(value: unknown, expected: DatasetIdentity): boolean {
   return isDatasetIdentity(value) && value.price_basis_status !== 'pending'
     && samePolicy(value, expected) && value.price_basis_status === expected.price_basis_status

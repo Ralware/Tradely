@@ -55,3 +55,21 @@ def test_kernel_matches_pine_matrix_product_and_forecast_row():
     assert regression_weights(window, forecast, sigma) == pytest.approx(expected, abs=1e-9)
     assert regression_weights(window, 0, sigma) != regression_weights(window, forecast, sigma)
     assert np.isfinite(regression_weights(1, 0, 0)).all()
+
+def test_superview_preferences_are_isolated_and_validated(tmp_path):
+    request = request_for(Database(tmp_path / "superview.sqlite3"))
+    initial = get_preferences(request)["values"]
+    assert initial["superview_smc_v1"]["gaps"]
+    assert initial["superview_squeeze_v1"]["compatibility"] == "Corrected"
+    saved = save_preferences(request, "superview_smc_v1", PreferenceChange(
+        changes={"stPeriod": 21, "stWait": False, "swingLength": 60},
+    ))
+    assert saved["stPeriod"] == 21 and not saved["stWait"]
+    with pytest.raises(HTTPException, match="Invalid setting: stFrame"):
+        save_preferences(request, "superview_smc_v1", PreferenceChange(changes={"stFrame": "7m"}))
+    with pytest.raises(HTTPException, match="Invalid setting: bbMultiplier"):
+        save_preferences(request, "superview_squeeze_v1", PreferenceChange(changes={"bbMultiplier": float("inf")}))
+    current = get_preferences(request)["values"]
+    assert current["smc"] == initial["smc"]
+    assert current["superview_smc_v1"] == saved
+    assert current["superview_squeeze_v1"] == initial["superview_squeeze_v1"]

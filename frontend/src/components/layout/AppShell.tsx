@@ -9,10 +9,23 @@ import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { workspaces } from './workspaces';
 
+export interface ChartShellControls {
+  drawerOpen: boolean;
+  onOpenDrawer: () => void;
+  focused: boolean;
+  setFocused: (focused: boolean) => void;
+}
+
 export function AppShell() {
   const { pathname } = useLocation();
   const [expanded, setExpanded] = useState(readSidebarExpanded);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [chartExpanded, setChartExpanded] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const chartWorkspace = pathname === '/superview';
+  useEffect(() => {
+    if (!chartWorkspace) setFocused(false);
+  }, [chartWorkspace]);
 
   useEffect(() => saveSidebarExpanded(expanded), [expanded]);
   useEffect(() => {
@@ -32,15 +45,17 @@ export function AppShell() {
   }, [pathname]);
 
   const closeDrawer = () => setDrawerOpen(false);
+  const chartShell: ChartShellControls = { drawerOpen, onOpenDrawer: () => setDrawerOpen(true), focused, setFocused };
   return (
-    <div className="workstation-shell">
+    <div className="workstation-shell" data-chart-workspace={chartWorkspace || undefined}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <Sidebar expanded={expanded} onToggle={() => setExpanded(value => !value)} />
+      {(!chartWorkspace || !focused) && <Sidebar expanded={chartWorkspace ? chartExpanded : expanded}
+        onToggle={() => chartWorkspace ? setChartExpanded(value => !value) : setExpanded(value => !value)} />}
       <div className="workstation-content">
-        <WorkspaceHeader drawerOpen={drawerOpen} onOpenDrawer={() => setDrawerOpen(true)} />
+        {!chartWorkspace && <WorkspaceHeader {...chartShell} />}
         <main className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content" tabIndex={-1}>
           <Suspense key={pathname} fallback={<WorkspaceLoading pathname={pathname} />}>
-            <div className="workstation-route"><Outlet /></div>
+            <div className="workstation-route"><Outlet context={chartShell} /></div>
           </Suspense>
         </main>
       </div>

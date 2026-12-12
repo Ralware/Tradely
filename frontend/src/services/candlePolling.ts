@@ -7,6 +7,7 @@ export interface CandlePollResponse {
   forming_bar_excluded?: boolean;
   server_time?: string;
   market_status?: string;
+  exchange_timezone?: string;
   dataset_identity?: DatasetIdentity;
 }
 
@@ -20,6 +21,7 @@ export interface PolledCandleState {
   receivedAt: number;
   clockOffset?: number;
   marketStatus?: string;
+  exchangeTimezone?: string;
   datasetIdentity?: DatasetIdentity;
 }
 
@@ -105,7 +107,8 @@ export function createCandlePollController(
       if (confirmed.length !== nextConfirmed.length || !confirmed.every((bar, index) => {
         const next = nextConfirmed[index];
         return bar.timestamp === next.timestamp && bar.open === next.open && bar.high === next.high
-          && bar.low === next.low && bar.close === next.close && bar.volume === next.volume;
+          && bar.low === next.low && bar.close === next.close && bar.volume === next.volume
+          && bar.expected_close_at === next.expected_close_at;
       })) confirmed = nextConfirmed;
       options.onUpdate({
         key: options.key,
@@ -115,6 +118,7 @@ export function createCandlePollController(
         receivedAt,
         clockOffset: Number.isFinite(serverTime) ? serverTime - (sentAt + receivedAt) / 2 : undefined,
         marketStatus: response.market_status,
+        exchangeTimezone: response.exchange_timezone,
         datasetIdentity: response.dataset_identity,
       });
     } catch (error) {

@@ -44,6 +44,7 @@ The application runs on your own computer. Market data and financial news requir
 | Module | Capabilities |
 | --- | --- |
 | **Watchlist** | Instrument search, saved instruments, batched quotes, sparklines and background preparation of analytics. |
+| **SuperView** | Full-height charting, Smart Money Concepts, SuperTrend, Squeeze Momentum and completed-bar replay. See the [SuperView architecture](docs/SUPERVIEW_ARCHITECTURE.md). |
 | **Analysis** | Interactive OHLCV charts, timeframe selection, indicator overlays, oscillators, technical ratings and data provenance. |
 | **Portfolio** | Amount-based long and short entries, partial/full closing, FIFO lot accounting, fees, transaction history and native-currency performance. |
 | **Backtesting** | Configurable Trend + Donchian Breakout simulation, long-only, short-only and long/short modes, equity curves and performance statistics. |

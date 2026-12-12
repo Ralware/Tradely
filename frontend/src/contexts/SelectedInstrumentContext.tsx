@@ -10,6 +10,8 @@ import type { ReactNode } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useQuotes } from "../hooks/useQuotes";
 import { analyticsViewStore } from "../services/analyticsViewStore";
+import { rememberSymbol } from "../services/recentSymbols";
+import { readSuperView, saveSuperView } from "../services/superViewStore";
 import { instrumentService } from "../services/instrumentService";
 import { portfolioService } from "../services/portfolioService";
 import type { Instrument, InstrumentCapabilities, Market } from "../types/api";
@@ -141,6 +143,7 @@ export function SelectedInstrumentProvider({
   const [params, setParams] = useSearchParams();
   const location = useLocation();
 
+  const superView = location.pathname === "/superview";
   const rawInstrument = (params.get("instrument") ?? "").trim();
   const rawSymbol = (params.get("symbol") ?? "").trim().toUpperCase();
   const rawMarket = asMarket(params.get("market"));
@@ -193,6 +196,38 @@ export function SelectedInstrumentProvider({
       Boolean(rawInstrument && rawInstrument.includes(":"));
 
     if (!requestedInstrumentId && !legacyQuery) {
+      if (superView) {
+        const restore = (id: string) => setParams(current => {
+          const next = new URLSearchParams(current);
+          next.set("instrument", id);
+          return next;
+        }, { replace: true });
+        const stored = readSuperView().instrumentId ?? lastResolvedRef.current?.instrument_id;
+        if (stored) {
+          restore(stored);
+          return () => controller.abort();
+        }
+        setSelection({ instrument: null, status: "loading", message: null, loading: true, error: null });
+        void portfolioService.getWatchlist(controller.signal).then(async ({ items }) => {
+          for (const item of items ?? []) {
+            if (controller.signal.aborted) return;
+            const id = item.instrument_id ?? instrumentIdFromLegacy(item.symbol, item.market, item.exchange);
+            const instrument = await instrumentService.get(id, controller.signal).catch(() => null);
+            if (instrument && instrument.capabilities?.historical_ohlcv !== false && !controller.signal.aborted) {
+              restore(instrument.instrument_id);
+              return;
+            }
+          }
+          if (!controller.signal.aborted) setSelection({
+            instrument: null, status: "loading", message: null, loading: false, error: null,
+          });
+        }).catch(() => {
+          if (!controller.signal.aborted) setSelection({
+            instrument: null, status: "error", message: "Unable to load your watchlist.", loading: false, error: null,
+          });
+        });
+        return () => controller.abort();
+      }
       const persisted = analyticsViewStore.get();
       const restoreParams = (id: string) => {
         setParams(
@@ -387,7 +422,7 @@ export function SelectedInstrumentProvider({
           });
         })
         .catch((caught: unknown) => {
-          if (requestId !== selectionRequestRef.current) return;
+          if (controller.signal.aborted || requestId !== selectionRequestRef.current) return;
           const errorMessage =
             caught instanceof Error
               ? caught.message
@@ -447,7 +482,7 @@ export function SelectedInstrumentProvider({
     void instrumentService
       .get(requestedInstrumentId, controller.signal)
       .then((instrument) => {
-        if (requestId !== selectionRequestRef.current) return;
+        if (controller.signal.aborted || requestId !== selectionRequestRef.current) return;
         const canonicalId = instrument.instrument_id;
         lastResolvedRef.current = instrument;
         if (rawInstrument !== canonicalId || hasLegacyParams) {
@@ -472,7 +507,7 @@ export function SelectedInstrumentProvider({
         });
       })
       .catch((caught: unknown) => {
-        if (requestId !== selectionRequestRef.current) return;
+        if (controller.signal.aborted || requestId !== selectionRequestRef.current) return;
         const message =
           caught instanceof Error
             ? caught.message
@@ -501,6 +536,7 @@ export function SelectedInstrumentProvider({
     requestedInstrumentId,
     selection.instrument?.instrument_id,
     setParams,
+    superView,
   ]);
 
   // A canonical URL can change before the resolver completes. Project the
@@ -508,7 +544,7 @@ export function SelectedInstrumentProvider({
   // the new selection or keep showing the old resolved quote.
   const resolvingNewIdentity = Boolean(requestedInstrumentId && selection.instrument
     && selection.instrument.instrument_id !== requestedInstrumentId);
-  const instrument = resolvingNewIdentity ? null : selection.instrument;
+  const instrument = resolvingNewIdentity || (superView && !requestedInstrumentId && !legacyQuery) ? null : selection.instrument;
   const capabilities = instrument?.capabilities ?? null;
   const resolvedIdentity = useMemo<IdentityParts | null>(() => {
     if (instrument) {
@@ -571,7 +607,7 @@ export function SelectedInstrumentProvider({
     && !params.has("interval")
     && !params.has("days");
   const persistedView = bareRoute ? analyticsViewStore.get() : null;
-  const requestedInterval = params.get("interval") ?? persistedView?.interval ?? "1d";
+  const requestedInterval = params.get("interval") ?? (superView ? readSuperView().interval : persistedView?.interval) ?? "1d";
   const interval = normalizeIntervalForIntervals(
     timeframes.map((option) => option.id),
     requestedInterval,
@@ -579,13 +615,13 @@ export function SelectedInstrumentProvider({
   const daysParam = params.get("days");
   const days = daysParam !== null
     ? asDays(daysParam, interval)
-    : persistedView && persistedView.interval === interval
+    : !superView && persistedView && persistedView.interval === interval
       ? persistedView.days
       : defaultDaysFor(interval);
 
   const refs = useMemo(
     () =>
-      enabled && instrumentId
+      !superView && enabled && instrumentId
         ? [
             {
               instrument_id: instrumentId,
@@ -596,8 +632,18 @@ export function SelectedInstrumentProvider({
             },
           ]
         : [],
-    [currency, enabled, exchange, instrumentId, market, symbol],
+    [currency, enabled, exchange, instrumentId, market, superView, symbol],
   );
+
+  useEffect(() => {
+    if (instrument && rawInstrument === instrument.instrument_id) rememberSymbol(instrument);
+  }, [instrument, rawInstrument]);
+
+  useEffect(() => {
+    if (superView && instrument && rawInstrument === instrument.instrument_id) {
+      saveSuperView({ instrumentId: instrument.instrument_id, interval });
+    }
+  }, [superView, instrument, rawInstrument, interval]);
 
   const { quotes, loading: quoteLoading, refresh } = useQuotes(refs);
   const live = quotes.get(instrumentId) ?? null;

@@ -15,6 +15,7 @@ export interface CandleQuery {
   exchange?: string | null;
   interval?: string;
   days?: number;
+  endAt?: string;
   provider?: string;
   adjustmentMode?: string;
   refreshLatest?: boolean;
@@ -82,6 +83,7 @@ function candleKey(query: CandleQuery): string {
     query.days ?? 365,
     query.provider ?? 'auto',
     query.adjustmentMode ?? 'default',
+    query.endAt ?? '',
   ]);
 }
 
@@ -125,6 +127,7 @@ function normalizeQuery(query: CandleQuery) {
     exchange: query.exchange ?? undefined,
     interval: canonicalInterval(query.interval ?? '1d'),
     days: query.days ?? 365,
+    end_at: query.endAt,
     provider: query.provider ?? 'auto',
     adjustment_mode: query.adjustmentMode,
     refresh_latest: query.refreshLatest ?? false,
@@ -132,6 +135,13 @@ function normalizeQuery(query: CandleQuery) {
 }
 
 export const marketService = {
+  getCachedCandles(query: CandleQuery): CandlesResponse | undefined {
+    const key = candleKey(query);
+    const entry = candleCache.get(key);
+    if (entry) analyticsMemory.touch(budgetKey(key));
+    return entry?.data;
+  },
+
   /**
    * Historical candles are cached by instrument + interval + history window.
    * The cache is application-scoped, so opening the same instrument again (or

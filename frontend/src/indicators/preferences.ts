@@ -1,6 +1,7 @@
 import { apiRequest } from '../services/api';
 
-export type IndicatorId = 'smc' | 'mlma' | 'legacy';
+export type ResearchIndicatorId = 'superview_smc_v1' | 'superview_squeeze_v1';
+export type IndicatorId = 'smc' | 'mlma' | 'legacy' | ResearchIndicatorId;
 export type Setting = boolean | number | string;
 export type Settings = Record<string, Setting>;
 export interface Field {

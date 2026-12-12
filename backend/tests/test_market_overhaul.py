@@ -303,7 +303,16 @@ def test_provisional_rating_never_enters_confirmed_history(tmp_path, monkeypatch
     assert provisional["provisional"] is True
     assert provisional["confirmed_candle_count"] == len(frame)
     assert provisional["summary"]["overall"]["available"] > 0
-    assert client.get("/api/market/live-candle", params=params).json()["forming_candle"] is not None
+    live = client.get("/api/market/live-candle", params=params).json()
+    assert live["forming_candle"] is not None
+    assert all(pd.Timestamp(row["expected_close_at"]) > pd.Timestamp(row["timestamp"])
+               for row in live["candles"])
+    ceiling = frame.index[-12] + pd.Timedelta(hours=12)
+    historical = client.get("/api/market/candles", params={**params, "days": 20, "end_at": ceiling.isoformat()})
+    assert historical.status_code == 200, historical.text
+    payload = historical.json()
+    assert payload["forming_candle"] is None
+    assert payload["candles"] and all(pd.Timestamp(row["expected_close_at"]) <= ceiling for row in payload["candles"])
     assert len(requests) == before
     assert market.repository.diagnostics()[0]["revision"] == series["revision"]
     assert market.repository.diagnostics()[0]["candle_count"] == series["candle_count"]

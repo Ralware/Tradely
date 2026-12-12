@@ -98,9 +98,55 @@ group("smc", "Premium & Discount Zones", [
 group("legacy", "Visibility", [(name, name, False) for name in ("sma", "ema", "bollinger", "rsi", "macd")])
 
 
+research_smc = "superview_smc_v1"
+research_squeeze = "superview_squeeze_v1"
+research_preset = {
+    "swingOB": True, "gaps": True, "zones": True,
+    "premium": "#f2364533", "equilibrium": "#878b9433", "discount": "#08998133",
+}
+GROUPS[research_smc] = [
+    {**field, "default": research_preset.get(field["key"], field["default"])}
+    for field in GROUPS["smc"]
+]
+GROUPS[research_squeeze] = []
+frames = next(field["options"] for field in GROUPS["smc"] if field["key"] == "timeframe")
+sources = ["Open", "High", "Low", "Close", "HL2", "HLC3", "OHLC4", "HLCC4"]
+group(research_smc, "SuperTrend Inputs", [
+    ("stEnabled", "Show SuperTrend", True),
+    ("stPeriod", "ATR Period", 10, 1, 500, 1),
+    ("stSource", "Source", "HL2", sources),
+    ("stMultiplier", "ATR Multiplier", 3.0, 0, 100, .1),
+    ("stWilder", "Use Wilder ATR", True),
+    ("stFrame", "Timeframe", "Chart timeframe", frames),
+    ("stWait", "Wait for Timeframe Closes", True),
+])
+group(research_smc, "SuperTrend Style", [
+    ("stSignals", "Buy/Sell Labels", True), ("stMarkers", "Trend Change Circles", True),
+    ("stHighlight", "Highlight Trend", True), ("stOpacity", "Highlight Opacity (%)", 10, 0, 100, 1),
+    ("stWidth", "Line Thickness", 2, 1, 5, 1),
+    ("stBull", "Bullish Color", "#28af78ff"), ("stBear", "Bearish Color", "#f15461ff"),
+])
+group(research_squeeze, "Inputs", [
+    ("bbLength", "BB Length", 20, 1, 500, 1), ("bbMultiplier", "BB Multiplier", 2.0, 0, 100, .1),
+    ("kcLength", "KC Length", 20, 1, 500, 1), ("kcMultiplier", "KC Multiplier", 1.5, 0, 100, .1),
+    ("trueRange", "Use True Range (KC)", True),
+])
+group(research_squeeze, "Style", [
+    ("positiveRising", "Positive and Rising", "#268bffff"), ("positiveFalling", "Positive and Flat/Falling", "#28568bff"),
+    ("negativeFalling", "Non-positive and Falling", "#e4e4e7ff"),
+    ("negativeRising", "Non-positive and Flat/Rising", "#66666eff"),
+    ("squeezeOn", "Squeeze On", "#a1a1aaff"), ("squeezeOff", "Squeeze Off", "#e1e1e6ff"),
+    ("noSqueeze", "No Squeeze", "#268bffff"), ("markers", "Squeeze Markers", True),
+    ("markerWidth", "Marker Thickness", 2, 1, 5, 1),
+])
+group(research_squeeze, "Compatibility", [
+    ("compatibility", "BB Multiplier Formula", "Corrected", ["Corrected", "Original script"]),
+])
+
+
 def defaults():
     result = {kind: {field["key"]: field["default"] for field in fields} for kind, fields in GROUPS.items()}
-    for kind in ("smc", "mlma"):
+    for kind in ("smc", "mlma", research_smc, research_squeeze):
         result[kind]["enabled"] = True
     return result
 
@@ -162,7 +208,7 @@ class PreferenceChange(BaseModel):
 
 
 @router.post("/{kind}")
-def save_preferences(request: Request, kind: Literal["mlma", "smc", "legacy"], payload: PreferenceChange):
+def save_preferences(request: Request, kind: Literal["mlma", "smc", "legacy", "superview_smc_v1", "superview_squeeze_v1"], payload: PreferenceChange):
     with closing(request.app.state.db.connect()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         values, stored = read_settings(connection)

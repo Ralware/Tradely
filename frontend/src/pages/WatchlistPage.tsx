@@ -5,7 +5,7 @@ import { useWatchlist } from '../hooks/useWatchlist';
 import { portfolioService } from '../services/portfolioService';
 import { sparklineService } from '../services/sparklineService';
 import type { Instrument, WatchlistItem } from '../types/api';
-import { instrumentPath } from '../utils/navigation';
+import { instrumentIdFromLegacy, instrumentPath } from '../utils/navigation';
 import { quoteRefFromWatchlist } from '../utils/quotes';
 import { nextWatchlistSort, watchlistItemKey } from '../utils/watchlistSort';
 import type { WatchlistSort } from '../utils/watchlistSort';
@@ -114,12 +114,9 @@ export function WatchlistPage() {
     }
   }
 
-  function handleRowClick(item: WatchlistItem) {
-    if (item.instrument_id) {
-      navigate(instrumentPath({ instrument_id: item.instrument_id, market: item.market }));
-    } else {
-      navigate(instrumentPath({ instrument_id: `${item.market}:${item.exchange}:${item.symbol}`, market: item.market }));
-    }
+  function handleRowClick(item: WatchlistItem, workspace: '/analysis' | '/superview' = '/analysis') {
+    const id = item.instrument_id ?? instrumentIdFromLegacy(item.symbol, item.market, item.exchange);
+    navigate(instrumentPath({ instrument_id: id, market: item.market }, { workspace }));
   }
 
   function handleRefreshAll() {
@@ -206,6 +203,7 @@ export function WatchlistPage() {
             removing={removing}
             onRemove={(item) => void handleRemove(item)}
             onRowClick={handleRowClick}
+            onSuperView={item => handleRowClick(item, '/superview')}
           />
         )}
       </section>

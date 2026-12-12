@@ -234,6 +234,8 @@ export interface OpenComparison {
 }
 
 export interface CandlesResponse {
+  requested_coverage?: [number, number];
+  server_time?: string;
   dataset_identity?: import('../services/datasetIdentity').DatasetIdentity;
   symbol: string;
   market: Market;

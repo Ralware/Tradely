@@ -33,7 +33,8 @@ import {
 } from './chartSeriesSync';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
 import { formatNumber } from '../../utils/format';
-import { CandleCountdown } from './CandleCountdown';
+import { CurrentPriceMarker } from './CurrentPriceMarker';
+import { CandleObservation } from './CandleCountdown';
 import type { RangeLevel } from '../analysis/PriceRangeDashboard';
 import { EmptyState } from '../common/States';
 
@@ -69,8 +70,6 @@ interface PriceChartProps {
   /** Monotonic sequence of the polled response. */
   pollSequence?: number;
   market?: Market;
-  /** Current-price marker only; never merged into candle OHLCV. */
-  livePrice?: number | null;
   height?: number;
   rangeLevels?: RangeLevel[];
   clockOffset?: number;
@@ -97,7 +96,6 @@ const CHART_POINT_COLORS: CandlePointColors = {
   up: CHART_COLORS.candleUp,
   down: CHART_COLORS.candleDown,
   neutral: CHART_COLORS.candleNeutral,
-  forming: CHART_COLORS.accent,
   volumeUp: 'rgba(38, 139, 255, 0.28)',
   volumeDown: 'rgba(242, 242, 242, 0.28)',
   volumeNeutral: 'rgba(146, 146, 146, 0.28)',
@@ -257,7 +255,6 @@ export function PriceChart({
   polledCandles = NO_CANDLES,
   pollSequence = 0,
   market,
-  livePrice = null,
   height = 380,
   rangeLevels = NO_RANGE_LEVELS,
   clockOffset,
@@ -268,9 +265,7 @@ export function PriceChart({
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const rangeLines = useRef(new Map<string, { line: IPriceLine; price: number }>());
-  const [axisCoordinate, setAxisCoordinate] = useState<number | null>(null);
-  const syncCoordinateRef = useRef<() => void>(() => undefined);
-  const livePriceLineRef = useRef<IPriceLine | null>(null);
+  const marker = useRef<CurrentPriceMarker | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const overlaySeriesRef = useRef(new Map<string, {
     line: ISeriesApi<'Line'>;
@@ -455,7 +450,7 @@ export function PriceChart({
         textColor: CHART_COLORS.text,
         fontSize: 11,
         fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
-        attributionLogo: false,
+        attributionLogo: true,
       },
       grid: {
         vertLines: { color: CHART_COLORS.grid },
@@ -505,6 +500,9 @@ export function PriceChart({
     chartRef.current = chart;
     const indicatorPrimitive = new IndicatorPrimitive();
     candleSeries.attachPrimitive(indicatorPrimitive);
+    const priceMarker = new CurrentPriceMarker();
+    candleSeries.attachPrimitive(priceMarker);
+    marker.current = priceMarker;
     primitive.current = indicatorPrimitive;
     candleSeriesRef.current = candleSeries;
     volumeSeriesRef.current = volumeSeries;
@@ -532,7 +530,6 @@ export function PriceChart({
         changingSeries.current = true;
         try {
           chart.resize(width, height, true);
-          syncCoordinateRef.current();
         } finally {
           changingSeries.current = false;
         }
@@ -571,11 +568,12 @@ export function PriceChart({
       chart.unsubscribeCrosshairMove(handleCrosshair);
       candleSeries.detachPrimitive(indicatorPrimitive);
       primitive.current = null;
+      candleSeries.detachPrimitive(priceMarker);
       chart.remove();
       chartRef.current = null;
       chartSyncRef.current = null;
       candleSeriesRef.current = null;
-      livePriceLineRef.current = null;
+      marker.current = null;
       rangeLines.current.clear();
       volumeSeriesRef.current = null;
       overlaySeriesRef.current.clear();
@@ -807,45 +805,12 @@ export function PriceChart({
     active.signal.setData(series ? seriesPoints(series, 'macd_signal') : []);
   }, [series, showMacd]);
 
-  const currentPrice = latestCandle ? (livePrice ?? latestCandle.close) : null;
   useLayoutEffect(() => {
-    const candleSeries = candleSeriesRef.current;
-    const timeScale = chartRef.current?.timeScale();
-    if (!candleSeries || !timeScale) return;
-    if (currentPrice === null || !Number.isFinite(currentPrice) || currentPrice <= 0) {
-      if (livePriceLineRef.current) {
-        candleSeries.removePriceLine(livePriceLineRef.current);
-        livePriceLineRef.current = null;
-      }
-      setAxisCoordinate(null);
-      return;
-    }
-    if (livePriceLineRef.current) {
-      livePriceLineRef.current.applyOptions({ price: currentPrice });
-    } else {
-      livePriceLineRef.current = candleSeries.createPriceLine({
-        price: currentPrice, color: CHART_COLORS.accent, lineWidth: 1, lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true, title: '',
-      });
-    }
-    let frame: number | null = null;
-    const scheduleCoordinate = () => {
-      if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        setAxisCoordinate(candleSeries.priceToCoordinate(currentPrice));
-      });
-    };
-    syncCoordinateRef.current = scheduleCoordinate;
-    setAxisCoordinate(candleSeries.priceToCoordinate(currentPrice));
-    scheduleCoordinate();
-    timeScale.subscribeVisibleLogicalRangeChange(scheduleCoordinate);
-    return () => {
-      timeScale.unsubscribeVisibleLogicalRangeChange(scheduleCoordinate);
-      if (frame !== null) cancelAnimationFrame(frame);
-      syncCoordinateRef.current = () => undefined;
-    };
-  }, [currentPrice, chartIdentity, showRsi, showMacd]);
+    marker.current?.set({
+      mode: 'live', candle: latestCandle, color: latestCandle ? smcResult?.colors.get(latestCandle.time) : undefined,
+      forming: formingCandle, clockOffset, marketStatus,
+    });
+  }, [latestCandle, smcResult, formingCandle, clockOffset, marketStatus, chartIdentity]);
 
   const activeIndicatorLines = [
     ...overlayGroups.flatMap((group) => overlays[group.key] ? group.lines : []),
@@ -907,12 +872,9 @@ export function PriceChart({
       <div className="chart-body px-1.5 py-1.5">
         {notice}
         <div className="chart-plot relative flex flex-col" style={{ maxHeight: height }}>
-          <CandleCountdown
-            candle={hasSnapshot ? formingCandle : null} price={hasSnapshot ? livePrice ?? formingCandle?.close ?? null : null}
-            digits={digits} timeframe={timeframe} clockOffset={clockOffset} marketStatus={marketStatus}
-            coordinate={axisCoordinate}
-          />
-          <div ref={containerRef} className="relative min-h-0 w-full flex-1" aria-label="Price chart" />
+          <CandleObservation candle={hasSnapshot ? formingCandle : null}
+            clockOffset={clockOffset} marketStatus={marketStatus} />
+          <div ref={containerRef} className="relative min-h-0 w-full flex-1 overflow-hidden" aria-label="Price chart" />
           {placeholder ? <div className="chart-placeholder">{placeholder}</div>
             : chartCandles.length === 0 ? (
               <div className="chart-placeholder"><EmptyState title="No candles available" icon="chart" /></div>

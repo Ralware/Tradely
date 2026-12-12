@@ -24,13 +24,10 @@ export function useQuotes(instruments: QuoteRef[]): UseQuotesResult {
   const [, setVersion] = useState(0);
   const [timedOut, setTimedOut] = useState(false);
 
-  useEffect(
-    () =>
-      quoteHub.subscribe(() => {
-        setVersion((value) => value + 1);
-      }),
-    [],
-  );
+  useEffect(() => {
+    if (!signature) return;
+    return quoteHub.subscribe(() => setVersion(value => value + 1));
+  }, [signature]);
 
   useEffect(() => {
     const release = quoteHub.retain(instrumentsRef.current);

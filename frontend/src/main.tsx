@@ -7,6 +7,7 @@ import { snapshotHydrator } from './services/snapshotHydrator';
 import './styles/index.css';
 import './styles/workstation.css';
 import './styles/overlays.css';
+import './styles/symbol-selector.css';
 
 // Hydration runs outside route/component lifecycles and does not block app startup.
 void snapshotHydrator.start();

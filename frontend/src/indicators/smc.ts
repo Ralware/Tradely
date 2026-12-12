@@ -1,7 +1,8 @@
 // © LuxAlgo. Pine v5 adaptation under CC BY-NC-SA 4.0.
 // https://creativecommons.org/licenses/by-nc-sa/4.0/
 import type { ReconciledCandle } from '../components/charts/candleReconcile';
-import { intervalSecondsFor } from '../components/charts/candleReconcile';
+import { knownPeriodClose, periodKey, supportsGapTimeframe, closesIntradayBucket } from './periods';
+export { supportsGapTimeframe } from './periods';
 import type { Market } from '../types/api';
 import type { Settings } from './preferences';
 
@@ -17,12 +18,14 @@ export interface Drawing {
   style?: string;
   below?: boolean;
   extend?: boolean;
+  originTime?: number;
+  availableAt?: number;
 }
 interface Pivot { level: number; index: number; crossed: boolean }
 interface Structure { leg: 0 | 1; bias: number; high?: Pivot; low?: Pivot }
-interface Block { index: number; high: number; low: number; direction: number }
-interface Gap { from: number; to: number; top: number; bottom: number; direction: number }
-export interface SmcEvent { type: string; time: number; confirmed: boolean }
+interface Block { index: number; created: number; high: number; low: number; direction: number }
+interface Gap { from: number; created?: number; to: number; top: number; bottom: number; direction: number }
+export interface SmcEvent { type: string; time: number; confirmed: boolean; originTime?: number; availableAt?: number }
 export interface SmcResult { drawings: Drawing[]; events: SmcEvent[]; colors: Map<number, string> }
 
 const emptyStructure = (): Structure => ({ leg: 0, bias: 0 });
@@ -47,42 +50,15 @@ function nextPivot(bars: readonly ReconciledCandle[], i: number, length: number,
   return { side, old, next };
 }
 
-const localClock = {
-  global: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-  india: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-};
-
-function periodKey(time: number, interval: string, chartInterval: string, market?: Market): number {
-  const clock = market === 'global' || market === 'india' ? localClock[market] : null;
-  const date = new Date(time * 1000);
-  const parts = clock && duration(chartInterval) < 86400
-    ? Object.fromEntries(clock.formatToParts(date).map(part => [part.type, Number(part.value)]))
-    : { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(), hour: date.getUTCHours(), minute: date.getUTCMinutes() };
-  const day = Date.UTC(parts.year, parts.month - 1, parts.day) / 86400000;
-  if (interval === '1mo') return Date.UTC(parts.year, parts.month - 1, 1) / 1000;
-  if (interval === '1d') return day * 86400;
-  if (interval === '3d') return Math.floor(day / 3) * 3 * 86400;
-  if (interval === '1wk' || interval === '1w') return (day - ((day + 3) % 7)) * 86400;
-  const seconds = intervalSecondsFor(interval) ?? 60;
-  const anchor = market === 'global' ? 9 * 3600 + 30 * 60 : market === 'india' ? 9 * 3600 + 15 * 60 : 0;
-  const local = parts.hour * 3600 + parts.minute * 60;
-  return day * 86400 + anchor + Math.floor((local - anchor) / seconds) * seconds;
+interface SmcOptions {
+  exchange?: string;
+  confirmedGapsOnly?: boolean;
+  previousSameTimeframeLevels?: boolean;
+  configurableZoneOpacity?: boolean;
 }
 
-function duration(interval: string): number {
-  return interval === '1mo' ? 31 * 86400 : intervalSecondsFor(interval) ?? 86400;
-}
-
-export function supportsGapTimeframe(gapFrame: string, chartFrame: string): boolean {
-  if (gapFrame === 'Chart timeframe' || gapFrame === chartFrame) return true;
-  const gap = duration(gapFrame);
-  const chart = duration(chartFrame);
-  if (gap < chart) return false;
-  if (chart >= 86400 && chartFrame !== '1d') return false; // A weekly/3-day candle can straddle a calendar boundary.
-  return gap >= 86400 || gap % chart === 0;
-}
-
-function createReplay(config: Settings, timeframe: string, market?: Market) {
+function createReplay(config: Settings, timeframe: string, market: Market | undefined, options: SmcOptions) {
+  const { exchange, confirmedGapsOnly, previousSameTimeframeLevels, configurableZoneOpacity } = options;
   let bars: readonly ReconciledCandle[] = [];
   let internal = emptyStructure();
   let swing = emptyStructure();
@@ -98,15 +74,22 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
   const mono = config.style === 'Monochrome';
   const color = (scope: string, direction: number, suffix = 'Color') =>
     mono ? (direction === 1 ? '#b2b5be' : '#5d606b') : String(config[scope + (direction === 1 ? 'Bull' : 'Bear') + suffix]);
-  const plot = (group: string, drawing: Drawing) => {
+  let activeIndex = 0;
+  function availability(from: number, index: number) {
+    const availableAt = Date.parse(bars[index]?.expected_close_at ?? '') / 1000;
+    return bars[index]?.status === 'final' && Number.isFinite(availableAt)
+      ? { originTime: bars[from]?.time, availableAt } : {};
+  }
+  const plot = (group: string, base: Drawing) => {
+    const drawing = { ...base, ...availability(base.from, activeIndex) };
     if (config.mode === 'Present') present.set(group, drawing);
     else {
       drawings.push(drawing);
       if (drawings.length > 1000) drawings.shift();
     }
   };
-  const emit = (type: string, i: number, confirmed = bars[i].status === 'final') => {
-    events.push({ type, time: bars[i].time, confirmed });
+  const emit = (type: string, i: number, confirmed = bars[i].status === 'final', origin = i) => {
+    events.push({ type, time: bars[i].time, confirmed, ...(confirmed ? availability(origin, i) : {}) });
     if (events.length > 500) events.shift();
   };
   let atr = NaN;
@@ -120,14 +103,18 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
   let displayStart = 0;
   let displayBias = 0;
   const gapFrame = config.timeframe === 'Chart timeframe' ? timeframe : String(config.timeframe);
-  const gapEnabled = config.gaps && supportsGapTimeframe(gapFrame, timeframe);
-  let aggregate: { key: number; first: number; high: number; low: number; open: number; close: number } | undefined;
+  const gapEnabled = config.gaps && supportsGapTimeframe(gapFrame, timeframe, market, exchange);
+  let aggregate: { key: number; first: number; high: number; low: number; open: number; close: number; published?: boolean; contiguous: boolean; lastClose: number } | undefined;
   let historical: NonNullable<typeof aggregate>[] = [];
   let deltaSum = 0;
   function gapCandidate(current: NonNullable<typeof aggregate>) {
     const previous = historical.at(-1);
     const earlier = historical.at(-2);
     if (!previous || !earlier || !current.first) return { delta: 0, gap: null };
+    if (confirmedGapsOnly && gapFrame !== timeframe && market === 'crypto'
+      && (!earlier.published || !previous.published || !current.contiguous
+        || knownPeriodClose(earlier.key, gapFrame, market) !== previous.key
+        || knownPeriodClose(previous.key, gapFrame, market) !== current.key)) return { delta: 0, gap: null };
     const delta = (previous.close - previous.open) / (previous.open * 100);
     const threshold = config.auto ? 2 * (deltaSum + Math.abs(delta)) / current.first : 0;
     const bullish = current.low > earlier.high && previous.close > earlier.high && delta > threshold;
@@ -148,12 +135,13 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
     const { delta, gap } = gapCandidate(current);
     deltaSum += delta;
     if (!gap) return;
-    gaps.unshift(gap);
+    gaps.unshift({ ...gap, created: index });
     if (gaps.length > 230) gaps.pop();
-    emit(gapName(gap), index, confirmed);
+    emit(gapName(gap), index, confirmed, current.first);
   }
 
   function advance(i: number) {
+    activeIndex = i;
     const bar = bars[i];
     const before = bars[i - 1];
     if (config.candles) colors.set(bar.time, color('swing', internal.bias === 1 ? 1 : -1));
@@ -192,7 +180,7 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
       const label = eq.side === 'high' ? 'EQH' : 'EQL';
       plot(label, { type: 'line', from: eq.old.index, to: eq.next.index, y: eq.old.level, endY: eq.next.level,
         style: 'Dotted', label, color: color('swing', eq.side === 'high' ? -1 : 1), below: eq.side === 'low', size: String(config.equalSize) });
-      emit(label, i);
+      emit(label, i, undefined, eq.next.index);
     }
 
     for (const [scope, state] of [['internal', internal], ['swing', swing]] as const) {
@@ -210,7 +198,7 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
         const tag = state.bias === -direction ? 'CHoCH' : 'BOS';
         pivot.crossed = true;
         state.bias = direction;
-        emit((scope === 'internal' ? 'Internal ' : 'Swing ') + (direction === 1 ? 'Bullish ' : 'Bearish ') + tag, i);
+        emit((scope === 'internal' ? 'Internal ' : 'Swing ') + (direction === 1 ? 'Bullish ' : 'Bearish ') + tag, i, undefined, pivot.index);
         const filter = config[scope + (direction === 1 ? 'Bull' : 'Bear')];
         if (config[scope] && (filter === 'All' || filter === tag)) {
           plot(scope, { type: 'line', from: pivot.index, to: i, y: pivot.level, label: tag, below: direction < 0,
@@ -220,38 +208,51 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
           let index = pivot.index;
           const list = direction === 1 ? lows : highs;
           for (let n = index + 1; n < i; n++) if (direction * list[n] < direction * list[index]) index = n;
-          blocks[scope].unshift({ index, high: highs[index], low: lows[index], direction });
+          blocks[scope].unshift({ index, created: i, high: highs[index], low: lows[index], direction });
           if (blocks[scope].length > 100) blocks[scope].pop();
         }
       }
       blocks[scope] = blocks[scope].filter(block => {
         const value = config.mitigation === 'Close' ? bar.close : block.direction === 1 ? bar.low : bar.high;
         const crossed = block.direction === 1 ? value < block.low : value > block.high;
-        if (crossed) emit(scope + (block.direction === 1 ? ' Bullish OB Breakout' : ' Bearish OB Breakout'), i);
+        if (crossed) emit(scope + (block.direction === 1 ? ' Bullish OB Breakout' : ' Bearish OB Breakout'), i, undefined, block.index);
         return !crossed;
       });
     }
 
     if (gapEnabled) {
-      for (let n = gaps.length - 1; n >= 0; n--) {
-        const gap = gaps[n];
-        if (gap.direction === 1 ? bar.low < gap.bottom : bar.high > gap.top) gaps.splice(n, 1);
-      }
       const sameFrame = gapFrame === timeframe;
-      const key = sameFrame ? bar.time : periodKey(bar.time, gapFrame, timeframe, market);
+      const key = sameFrame ? bar.time : periodKey(bar.time, gapFrame, timeframe, market, exchange);
       if (aggregate && aggregate.key !== key) {
-        if (!sameFrame) detectGap(aggregate, i, before?.status === 'final');
+        if (!sameFrame && !aggregate.published && (!confirmedGapsOnly || market !== 'crypto')) {
+          detectGap(aggregate, i, before?.status === 'final');
+        }
         historical.push(aggregate);
         if (historical.length > 2) historical.shift();
         aggregate = undefined;
       }
-      if (!aggregate) aggregate = { key, first: i, high: bar.high, low: bar.low, open: bar.open, close: bar.close };
+      for (let n = gaps.length - 1; n >= 0; n--) {
+        const gap = gaps[n];
+        if (gap.direction === 1 ? bar.low < gap.bottom : bar.high > gap.top) gaps.splice(n, 1);
+      }
+      const lastClose = Date.parse(bar.expected_close_at ?? '') / 1000;
+      if (!aggregate) aggregate = { key, first: i, high: bar.high, low: bar.low, open: bar.open, close: bar.close,
+        contiguous: market !== 'crypto' || sameFrame || bar.time === key, lastClose };
       else {
         aggregate.high = Math.max(aggregate.high, bar.high);
         aggregate.low = Math.min(aggregate.low, bar.low);
         aggregate.close = bar.close;
+        aggregate.contiguous &&= market !== 'crypto' || bar.time === aggregate.lastClose;
+        aggregate.lastClose = lastClose;
       }
-      if (sameFrame) detectGap(aggregate, i, bar.status === 'final');
+      const close = knownPeriodClose(key, gapFrame, market);
+      const completed = bar.status === 'final' && (close !== null ? lastClose === close
+        : closesIntradayBucket(bar.time, lastClose, gapFrame, timeframe, market, exchange))
+        && (!confirmedGapsOnly || aggregate.contiguous);
+      if ((sameFrame && (!confirmedGapsOnly || bar.status === 'final')) || (!sameFrame && completed && !aggregate.published)) {
+        detectGap(aggregate, i, bar.status === 'final');
+        aggregate.published = true;
+      }
     }
   }
 
@@ -262,22 +263,23 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
     for (const scope of ['internal', 'swing'] as const) {
       for (const block of blocks[scope].slice(0, Number(config[scope + 'Count']))) {
         const fill = mono ? color(scope, block.direction) + '33' : color(scope, block.direction, 'OB');
-        output.push({ type: 'box', from: block.index, to: last, y: block.high, endY: block.low, color: fill, extend: true });
+        output.push({ type: 'box', from: block.index, to: last, y: block.high, endY: block.low, color: fill, extend: true, ...availability(block.index, block.created) });
       }
     }
-    const pendingGap = gapEnabled && gapFrame !== timeframe && aggregate ? gapCandidate(aggregate).gap : null;
+    const pendingGap = !confirmedGapsOnly && gapEnabled && gapFrame !== timeframe && aggregate && !aggregate.published ? gapCandidate(aggregate).gap : null;
     for (const gap of pendingGap ? [pendingGap, ...gaps] : gaps) {
       const fill = mono ? color('swing', gap.direction) + '4d' : String(config[gap.direction === 1 ? 'bullGap' : 'bearGap']);
       const mid = (gap.top + gap.bottom) / 2;
       for (const [top, bottom] of [[gap.top, mid], [mid, gap.bottom]]) {
-        output.push({ type: 'box', from: gap.from, to: gap.to, y: top, endY: bottom, color: fill });
+        output.push({ type: 'box', from: gap.from, to: gap.to, y: top, endY: bottom, color: fill,
+          ...(gap.created === undefined ? {} : availability(gap.from, gap.created)) });
       }
     }
     if (config.extremes) {
       for (const [pivot, side, direction] of [[displayHigh, 'High', -1], [displayLow, 'Low', 1]] as const) {
         if (!pivot) continue;
         output.push({ type: 'line', from: pivot.index, to: last + 20, y: pivot.level, color: color('swing', direction),
-          label: (displayBias === direction ? 'Strong ' : 'Weak ') + side, below: direction === 1, size: 'Tiny', extend: true });
+          label: (displayBias === direction ? 'Strong ' : 'Weak ') + side, below: direction === 1, size: 'Tiny', extend: true, ...availability(pivot.index, last) });
       }
     }
     if (config.zones && displayHigh && displayLow) {
@@ -289,27 +291,27 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
         ['Equilibrium', low + spread * .525, low + spread * .475, String(config.equilibrium)],
         ['Discount', low + spread * .05, low, mono ? '#b2b5beff' : String(config.discount)],
       ] as const) {
-        output.push({ type: 'box', from: displayStart, to: last, y: top, endY: bottom, color: fill.slice(0, 7) + '33', label: name });
+        output.push({ type: 'box', from: displayStart, to: last, y: top, endY: bottom, color: configurableZoneOpacity && !mono ? fill : fill.slice(0, 7) + '33', label: name, ...availability(displayStart, last) });
       }
     }
     for (const [name, interval, tag] of [['daily', '1d', 'D'], ['weekly', '1wk', 'W'], ['monthly', '1mo', 'M']]) {
-      if (!config[name] || !supportsGapTimeframe(interval, timeframe)) continue;
-      let right = last;
+      if (!config[name] || !supportsGapTimeframe(interval, timeframe, market, exchange)) continue;
+      let right = last - Number(Boolean(previousSameTimeframeLevels) && timeframe === interval);
       if (timeframe !== interval) {
-        const current = periodKey(bars[last].time, interval, timeframe, market);
-        while (right >= 0 && periodKey(bars[right].time, interval, timeframe, market) === current) right--;
+        const current = periodKey(bars[last].time, interval, timeframe, market, exchange);
+        while (right >= 0 && periodKey(bars[right].time, interval, timeframe, market, exchange) === current) right--;
       }
       if (right < 0) continue;
-      const previous = periodKey(bars[right].time, interval, timeframe, market);
+      const previous = periodKey(bars[right].time, interval, timeframe, market, exchange);
       let high = right;
       let low = right;
-      for (let i = right; i >= 0 && periodKey(bars[i].time, interval, timeframe, market) === previous; i--) {
+      for (let i = right; i >= 0 && periodKey(bars[i].time, interval, timeframe, market, exchange) === previous; i--) {
         if (bars[i].high >= bars[high].high) high = i;
         if (bars[i].low <= bars[low].low) low = i;
       }
       for (const [from, side, suffix] of [[high, 'high', 'H'], [low, 'low', 'L']] as const) {
         output.push({ type: 'line', from, to: last + 20, y: bars[from][side],
-          color: String(config[name + 'Color']), style: String(config[name + 'Style']), label: 'P' + tag + suffix, extend: true });
+          color: String(config[name + 'Color']), style: String(config[name + 'Style']), label: 'P' + tag + suffix, extend: true, ...availability(from, last) });
       }
     }
     const count = { line: 0, box: 0, label: 0 };
@@ -349,17 +351,17 @@ function createReplay(config: Settings, timeframe: string, market?: Market) {
   };
 }
 
-export function createSmcCalculator(config: Settings, timeframe: string, market?: Market) {
-  let replay = createReplay(config, timeframe, market);
+export function createSmcCalculator(config: Settings, timeframe: string, market?: Market, options: SmcOptions = {}) {
+  let replay = createReplay(config, timeframe, market, options);
   let committed: readonly ReconciledCandle[] = [];
   return (bars: readonly ReconciledCandle[]): SmcResult => {
     const count = bars.length - (bars.at(-1)?.status === 'forming' ? 1 : 0);
     if (count < committed.length || committed.some((bar, i) => {
       const next = bars[i];
       return !next || bar.time !== next.time || bar.open !== next.open || bar.high !== next.high
-        || bar.low !== next.low || bar.close !== next.close || bar.status !== next.status;
+        || bar.low !== next.low || bar.close !== next.close || bar.status !== next.status || bar.expected_close_at !== next.expected_close_at;
     })) {
-      replay = createReplay(config, timeframe, market);
+      replay = createReplay(config, timeframe, market, options);
       committed = [];
     }
     const result = replay(bars, committed.length, count);

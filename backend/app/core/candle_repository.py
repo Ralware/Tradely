@@ -179,6 +179,7 @@ class CandleRepository:
         closes = frame.pop("closed")
         if not frame.empty:
             frame.attrs["latest_close_at"] = stamp(int(closes.iloc[-1])).isoformat()
+            frame.attrs["closed_epochs"] = dict(zip(frame.index.as_unit("ns").asi8.tolist(), closes.tolist(), strict=True))
         return frame.astype(float)
 
     def bounds(self, series_id: int) -> tuple[int | None, int | None]:

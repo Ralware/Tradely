@@ -1,0 +1,60 @@
+.workspace-symbol-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid theme('colors.terminal.border');
+  background: theme('colors.terminal.input');
+  color: theme('colors.terminal.text');
+  border-radius: 5px;
+  padding: 2px 8px;
+  min-height: 25px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+}
+.workspace-symbol-trigger:hover { background: theme('colors.terminal.hover'); }
+.workspace-symbol-trigger > span:last-child { color: theme('colors.terminal.muted'); }
+.workstation-header { min-height: 37px; padding-block: 4px; }
+.symbol-dialog { max-width: 565px; font-size: 12px; padding: 15px; }
+.symbol-dialog > [role=alert] { color: theme('colors.terminal.red'); }
+.symbol-query {
+  width: 100%;
+  height: 36px;
+  color: theme('colors.terminal.text');
+  background: theme('colors.terminal.input');
+  border: 1px solid theme('colors.terminal.borderStrong');
+  border-radius: 5px;
+  padding: 5px 10px;
+}
+.symbol-query:focus { border-color: theme('colors.terminal.accent'); outline: none; }
+.symbol-categories { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 9px; font-size: 11px; }
+.symbol-categories button {
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 8px;
+  color: theme('colors.terminal.muted');
+}
+.symbol-categories button[aria-pressed=true][aria-pressed=true] {
+  color: theme('colors.terminal.text');
+  border-color: theme('colors.terminal.borderStrong');
+  background: theme('colors.terminal.selected');
+}
+.symbol-status, .symbol-group { padding: 7px; color: theme('colors.terminal.muted'); }
+.symbol-group { font-size: 10px; }
+.symbol-results { height: min(40vh, 380px); overflow: auto; }
+.symbol-results button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 6px 7px;
+  width: 100%;
+  border-top: 1px solid theme('colors.terminal.border');
+}
+.symbol-results button[aria-selected=true] { background: theme('colors.terminal.selected'); }
+.symbol-results button > span > span { display: grid; gap: 2px; min-width: 0; }
+.symbol-results small { font-size: 10px; color: theme('colors.terminal.muted'); }
+.symbol-results button > small > span + span { text-align: right; }

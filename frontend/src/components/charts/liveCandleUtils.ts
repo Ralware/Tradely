@@ -93,8 +93,7 @@ export type ValidationReason =
   | 'MISALIGNED_TIMESTAMP'
   | 'MISSING_FIELD';
 
-export interface NormalizedCandle {
-  timestamp: string;
+export interface NormalizedCandle extends Candle {
   time: number;
   open: number;
   high: number;
@@ -229,6 +228,10 @@ export function validateCandle(
       timestamp: typeof raw.timestamp === 'string'
         ? raw.timestamp
         : new Date(time * 1000).toISOString(),
+      ...(typeof raw.expected_close_at === 'string' ? { expected_close_at: raw.expected_close_at } : {}),
+      ...(typeof raw.observed_at === 'string' ? { observed_at: raw.observed_at } : {}),
+      ...(typeof raw.provider_observation_at === 'string' ? { provider_observation_at: raw.provider_observation_at } : {}),
+      ...(typeof raw.freshness === 'string' ? { freshness: raw.freshness } : {}),
       time,
       open,
       high,

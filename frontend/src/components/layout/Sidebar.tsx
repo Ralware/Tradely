@@ -40,8 +40,7 @@ export function WorkspaceNavigation({
 export function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
   return (
     <aside className="workstation-sidebar" data-expanded={expanded} aria-label="Application sidebar">
-      <Link to="/" className="workstation-brand" aria-label="Tradely home"
-        data-tooltip={expanded ? undefined : 'Tradely home'} data-tooltip-side="right">
+      <Link to="/" className="workstation-brand" aria-label="Tradely home">
         <TradelyMark />
         <span className="workstation-nav-label" aria-hidden="true">Tradely</span>
       </Link>

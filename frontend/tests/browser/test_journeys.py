@@ -44,7 +44,8 @@ def test_watchlist_keyboard_search_and_refresh(page, site):
 
 def test_obsolete_resolution_and_failed_retry(page, site):
     page.goto(site)
-    search = page.get_by_role("combobox", name="Instrument Search").first
+    page.get_by_role("button", name="Select symbol").click()
+    search = page.get_by_role("dialog", name="Symbol search").get_by_role("combobox")
     requests = []
     page.route(re.compile(r"/api/instruments/global(%3A|:)NASDAQ(%3A|:)AAPL$", re.I), lambda route: requests.append(route))
     search.fill("AAPL")
@@ -106,7 +107,8 @@ def test_analytics_switch_chart_and_refresh(page, site):
     expect(weekly).to_have_attribute("aria-selected", "true")
     expect(page).to_have_url(re.compile(r"interval=1wk"))
     page.get_by_role("button", name="Refresh", exact=True).click()
-    search = page.get_by_role("banner").get_by_role("combobox")
+    page.get_by_role("banner").get_by_role("button", name="AAPL").click()
+    search = page.get_by_role("dialog", name="Symbol search").get_by_role("combobox")
     search.fill("MSFT")
     expect(page.get_by_role("option").first).to_contain_text("MSFT")
     search.press("Enter")
@@ -553,10 +555,12 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     daily = panel.get_by_role("article", name="Daily")
     opening = daily.get_by_text(re.compile(r"^Open 130(?:\.0+)?$"))
     expect(opening).to_be_visible(timeout=15_000)
-    countdown = page.get_by_test_id("candle-countdown")
-    expect(countdown).to_be_visible(timeout=15_000)
-    initial = countdown.inner_text()
-    expect(countdown).not_to_have_text(initial, timeout=3500)
+    chart = page.get_by_label("Price chart", exact=True)
+    expect(chart.locator("canvas").first).to_be_visible(timeout=15_000)
+    page.mouse.move(5, 5)
+    before_tick = chart.screenshot()
+    page.wait_for_timeout(1150)
+    assert chart.screenshot() != before_tick
     expect(page.get_by_role("combobox", name="Candle close timezone")).to_have_count(0)
     closing = page.get_by_text(re.compile(r"^Closes "))
     expect(closing).to_be_visible()
@@ -566,8 +570,7 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     expect(closing).to_have_text("Closes " + want)
     assert not re.search(r"GMT|UTC|IST", closing.inner_text())
     chart = page.get_by_label("Price chart", exact=True)
-    price_badge = page.get_by_label("Current price and candle close countdown")
-    assert price_badge.bounding_box()["y"] + price_badge.bounding_box()["height"] <= chart.bounding_box()["y"] + chart.bounding_box()["height"]
+    expect(page.get_by_label("Current price and candle close countdown")).to_have_count(0)
     before = chart.screenshot()
     overlay = panel.get_by_role("button", name="Overlay daily high and low")
     overlay.click()

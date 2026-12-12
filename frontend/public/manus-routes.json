@@ -9,6 +9,10 @@
             "title": "Analytics"
         },
         {
+            "path": "/superview",
+            "title": "SuperView"
+        },
+        {
             "path": "/portfolio",
             "title": "Portfolio"
         },

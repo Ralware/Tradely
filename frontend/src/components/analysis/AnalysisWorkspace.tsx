@@ -1,18 +1,20 @@
 import { IndicatorPill, IndicatorSettingsDialog, useIndicatorPreferences } from './IndicatorSettings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { Candle } from '../../types/api';
 import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
 import { apiRequest } from '../../services/api';
 import { analyticsViewStore } from '../../services/analyticsViewStore';
 import { snapshotStore, type PreparedSnapshot } from '../../services/snapshotStore';
-import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot, observeSnapshotDataset } from '../../services/analyticsSnapshotLoader';
+import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot } from '../../services/analyticsSnapshotLoader';
 import { portfolioService } from '../../services/portfolioService';
-import { candlePollDelay, createCandlePollController, type PolledCandleState } from '../../services/candlePolling';
+import type { PolledCandleState } from '../../services/candlePolling';
+import { subscribeLiveCandles } from '../../services/liveCandleSubscription';
 import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
 import { compactTimeframe, defaultDaysFor, intervalLabel, isDefaultInterval, isIntradayInterval } from '../../utils/timeframes';
+import { instrumentPath } from '../../utils/navigation';
 import { resolvePreviousClose } from '../charts/candleReconcile';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
@@ -242,40 +244,7 @@ export function AnalysisWorkspace({
   // instrument/timeframe change and never starts a second loop.
   useEffect(() => {
     if (!instrumentId || !symbol || !exchange) return undefined;
-    const key = `${instrumentId}\u0000${displayedInterval}`;
-    const viewer = crypto.randomUUID();
-    const controller = createCandlePollController({
-      key,
-      intervalMs: () => candlePollDelay(market, displayedInterval),
-      shouldPoll: () => !document.hidden && navigator.onLine,
-      fetch: (signal) => apiRequest('/api/market/live-candle', {
-        query: { instrument_id: instrumentId, interval: displayedInterval, viewer }, signal, timeoutMs: 8_000,
-      }),
-      onUpdate: (state) => {
-        if (isDatasetIdentity(state.datasetIdentity)) observeSnapshotDataset(instrumentId, displayedInterval, state.datasetIdentity);
-        setPolledState(state);
-      },
-      onContractMismatch: (message) => {
-        if (import.meta.env.DEV) {
-          console.warn(`[candle-poll] ${key}: ${message}`);
-        }
-      },
-      // A failed poll keeps the last valid state; the chart never blanks.
-      onError: () => undefined,
-    });
-    controller.start();
-    const onVisibilityChange = () => {
-      if (!document.hidden) void controller.pollOnce();
-    };
-    window.addEventListener('online', onVisibilityChange);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('online', onVisibilityChange);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      controller.stop();
-      void apiRequest('/api/market/live-subscription', { method: 'DELETE', query: { viewer }, timeoutMs: 3_000 })
-        .catch(() => undefined);
-    };
+    return subscribeLiveCandles(instrumentId, market, displayedInterval, ({ state }) => setPolledState(state));
   }, [instrumentId, symbol, market, exchange, displayedInterval]);
 
   useEffect(() => {
@@ -440,6 +409,10 @@ export function AnalysisWorkspace({
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              {selected.instrument && <Link to={instrumentPath(selected.instrument, { workspace: '/superview', interval })}
+                className="inline-flex items-center gap-1 rounded border border-terminal-border px-2 py-1 text-2xs text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text">
+                <Icon name="chart" size={12} /> SuperView
+              </Link>}
               <button
                 type="button"
                 aria-label={watchlistExpanded ? 'Collapse watchlist' : 'Expand watchlist'}
@@ -586,7 +559,6 @@ export function AnalysisWorkspace({
               polledCandles={activePolledCandles}
               pollSequence={activePollSequence}
               market={market}
-              livePrice={activeLiveQuote?.last ?? activeFormingCandle?.close ?? null}
               height={480}
             />
             {settings && saved && indicator.data && <IndicatorSettingsDialog key={settings.kind} kind={settings.kind}

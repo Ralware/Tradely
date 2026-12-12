@@ -2,7 +2,7 @@ import type { Instrument, Market } from '../types/api';
 
 export function instrumentPath(
   instrument: Instrument | { instrument_id: string; market: Market },
-  options: { interval?: string; days?: number } = {},
+  options: { interval?: string; days?: number; workspace?: "/analysis" | "/superview" } = {},
 ): string {
   const params = new URLSearchParams({ instrument: instrument.instrument_id });
   if (options.interval) {
@@ -11,7 +11,7 @@ export function instrumentPath(
   if (options.days) {
     params.set('days', String(options.days));
   }
-  return `/analysis?${params.toString()}`;
+  return `${options.workspace ?? "/analysis"}?${params.toString()}`;
 }
 
 export function instrumentIdFromLegacy(
