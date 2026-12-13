@@ -9,7 +9,7 @@
 
 .workstation-content { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .workstation-route { height: 100%; min-width: 0; min-height: 0; background: var(--surface-ambient); }
-.workstation-shell[data-chart-workspace='true'] .workstation-route { background: theme('colors.terminal.bg'); }
+.workstation-shell[data-chart-workspace='true'] :is(.workstation-route, .workstation-loading) { background: theme('colors.chart.background'); }
 
 .workstation-sidebar {
   --label-opacity: 0;

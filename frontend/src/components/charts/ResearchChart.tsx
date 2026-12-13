@@ -64,14 +64,14 @@ const emptySqueeze: readonly SqueezePoint[] = [];
 const normalCrosshair = {
   mode: CrosshairMode.Normal,
   vertLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.floating },
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
   horzLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.floating },
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
 };
 const selectionCrosshair = {
   mode: CrosshairMode.Magnet,
   vertLine: { color: '#FFFFFF', style: LineStyle.Solid, width: 3 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.floating },
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
   horzLine: { visible: false, labelVisible: false },
 };
 
@@ -234,12 +234,12 @@ export function ResearchChart({
     const element = container.current;
     const api = createChart(element, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: tokens.colors.bg }, textColor: tokens.colors.muted,
-        fontSize: 11, attributionLogo: true, panes: { enableResize: true, separatorColor: tokens.chart.separator,
-          separatorHoverColor: tokens.chart.floating } },
+      layout: { background: { type: ColorType.Solid, color: tokens.chart.background }, textColor: tokens.chart.axisText,
+        fontSize: 11, attributionLogo: true, panes: { enableResize: true, separatorColor: tokens.chart.border,
+          separatorHoverColor: tokens.chart.crosshair } },
       grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
-      rightPriceScale: { borderColor: tokens.chart.separator, minimumWidth: 74, scaleMargins: { top: .10, bottom: .10 } },
-      timeScale: { borderColor: tokens.chart.separator, rightOffset: 6, minBarSpacing: .25,
+      rightPriceScale: { borderColor: tokens.chart.border, minimumWidth: 74, scaleMargins: { top: .10, bottom: .10 } },
+      timeScale: { borderColor: tokens.chart.border, rightOffset: 6, minBarSpacing: .25,
         lockVisibleTimeRangeOnResize: true, shiftVisibleRangeOnNewBar: true },
       crosshair: normalCrosshair,
     });

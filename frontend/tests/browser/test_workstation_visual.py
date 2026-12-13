@@ -74,16 +74,25 @@ def test_workstation_visual_contract(page, site, key, route, heading):
     assert rail.bounding_box() == {"x": 0, "y": 0, "width": 56, "height": 850}
     main = page.get_by_role("main")
     assert main.bounding_box() == {"x": 56, "y": 0, "width": 1224, "height": 850}
-    assert screenshot_pixels(page, [[6, 360], [55, 360]]) == [[8, 8, 8, 255], [43, 43, 43, 255]]
+    assert screenshot_pixels(page, [[6, 360], [55, 360]]) == [[5, 5, 5, 255], [24, 24, 24, 255]]
+    expect(page.get_by_role("region", name="Market sync")).to_have_count(0)
+    expect(page.get_by_role("progressbar", name="Market synchronization")).to_have_count(0)
     workspace = main.locator(".workstation-route")
     if key == "superview":
-        expect(workspace).to_have_css("background-color", "rgb(0, 0, 0)")
+        expect(workspace).to_have_css("background-color", "rgb(9, 9, 9)")
         expect(workspace).to_have_css("background-image", "none")
     else:
         expect(workspace).to_have_css("background-image", re.compile(r"^radial-gradient\((?:ellipse )?75% 290px at 65% -100px"))
     if key == "analytics":
         plot = page.get_by_label("Price chart", exact=True)
-        expect(plot.locator("canvas").first).to_be_visible()
+        canvas = plot.locator("canvas").first
+        expect(canvas).to_be_visible()
+        expect(page.locator(".chart-plot")).to_have_css("background-color", "rgb(9, 9, 9)")
+        assert canvas.evaluate("""node => {
+          const pixels = node.getContext('2d').getImageData(0, 0, 24, 24).data;
+          return pixels.some((red, i) => i % 4 === 0 && red === 9
+            && pixels[i + 1] === 9 && pixels[i + 2] === 9 && pixels[i + 3] === 255);
+        }""")
         assert plot.bounding_box()["height"] >= 320
 
 
@@ -93,16 +102,16 @@ def test_drawer_and_expanded_sidebar_visual_contract(page, site):
     rail.get_by_role("button", name="Expand sidebar").click()
     expect(rail).to_have_css("width", "208px")
     selected = rail.get_by_role("link", name="Watchlist", exact=True)
-    expect(selected).to_have_css("background-color", "rgb(45, 45, 45)")
+    expect(selected).to_have_css("background-color", "rgb(26, 26, 26)")
     expect(selected).to_have_css("background-image", re.compile(r"^linear-gradient\(125deg"))
-    expect(selected).to_have_css("border-top-color", "rgb(119, 119, 119)")
-    assert screenshot_pixels(page, [[0, 76], [207, 360]]) == [[233, 233, 233, 255], [43, 43, 43, 255]]
+    expect(selected).to_have_css("border-top-color", "rgb(58, 58, 58)")
+    assert screenshot_pixels(page, [[0, 76], [207, 360]]) == [[138, 138, 138, 255], [24, 24, 24, 255]]
     page.set_viewport_size({"width": 390, "height": 844})
     page.get_by_role("button", name="Open navigation").click()
     drawer = page.get_by_role("dialog", name="Navigation")
     expect(drawer).to_be_visible()
     assert drawer.bounding_box() == {"x": 0, "y": 0, "width": 256, "height": 844}
-    assert screenshot_pixels(page, [[6, 360], [255, 360]]) == [[8, 8, 8, 255], [69, 69, 69, 255]]
+    assert screenshot_pixels(page, [[6, 360], [255, 360]]) == [[5, 5, 5, 255], [42, 42, 42, 255]]
 
 
 def capture_populated_workspaces(page, site, output):

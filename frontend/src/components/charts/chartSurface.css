@@ -5,7 +5,7 @@
 .analytics-chart-surface:fullscreen {
   display: flex;
   flex-direction: column;
-  background: theme('colors.terminal.bg');
+  background: theme('colors.chart.background');
 }
 
 .analytics-chart-surface:fullscreen .chart-body {

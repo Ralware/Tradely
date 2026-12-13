@@ -19,7 +19,6 @@
     --motion-standard: 150ms;
     --motion-moderate: 200ms;
     --motion-panel: 240ms;
-    --motion-wave-cycle: 2100ms;
     --motion-spinner-cycle: 700ms;
     --ease-standard: cubic-bezier(.2, 0, 0, 1);
     --ease-enter: cubic-bezier(.22, 1, .36, 1);
@@ -59,6 +58,7 @@
 @layer components {
   .num { font-variant-numeric: lining-nums tabular-nums; }
   .panel-surface { @apply rounded-panel border border-terminal-border bg-terminal-panel shadow-panel; }
+  .primary-action { @apply border border-terminal-borderActive bg-terminal-surface2 text-terminal-text hover:bg-terminal-selected; }
   .metric-surface { @apply rounded-metric border border-terminal-border bg-terminal-surface px-3.5 py-3; }
   .metric-label { @apply text-2xs font-semibold uppercase tracking-[0.08em] text-terminal-muted; }
   .metric-value { @apply text-lg font-semibold leading-tight tracking-tight; }
@@ -83,9 +83,9 @@
     min-height: 1.25rem; scrollbar-width: thin; }
   .chart-readout > *, .chart-ohlc > span { flex-shrink: 0; }
   .chart-ohlc > span { min-width: 9ch; }
-  .chart-plot { height: clamp(18rem, 58dvh, 30rem); border-radius: var(--radius-chart); background: theme('colors.terminal.bg'); }
+  .chart-plot { height: clamp(18rem, 58dvh, 30rem); border-radius: var(--radius-chart); background: theme('colors.chart.background'); }
   .chart-observation { scrollbar-width: none; }
-  .chart-placeholder { @apply absolute inset-x-0 bottom-0 top-5 z-[2] grid place-items-center bg-terminal-bg px-4; }
+  .chart-placeholder { @apply absolute inset-x-0 bottom-0 top-5 z-[2] grid place-items-center bg-chart-background px-4; }
   .chart-placeholder > * { width: min(100%, 23rem); }
   @container (min-width: 48rem) {
     .chart-toolbar { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) max-content; }
@@ -96,19 +96,6 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: var(--motion-instant) !important; animation-iteration-count: 1 !important; transition-duration: var(--motion-instant) !important; transition-delay: var(--motion-instant) !important; }
 }
-.wave-track { position: relative; height: 9px; }
-.wave-track::before { content: ''; position: absolute; top: 4px; inset-inline: 0; height: 1.5px; background: theme('colors.terminal.borderStrong'); }
-.wave-segment { position: absolute; inset-block: 0; overflow: hidden;
-  transition: left var(--motion-standard) var(--ease-standard), width var(--motion-standard) var(--ease-standard); }
-.wave-drawing { position: absolute; display: block; left: -20px; width: calc(100% + 20px);
-  animation: wave-phase var(--motion-wave-cycle) var(--ease-continuous) infinite paused; }
-.wave-segment[data-active="true"] .wave-drawing { animation-play-state: running; }
-.wave-segment[data-motion="left"] .wave-drawing { animation-direction: reverse; }
-@keyframes wave-phase { from { transform: translateX(0); } to { transform: translateX(20px); } }
-.chart-transition-cover { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: theme('colors.terminal.bg');
+.chart-transition-cover { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: theme('colors.chart.background');
   animation: chart-settle var(--motion-fast) var(--ease-enter) both; }
 @keyframes chart-settle { from { opacity: 0.15; } to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .wave-drawing { animation: none; }
-  .wave-segment { transition: none; }
-}

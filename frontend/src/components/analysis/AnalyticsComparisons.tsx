@@ -1,4 +1,4 @@
-import { ColorType, LineSeries, createChart, type BusinessDay, type LineData } from 'lightweight-charts';
+import { ColorType, LineSeries, LineStyle, createChart, type BusinessDay, type LineData } from 'lightweight-charts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { marketService } from '../../services/marketService';
 import { isDatasetIdentity } from '../../services/datasetIdentity';
@@ -35,11 +35,15 @@ export function ComparisonPlot({ series, label, format = 'price' }: {
     if (!surface || !series.length) return;
     const chart = createChart(surface, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: tokens.colors.bg }, textColor: tokens.colors.muted,
+      layout: { background: { type: ColorType.Solid, color: tokens.chart.panel }, textColor: tokens.chart.axisText,
         attributionLogo: true, fontFamily: tokens.fontFamily.sans.join(','), fontSize: 11 },
       grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
-      rightPriceScale: { borderColor: tokens.colors.border },
-      timeScale: { borderColor: tokens.colors.border },
+      rightPriceScale: { borderColor: tokens.chart.border },
+      timeScale: { borderColor: tokens.chart.border },
+      crosshair: {
+        vertLine: { color: tokens.chart.crosshair, style: LineStyle.LargeDashed, labelBackgroundColor: tokens.chart.tooltip },
+        horzLine: { color: tokens.chart.crosshair, style: LineStyle.LargeDashed, labelBackgroundColor: tokens.chart.tooltip },
+      },
     });
     series.forEach(({ name, rows }, index) => {
       const line = chart.addSeries(LineSeries, {

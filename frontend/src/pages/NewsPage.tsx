@@ -9,6 +9,7 @@ import { Button } from '../components/common/Button';
 import { AnchoredPopover, revealPopoverOption } from '../components/common/AnchoredPopover';
 import { Icon } from '../components/common/Icon';
 import { PageHeader } from '../components/common/PageHeader';
+import { InstrumentOption } from '../components/instruments/InstrumentOption';
 import '../styles/workspaces.css';
 
 const PAGE_SIZE = 20;
@@ -314,26 +315,17 @@ export function NewsPage() {
                 id={resultsId}
                 role="listbox"
                 aria-label="Supported instruments"
+                className="floating-menu"
               >
                 {suggestions.map((candidate, index) => (
-                  <button
+                  <InstrumentOption
                     key={candidate.instrument_id}
                     id={`${resultsId}-${index}`}
-                    type="button"
-                    tabIndex={-1}
-                    role="option"
-                    aria-selected={index === activeIndex}
+                    listing={candidate}
+                    active={index === activeIndex}
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => selectInstrument(candidate)}
-                    className="news-filter-option flex w-full items-center justify-between gap-3 rounded px-2.5 py-2 text-left transition-colors hover:bg-terminal-hover"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs font-semibold text-terminal-text">{candidate.name}</span>
-                      <span className="mt-0.5 block truncate text-2xs text-terminal-muted">
-                        {candidate.symbol}
-                      </span>
-                    </span>
-                  </button>
+                  />
                 ))}
               </AnchoredPopover>
           </div>

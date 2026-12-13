@@ -27,7 +27,13 @@
   padding: 5px 11px;
   transition: border-color var(--motion-fast) var(--ease-standard);
 }
-.symbol-query:focus { border-color: theme('colors.terminal.borderActive'); }
+.instrument-query:focus {
+  border-color: theme('colors.terminal.muted');
+  outline: none;
+}
+@media (forced-colors: active) {
+  .instrument-query:focus { border-color: Highlight; }
+}
 .symbol-categories { display: flex; flex-wrap: wrap; gap: 4px; margin-block: 10px; font-size: 11px; }
 .symbol-categories button {
   text-align: left;
@@ -51,17 +57,24 @@
   border-radius: var(--radius-card);
   background-color: theme('colors.terminal.panel');
 }
-.symbol-results button {
-  display: flex;
+.instrument-option {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   text-align: left;
-  padding: 7px 9px;
+  padding: 7px 10px;
   width: 100%;
-  border-top: 1px solid theme('colors.terminal.borderSoft');
+  min-height: 34px;
+  font-size: 12px;
+  border-bottom: 1px solid theme('colors.terminal.borderSoft');
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
-.symbol-results button[aria-selected=true] { background-color: theme('colors.terminal.selected'); }
-.symbol-results button > span > span { display: grid; gap: 2px; min-width: 0; }
-.symbol-results small { font-size: 10px; color: theme('colors.terminal.muted'); }
-.symbol-results button > small > span + span { text-align: right; }
+.instrument-option:hover:not(:disabled) { background-color: theme('colors.terminal.hover'); }
+.instrument-option[aria-selected=true] { background-color: theme('colors.terminal.selected'); }
+.instrument-option-symbol, .instrument-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instrument-option-symbol { font-weight: 650; color: theme('colors.terminal.text'); }
+.instrument-option-name { text-align: right; color: theme('colors.terminal.muted'); }
+.symbol-results > :last-child .instrument-option,
+.floating-menu > .instrument-option:last-child { border-bottom-color: transparent; }
+.floating-menu > .instrument-option { border-radius: var(--radius-control); }

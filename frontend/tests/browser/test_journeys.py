@@ -586,14 +586,9 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     assert page.locator(".tv-technicals").evaluate("""node => {
       const names = ['.tv-instrument-heading','.tv-price-chart','.open-comparison','.tv-rating-overview','.tv-technical-tables'];
       const ordered = names.map(key => node.querySelector(key).getBoundingClientRect().top);
-      const footer = document.querySelector('[aria-label="Market sync"]');
-      const news = document.querySelector('[aria-label="Stock News"]');
-      return ordered.every((value,i) => i===0 || value>ordered[i-1])
-        && footer.getBoundingClientRect().top>ordered.at(-1)
-        && (!news || footer.compareDocumentPosition(news) & Node.DOCUMENT_POSITION_PRECEDING);
+      return ordered.every((value,i) => i===0 || value>ordered[i-1]);
     }""")
     expect(panel).to_have_count(1)
-    expect(page.get_by_role("region", name="Market sync")).to_have_count(1)
     expect(page.get_by_role("tablist", name="Timeframe").get_by_role("tab")).to_have_text(["1H", "2H", "4H", "1D", "1W", "1M"])
     expect(daily.get_by_test_id("open-range-reference")).to_have_css("left", re.compile(r".+px"))
     assert daily.get_by_test_id("open-range-reference").evaluate("node => node.style.left") == "50%"
@@ -605,7 +600,7 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     expect(panel.get_by_role("article", name="Monthly").get_by_test_id("open-range-fill")).to_have_count(0)
     expect(panel.get_by_text("USDT", exact=True)).to_be_visible()
     assert not re.search(r"live|confirmed", daily.inner_text(), re.I)
-    expect(panel.locator("svg, [role=tooltip], .wave-track")).to_have_count(0)
+    expect(panel.locator("svg, [role=tooltip]")).to_have_count(0)
     expect(panel).to_have_css("border-top-width", "1px")
     expect(panel).to_have_css("border-top-left-radius", "15px")
     expect(opening).to_have_css("border-top-width", "0px")

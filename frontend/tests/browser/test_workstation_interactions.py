@@ -47,7 +47,7 @@ def test_mobile_navigation_focus_and_resize_during_close(page, site):
     expect(skip).to_be_focused()
     page.keyboard.press("Tab")
     expect(trigger).to_be_focused()
-    expect(trigger).to_have_css("outline-color", "rgb(233, 233, 233)")
+    expect(trigger).to_have_css("outline-color", "rgb(138, 138, 138)")
     expect(trigger).to_have_css("outline-style", "solid")
     page.keyboard.press("Enter")
     drawer = page.get_by_role("dialog", name="Navigation")
@@ -105,3 +105,16 @@ def test_route_aliases_keep_canonical_sidebar_selection(page, site, alias, canon
     page.goto(site + alias)
     expect(page).to_have_url(re.compile(re.escape(site + canonical) + r"(?:\?.*)?$"))
     expect(page.get_by_role("navigation").get_by_role("link", name=label, exact=True)).to_have_attribute("aria-current", "page")
+
+
+def test_market_sync_verifies_in_background_without_a_status_panel(page, site):
+    with page.expect_response(lambda response: response.request.method == "POST"
+                              and "/api/market/synchronization?verify=true" in response.url) as verification:
+        page.goto(site + "/analysis?instrument=global%3ANASDAQ%3AAAPL")
+    assert verification.value.ok
+    expect(page.get_by_role("heading", name="Technical Analysis", exact=True)).to_be_visible()
+    expect(page.get_by_role("region", name="Market sync")).to_have_count(0)
+    expect(page.get_by_role("progressbar", name="Market synchronization")).to_have_count(0)
+    summary = page.request.get(site + "/api/market/synchronization?summary=true")
+    assert summary.ok
+    assert {"total", "ready", "pending", "running"} <= summary.json()["progress"].keys()

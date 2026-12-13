@@ -86,10 +86,10 @@ const NO_RANGE_LEVELS: RangeLevel[] = [];
 const NO_CANDLES: Candle[] = [];
 
 const CHART_COLORS = {
-  background: tokens.colors.bg,
-  border: tokens.chart.separator,
+  background: tokens.chart.background,
+  border: tokens.chart.border,
   grid: tokens.chart.grid,
-  text: tokens.colors.muted,
+  text: tokens.chart.axisText,
   priceReference: tokens.chart.seriesBlue,
   candleUp: tokens.chart.candleUp,
   candleDown: tokens.chart.candleDown,
@@ -499,8 +499,8 @@ export function PriceChart({
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.background },
-        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.background },
+        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
+        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
       },
     });
 

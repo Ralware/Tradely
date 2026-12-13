@@ -4,8 +4,7 @@
   overscroll-behavior-y: contain;
 }
 
-.analytics-workspace,
-.analytics-sync-status {
+.analytics-workspace {
   width: min(100%, 1360px);
   margin-inline: auto;
 }
@@ -17,8 +16,6 @@
   gap: 12px;
   container-type: inline-size;
 }
-
-.analytics-sync-status { margin-top: 12px; }
 
 .analytics-instrument,
 .analytics-section,
@@ -353,9 +350,9 @@
   min-height: 220px;
   margin-top: 6px;
   overflow: hidden;
-  border: 1px solid theme('colors.terminal.border');
+  border: 1px solid theme('colors.chart.border');
   border-radius: var(--radius-chart);
-  background: theme('colors.terminal.bg');
+  background: theme('colors.chart.panel');
 }
 
 .comparison-currency { @apply ml-auto flex flex-wrap gap-x-2 text-xs text-terminal-muted; }

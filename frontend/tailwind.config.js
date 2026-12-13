@@ -4,7 +4,7 @@ import tokens from './src/styles/tokens.json' with { type: 'json' };
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: { extend: {
-    colors: { terminal: tokens.colors },
+    colors: { terminal: tokens.colors, chart: tokens.chart },
     borderRadius: tokens.radius,
     spacing: tokens.spacing,
     fontFamily: tokens.fontFamily,

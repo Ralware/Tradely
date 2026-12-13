@@ -6,6 +6,7 @@ import type { Instrument, InstrumentCandidate } from '../../types/api';
 import { cn } from '../../utils/format';
 import { AnchoredPopover, revealPopoverOption } from '../common/AnchoredPopover';
 import { Icon } from '../common/Icon';
+import { InstrumentOption } from './InstrumentOption';
 
 type SelectableInstrument = Instrument | InstrumentCandidate;
 
@@ -186,7 +187,7 @@ export function InstrumentSearch({
         autoFocus={autoFocus}
         disabled={disabled}
         className={cn(
-          'control h-8 pl-7 pr-2',
+          'control instrument-query h-8 pl-7 pr-2',
           inputClassName,
         )}
       />
@@ -216,13 +217,14 @@ export function InstrumentSearch({
                 {search.result?.message ?? 'Multiple Supported Instruments Found'}
               </p>
               {rows.map((candidate, index) => (
-                <CandidateRow
+                <InstrumentOption
                   key={candidate.instrument_id}
                   id={`${listboxId}-option-${candidate.instrument_id}`}
-                  candidate={candidate}
+                  listing={candidate}
                   disabled={selecting}
                   active={index === activeIndex}
-                  onChoose={() => void choose(candidate)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void choose(candidate)}
                 />
               ))}
             </>
@@ -236,59 +238,18 @@ export function InstrumentSearch({
             </p>
           ) : rows.length > 0 ? (
             rows.map((candidate, index) => (
-              <CandidateRow
+              <InstrumentOption
                 key={candidate.instrument_id}
                 id={`${listboxId}-option-${candidate.instrument_id}`}
-                candidate={candidate}
+                listing={candidate}
                 disabled={selecting}
-                primary={candidate.instrument_id === search.result?.instrument?.instrument_id}
                 active={index === activeIndex}
-                onChoose={() => void choose(candidate)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void choose(candidate)}
               />
             ))
           ) : null}
         </AnchoredPopover>
     </div>
-  );
-}
-
-function CandidateRow({
-  candidate,
-  primary = false,
-  disabled,
-  active = false,
-  id,
-  onChoose,
-}: {
-  candidate: InstrumentCandidate | Instrument;
-  primary?: boolean;
-  disabled: boolean;
-  active?: boolean;
-  id?: string;
-  onChoose: () => void;
-}) {
-  return (
-    <button
-      id={id}
-      type="button"
-      tabIndex={-1}
-      role="option"
-      aria-selected={active}
-      disabled={disabled}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onChoose}
-      className={cn(
-        'flex min-h-8 w-full items-center justify-between gap-2 rounded-control px-2 py-1 text-left hover:bg-terminal-hover disabled:opacity-60',
-        (primary || active) && 'bg-terminal-selected',
-      )}
-    >
-      <span className="min-w-0">
-        <span className="flex items-baseline gap-1.5">
-          <span className="text-xs font-semibold text-terminal-text">{candidate.symbol}</span>
-          <span className="truncate text-2xs text-terminal-muted">{candidate.name}</span>
-        </span>
-      </span>
-      {primary ? <span className="text-2xs text-terminal-accent">Best Match</span> : null}
-    </button>
   );
 }

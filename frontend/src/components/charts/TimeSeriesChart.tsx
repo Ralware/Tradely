@@ -173,7 +173,7 @@ export function TimeSeriesChart({
                 x2="100"
                 y1={y(baseline)}
                 y2={y(baseline)}
-                stroke={tokens.colors.borderStrong}
+                stroke={tokens.chart.crosshair}
                 strokeWidth="1"
                 strokeDasharray="3 3"
                 vectorEffect="non-scaling-stroke"
@@ -213,7 +213,7 @@ export function TimeSeriesChart({
           </svg>
 
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-end">
-            <span ref={tooltipRef} className="num rounded border border-terminal-border bg-terminal-surface2/95 px-2 py-0.5 text-2xs text-terminal-text">
+            <span ref={tooltipRef} className="num rounded border border-chart-border bg-chart-tooltip px-2 py-0.5 text-2xs text-terminal-text">
               {shortDate(last.timestamp)} · {valueFormatter(last.value)}
             </span>
           </div>
@@ -223,7 +223,7 @@ export function TimeSeriesChart({
           {ticks.map((tick) => (
             <span
               key={tick.position}
-              className="num absolute right-0 -translate-y-1/2 text-2xs text-terminal-muted"
+              className="num absolute right-0 -translate-y-1/2 text-2xs text-chart-axisText"
               style={{ top: `${tick.position}%` }}
             >
               {valueFormatter(tick.value)}
@@ -231,7 +231,7 @@ export function TimeSeriesChart({
           ))}
         </div>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between pr-14 text-2xs text-terminal-muted">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between pr-14 text-2xs text-chart-axisText">
           <span>{shortDate(valid[0].timestamp)}</span>
           <span>{shortDate(valid[Math.floor(valid.length / 2)].timestamp)}</span>
           <span>{shortDate(last.timestamp)}</span>
