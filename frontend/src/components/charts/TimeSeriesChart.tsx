@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { PointerEvent } from 'react';
 import { clamp } from '../../utils/format';
 import { EmptyState } from '../common/States';
+import tokens from '../../styles/tokens.json';
 
 export interface TimeSeriesPoint {
   timestamp: string;
@@ -138,101 +139,103 @@ export function TimeSeriesChart({
   }
 
   return (
-    <div
-      className="relative w-full select-none"
-      style={{ height }}
-      role="img"
-      aria-label={ariaLabel}
-      onPointerMove={handleMove}
-      onPointerLeave={handleLeave}
-    >
-      <div className="absolute inset-y-0 left-0 right-14">
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className="h-full w-full overflow-visible"
-        >
-          {ticks.map((tick) => (
-            <line
-              key={tick.position}
-              x1="0"
-              x2="100"
-              y1={tick.position}
-              y2={tick.position}
-              stroke="#161616"
-              strokeWidth="1"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
+    <div className="workstation-chart-surface workstation-chart-surface--inset">
+      <div
+        className="relative w-full select-none"
+        style={{ height }}
+        role="img"
+        aria-label={ariaLabel}
+        onPointerMove={handleMove}
+        onPointerLeave={handleLeave}
+      >
+        <div className="absolute inset-y-0 left-0 right-14">
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="h-full w-full overflow-visible"
+          >
+            {ticks.map((tick) => (
+              <line
+                key={tick.position}
+                x1="0"
+                x2="100"
+                y1={tick.position}
+                y2={tick.position}
+                stroke={tokens.chart.grid}
+                strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
 
-          {baseline !== undefined ? (
+            {baseline !== undefined ? (
+              <line
+                x1="0"
+                x2="100"
+                y1={y(baseline)}
+                y2={y(baseline)}
+                stroke={tokens.colors.borderStrong}
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+
+            <path
+              d={line}
+              fill="none"
+              stroke={color}
+              strokeWidth="1.6"
+              vectorEffect="non-scaling-stroke"
+              strokeLinejoin="round"
+            />
             <line
+              ref={crosshairRef}
               x1="0"
-              x2="100"
-              y1={y(baseline)}
-              y2={y(baseline)}
-              stroke="#3a3a3a"
+              x2="0"
+              y1="0"
+              y2="100"
+              stroke={tokens.chart.crosshair}
               strokeWidth="1"
               strokeDasharray="3 3"
               vectorEffect="non-scaling-stroke"
+              opacity="0"
             />
-          ) : null}
+          </svg>
+          <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+            <circle
+              ref={markerRef}
+              cx="0"
+              cy="0"
+              r="3"
+              fill={color}
+              opacity="0"
+            />
+          </svg>
 
-          <path
-            d={line}
-            fill="none"
-            stroke={color}
-            strokeWidth="1.6"
-            vectorEffect="non-scaling-stroke"
-            strokeLinejoin="round"
-          />
-          <line
-            ref={crosshairRef}
-            x1="0"
-            x2="0"
-            y1="0"
-            y2="100"
-            stroke="#6b6b6b"
-            strokeWidth="1"
-            strokeDasharray="3 3"
-            vectorEffect="non-scaling-stroke"
-            opacity="0"
-          />
-        </svg>
-        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
-          <circle
-            ref={markerRef}
-            cx="0"
-            cy="0"
-            r="3"
-            fill={color}
-            opacity="0"
-          />
-        </svg>
-
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-end">
-          <span ref={tooltipRef} className="num rounded border border-terminal-border bg-terminal-panelAlt/95 px-2 py-0.5 text-2xs text-terminal-text">
-            {shortDate(last.timestamp)} · {valueFormatter(last.value)}
-          </span>
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-end">
+            <span ref={tooltipRef} className="num rounded border border-terminal-border bg-terminal-surface2/95 px-2 py-0.5 text-2xs text-terminal-text">
+              {shortDate(last.timestamp)} · {valueFormatter(last.value)}
+            </span>
+          </div>
         </div>
-      </div>
 
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-14">
-        {ticks.map((tick) => (
-          <span
-            key={tick.position}
-            className="num absolute right-0 -translate-y-1/2 text-2xs text-terminal-muted"
-            style={{ top: `${tick.position}%` }}
-          >
-            {valueFormatter(tick.value)}
-          </span>
-        ))}
-      </div>
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-14">
+          {ticks.map((tick) => (
+            <span
+              key={tick.position}
+              className="num absolute right-0 -translate-y-1/2 text-2xs text-terminal-muted"
+              style={{ top: `${tick.position}%` }}
+            >
+              {valueFormatter(tick.value)}
+            </span>
+          ))}
+        </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between pr-14 text-2xs text-terminal-muted">
-        <span>{shortDate(valid[0].timestamp)}</span>
-        <span>{shortDate(valid[Math.floor(valid.length / 2)].timestamp)}</span>
-        <span>{shortDate(last.timestamp)}</span>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between pr-14 text-2xs text-terminal-muted">
+          <span>{shortDate(valid[0].timestamp)}</span>
+          <span>{shortDate(valid[Math.floor(valid.length / 2)].timestamp)}</span>
+          <span>{shortDate(last.timestamp)}</span>
+        </div>
       </div>
     </div>
   );

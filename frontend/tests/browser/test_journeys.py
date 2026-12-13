@@ -283,20 +283,22 @@ def test_backup_create_verify_and_restore_browser_api(page, site):
     page.goto(site)
     expect(page.get_by_role("row", name="Open analysis for MSFT")).to_be_visible()
 
-def test_five_portfolio_cards_reflow_on_mobile(page, site):
+def test_portfolio_metric_groups_reflow_on_mobile(page, site):
     page.goto(site + "/portfolio")
     overview = page.get_by_role("region", name="Portfolio performance")
-    cards = overview.locator(":scope > div")
-    expect(cards).to_have_count(5)
+    groups = overview.locator(".workstation-metric-group")
+    expect(groups).to_have_count(2)
+    metrics = groups.locator(":scope > div")
+    expect(metrics).to_have_count(5)
     for index, label in enumerate(["Indian", "International", "Crypto", "Total Trades Taken", "Combined Profit Factor"]):
-        expect(cards.nth(index).get_by_text(label, exact=True)).to_be_visible()
+        expect(metrics.nth(index).get_by_text(label, exact=True)).to_be_visible()
     def boxes():
-        return [card.bounding_box() for card in cards.all()]
+        return [metric.bounding_box() for metric in metrics.all()]
     desktop = boxes()
     assert len({box["y"] for box in desktop}) == 1
     page.set_viewport_size({"width": 390, "height": 844})
     mobile = boxes()
-    assert len({box["y"] for box in mobile}) == 5
+    assert len({box["y"] for box in mobile}) == 3
     assert all(box["x"] + box["width"] <= 390 for box in mobile)
 
 @pytest.mark.parametrize("status,value,display,color", [
@@ -311,7 +313,7 @@ def test_combined_factor_presentation(page, site, status, value, display, color)
     page.route("**/api/portfolio/snapshot*", lambda route: route.fulfill(json={"positions": [], "summary": summary}))
     page.goto(site + "/portfolio")
     overview = page.get_by_role("region", name="Portfolio performance")
-    factor = overview.locator(":scope > div").filter(has_text="Combined Profit Factor").locator(".num")
+    factor = overview.locator(".workstation-metric-group > div").filter(has_text="Combined Profit Factor").locator(".num")
     expect(factor).to_have_text(display)
     expect(factor).to_have_class(re.compile(f"text-terminal-{color}"))
 
@@ -605,7 +607,7 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     assert not re.search(r"live|confirmed", daily.inner_text(), re.I)
     expect(panel.locator("svg, [role=tooltip], .wave-track")).to_have_count(0)
     expect(panel).to_have_css("border-top-width", "1px")
-    expect(panel).to_have_css("border-top-left-radius", "6px")
+    expect(panel).to_have_css("border-top-left-radius", "15px")
     expect(opening).to_have_css("border-top-width", "0px")
     expect(opening).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     track = daily.get_by_test_id("daily-range-track")

@@ -24,8 +24,7 @@ const hiddenCandle = (point: CandlePoint): CandlePoint => ({
 const toClose = (point: CandlePoint): SingleValueData<UTCTimestamp> => ({ time: point.time, value: point.close });
 const nativeOptions = { priceLineVisible: false, lastValueVisible: false } as const;
 const priceOptions = { ...nativeOptions, crosshairMarkerVisible: false, lineWidth: 2 } as const;
-const blueFill = 'rgba(22, 133, 255, 0.16)';
-const whiteFill = 'rgba(245, 245, 245, 0.10)';
+const { seriesBlue, seriesUpFill, seriesDownFill } = tokens.chart;
 
 interface AlternateSeries {
   setData(points: CandlePoint[]): void;
@@ -158,14 +157,15 @@ export class ChartDisplay {
           upColor: this.colors.up, downColor: this.colors.down }),
         (point: CandlePoint): BarData<UTCTimestamp> => ({ ...point }));
       case 'line':
-        return projectSeries(chart, chart.addSeries(LineSeries, { ...priceOptions, color: tokens.colors.accent }), toClose);
+        return projectSeries(chart, chart.addSeries(LineSeries, { ...priceOptions, color: seriesBlue }), toClose);
       case 'area':
         return projectSeries(chart, chart.addSeries(AreaSeries, { ...priceOptions,
-          lineColor: tokens.colors.accent, topColor: blueFill, bottomColor: blueFill }), toClose);
+          lineColor: seriesBlue, topColor: seriesUpFill, bottomColor: seriesUpFill }), toClose);
       case 'baseline': {
         const series = chart.addSeries(BaselineSeries, { ...priceOptions,
           topLineColor: this.colors.up, bottomLineColor: this.colors.down,
-          topFillColor1: blueFill, topFillColor2: blueFill, bottomFillColor1: whiteFill, bottomFillColor2: whiteFill,
+          topFillColor1: seriesUpFill, topFillColor2: seriesUpFill,
+          bottomFillColor1: seriesDownFill, bottomFillColor2: seriesDownFill,
         });
         this.baseline = series;
         return projectSeries(chart, series, toClose);

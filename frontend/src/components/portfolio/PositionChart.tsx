@@ -124,5 +124,5 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
   if (!hasCandles) {
     return <EmptyState title="No Price History" description="Candles are unavailable for this instrument." icon="chart" />;
   }
-  return <div ref={containerRef} style={{ height }} className="w-full" aria-label="Price Chart" />;
+  return <div ref={containerRef} style={{ height }} className="workstation-chart-surface w-full" aria-label="Price Chart" />;
 }

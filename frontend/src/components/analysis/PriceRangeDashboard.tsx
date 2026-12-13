@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SelectedQuote } from '../../contexts/SelectedInstrumentContext';
 import type { Market, OpenComparison, OpenPeriod, OpenPeriodName } from '../../types/api';
 import { formatNumber, formatPercent, formatSignedFixed } from '../../utils/format';
@@ -177,7 +177,7 @@ export function PriceRangeDashboard({ instrumentId, market, currency, digits, on
     try { localStorage.setItem('tradely.range-overlays', JSON.stringify(next)); } catch { /* Keep the session preference. */ }
   }
   const number = (value: number | null) => value == null ? '—' : formatNumber(value, digits);
-  return <section className="open-comparison panel-surface" aria-labelledby="open-comparison-title">
+  return <section className="open-comparison" aria-labelledby="open-comparison-title">
     <header className="comparison-heading">
       <h2 id="open-comparison-title">Open Price Comparison</h2>
       <div className="comparison-currency">
@@ -212,10 +212,9 @@ export function PriceRangeDashboard({ instrumentId, market, currency, digits, on
               {(direction === 'above' || direction === 'below') && opening !== null && <span
                 className="comparison-fill" data-testid="open-range-fill" aria-hidden="true"
                 style={{
-                  '--comparison-open': `${opening * 100}%`,
                   left: `${geometry.left * 100}%`,
                   width: `${geometry.width * 100}%`,
-                } as CSSProperties}
+                }}
               />}
               {opening !== null && <OpeningMarker position={opening} label={`Open ${number(value.open)}`} />}
               {opening === null && <span className="comparison-open-label">Open {number(value?.open ?? null)}</span>}
@@ -230,7 +229,7 @@ export function PriceRangeDashboard({ instrumentId, market, currency, digits, on
                 ? ` · ${value.freshness_status.replaceAll('_', ' ')}` : '')}
               {value?.outside_range && ' · Quote outside observed range'}
             </span>
-            <button type="button" className="comparison-overlay" onClick={() => toggle(name)}
+            <button type="button" className="analytics-toggle ml-auto" onClick={() => toggle(name)}
               aria-label={`Overlay ${titles[name].toLowerCase()} high and low`} aria-pressed={overlays.includes(name)}>
               Overlay
             </button>

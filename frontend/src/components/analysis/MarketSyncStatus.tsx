@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Select } from '../common/Select';
+import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { WaveProgress } from '../ui/WaveProgress';
 import { apiRequest } from '../../services/api';
@@ -151,7 +152,7 @@ export function MarketSyncStatus() {
   const validHistory = Number.isInteger(requested) && requested >= 1 && requested <= 3650;
   const count = status?.series.reduce((total, series) => total + series.candle_count, 0) ?? 0;
   return (
-    <section aria-label="Market sync" className="panel-surface min-w-0 px-2 py-1 text-xs text-terminal-muted">
+    <section aria-label="Market sync" className="panel-surface min-w-0 px-3 py-1 text-xs text-terminal-muted">
       <button type="button" className="flex min-h-6 w-full items-center gap-1.5 text-left"
         aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
         <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
@@ -166,16 +167,13 @@ export function MarketSyncStatus() {
           <div className="flex flex-wrap items-center gap-2">
             <span>{status.watchlist_count} instruments · {count.toLocaleString()} stored bars · {(status.database_bytes / 1_048_576).toFixed(1)} MiB</span>
             <span>· {status.stream.connections} live Binance connections</span>
-            <button
-              className="rounded border border-terminal-border px-2 py-1 text-terminal-text disabled:opacity-50"
-              type="button" disabled={submitting} onClick={() => void synchronize()}
-            >
+            <Button disabled={submitting} onClick={() => void synchronize()}>
               {submitting ? 'Queuing…' : 'Synchronize watchlist'}
-            </button>
-            {(progress?.failed || progress?.rate_limited) ? <button type="button" disabled={submitting}
-              className="comparison-overlay" onClick={() => void synchronize({ retryFailed: true })}>
+            </Button>
+            {(progress?.failed || progress?.rate_limited) ? <Button disabled={submitting}
+              onClick={() => void synchronize({ retryFailed: true })}>
               Retry failed series
-            </button> : null}
+            </Button> : null}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Select value={selectionId} aria-label="Series to synchronize" placeholder="Select a series"
@@ -183,31 +181,27 @@ export function MarketSyncStatus() {
               options={status.series.map((row) => ({ value: String(row.id),
                 label: `${row.instrument_id.split(':').slice(1).join(':')} · ${row.timeframe}` }))}
               onChange={(event) => setSelectionId(event.target.value)} />
-            <button type="button" disabled={!selected || submitting} onClick={() => void synchronize({ series: selected })}
-              className="rounded border border-terminal-border px-2 py-1 text-terminal-text disabled:opacity-50">
+            <Button disabled={!selected || submitting} onClick={() => void synchronize({ series: selected })}>
               Synchronize series
-            </button>
-            <button type="button" disabled={!selected || submitting} onClick={() => void synchronize({ series: selected, allIntervals: true })}
-              className="rounded border border-terminal-border px-2 py-1 text-terminal-text disabled:opacity-50">
+            </Button>
+            <Button disabled={!selected || submitting} onClick={() => void synchronize({ series: selected, allIntervals: true })}>
               Synchronize instrument
-            </button>
-            <button type="button" disabled={!selected || submitting} onClick={() => void synchronize({ series: selected, rebuild: true })}
-              className="rounded border border-terminal-border px-2 py-1 text-terminal-text disabled:opacity-50">
+            </Button>
+            <Button disabled={!selected || submitting} onClick={() => void synchronize({ series: selected, rebuild: true })}>
               Rebuild series
-            </button>
+            </Button>
           </div>
           {selected && <div className="mt-2 flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1">
               History days
               <input type="number" min="1" max="3650" step="1" value={historyDays}
                 onChange={(event) => setHistoryDays(event.target.value)}
-                className="w-20 rounded border border-terminal-border bg-terminal-panel px-2 py-1 text-terminal-text" />
+                className="control !w-20" />
             </label>
-            <button type="button" disabled={!validHistory || submitting}
-              onClick={() => void synchronize({ series: selected, days: requested })}
-              className="rounded border border-terminal-border px-2 py-1 text-terminal-text disabled:opacity-50">
+            <Button disabled={!validHistory || submitting}
+              onClick={() => void synchronize({ series: selected, days: requested })}>
               Extend history
-            </button>
+            </Button>
           </div>}
           <p className="mt-2">
             {progress?.pending ?? 0} pending · {progress?.running ?? 0} active · {progress?.failed ?? 0} failed · {progress?.rate_limited ?? 0} rate limited
@@ -216,24 +210,24 @@ export function MarketSyncStatus() {
             `${name}: ${provider.requests} requests, ${provider.rate_limits} throttled`).join(' · ')}</p>
           <p>{(status.metrics.candles.downloaded_observations ?? 0).toLocaleString()} provider observations received this run</p>
           {error && <p role="alert" className="mt-1 text-terminal-red">{error}</p>}
-          <div className="mt-2 max-h-60 overflow-auto">
-            <table className="w-full text-left">
+          <div className="analytics-table-scroll max-h-60" tabIndex={0} aria-label="Market synchronization results">
+            <table className="analytics-data-table num">
               <thead><tr>
                 <th>Instrument</th><th>Interval</th><th>Status</th><th>Bars</th>
                 <th>Earliest candle</th><th>Latest close</th><th>Last sync</th>
               </tr></thead>
               <tbody>
                 {status.required.map((series) => (
-                  <tr key={`${series.instrument_id}:${series.timeframe}`} className="border-t border-terminal-border">
-                    <td className="whitespace-nowrap pr-2">{series.instrument_id.split(':').slice(1).join(':')}</td>
-                    <td className="pr-2">{series.timeframe}</td>
-                    <td className="pr-2" tabIndex={0} data-tooltip={series.last_error ?? series.provider_id}>
+                  <tr key={`${series.instrument_id}:${series.timeframe}`}>
+                    <td>{series.instrument_id.split(':').slice(1).join(':')}</td>
+                    <td>{series.timeframe}</td>
+                    <td tabIndex={0} data-tooltip={series.last_error ?? series.provider_id}>
                       {series.status}{series.history_available && series.freshness === 'stale' ? ' · cached' : ''}
                     </td>
-                    <td className="pr-2">{(series.candle_count ?? 0).toLocaleString()}</td>
-                    <td className="whitespace-nowrap pr-2">{iso(series.earliest_candle)}</td>
-                    <td className="whitespace-nowrap pr-2">{iso(series.latest_completed_close)}</td>
-                    <td className="whitespace-nowrap">{series.last_success ? new Date(series.last_success).toLocaleString() : '—'}</td>
+                    <td>{(series.candle_count ?? 0).toLocaleString()}</td>
+                    <td>{iso(series.earliest_candle)}</td>
+                    <td>{iso(series.latest_completed_close)}</td>
+                    <td>{series.last_success ? new Date(series.last_success).toLocaleString() : '—'}</td>
                   </tr>
                 ))}
               </tbody>

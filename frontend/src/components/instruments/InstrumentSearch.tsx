@@ -186,8 +186,7 @@ export function InstrumentSearch({
         autoFocus={autoFocus}
         disabled={disabled}
         className={cn(
-          'interaction-surface h-7 w-full rounded border border-terminal-border bg-terminal-input pl-7 pr-2 text-xs text-terminal-text',
-          'placeholder:text-terminal-muted/70 focus:border-terminal-accent focus:outline-none',
+          'control h-8 pl-7 pr-2',
           inputClassName,
         )}
       />
@@ -203,7 +202,7 @@ export function InstrumentSearch({
           id={listboxId}
           role="listbox"
           aria-label="Instrument search results"
-          className="floating-menu p-0"
+          className="floating-menu"
           onMouseDown={event => event.preventDefault()}
         >
           {resolutionError ? <p role="alert" className="px-2 py-1.5 text-2xs text-terminal-red">{resolutionError}</p> : null}
@@ -279,7 +278,7 @@ function CandidateRow({
       onMouseDown={(event) => event.preventDefault()}
       onClick={onChoose}
       className={cn(
-        'flex w-full items-center justify-between gap-2 px-2 py-1 text-left hover:bg-terminal-hover disabled:opacity-60',
+        'flex min-h-8 w-full items-center justify-between gap-2 rounded-control px-2 py-1 text-left hover:bg-terminal-hover disabled:opacity-60',
         (primary || active) && 'bg-terminal-selected',
       )}
     >

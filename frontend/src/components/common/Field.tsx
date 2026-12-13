@@ -35,7 +35,7 @@ export function Field({ label, htmlFor, hint, error, children, className }: Fiel
     <div className={cn('min-w-0', className)}>
       <label
         htmlFor={htmlFor}
-        className="mb-1 block text-2xs font-medium text-terminal-muted"
+        className="field-label"
       >
         {label}
       </label>

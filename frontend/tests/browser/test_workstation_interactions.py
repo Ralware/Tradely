@@ -47,6 +47,8 @@ def test_mobile_navigation_focus_and_resize_during_close(page, site):
     expect(skip).to_be_focused()
     page.keyboard.press("Tab")
     expect(trigger).to_be_focused()
+    expect(trigger).to_have_css("outline-color", "rgb(233, 233, 233)")
+    expect(trigger).to_have_css("outline-style", "solid")
     page.keyboard.press("Enter")
     drawer = page.get_by_role("dialog", name="Navigation")
     expect(drawer.get_by_role("link", name="Watchlist")).to_be_focused()

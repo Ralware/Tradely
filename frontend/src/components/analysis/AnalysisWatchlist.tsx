@@ -138,7 +138,7 @@ export function AnalysisWatchlist({
             aria-label="Add Instrument"
             className={cn(
               'flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text',
-              addOpen && 'bg-terminal-accentSoft text-terminal-accent',
+              addOpen && 'bg-[image:var(--surface-selected)] text-terminal-accent',
             )}
           >
             <Icon name="plus" size={13} />
@@ -220,7 +220,7 @@ export function AnalysisWatchlist({
             return (
               <div key={key} className={cn(
                 'group flex min-w-0 items-center gap-0.5 border-b border-l-2 border-b-terminal-border pr-1 transition-colors',
-                isSelected ? 'border-l-terminal-accent bg-terminal-selected' : 'border-l-transparent hover:bg-terminal-hover',
+                isSelected ? 'border-l-terminal-accent bg-[image:var(--surface-selected)]' : 'border-l-transparent hover:bg-terminal-hover',
               )}>
                 <button type="button" aria-label={`Open analysis for ${item.symbol}`}
                   aria-description={['Last price ' + formatNumber(quote?.price, digits),

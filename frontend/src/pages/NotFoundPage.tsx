@@ -9,7 +9,7 @@ export function NotFoundPage() {
         <p className="text-xs text-terminal-muted">
           Check the address or return to your watchlist.
         </p>
-        <Link to="/" className="interaction-surface rounded bg-terminal-accent px-3 py-1.5 text-xs font-semibold text-black hover:bg-terminal-accentHover">
+        <Link to="/" className="interaction-surface rounded-control bg-terminal-accent px-3 py-1.5 text-xs font-semibold text-terminal-accentInk hover:bg-terminal-accentHover">
           Back to Watchlist
         </Link>
       </div>

@@ -15,6 +15,7 @@ import { AnchoredPopover } from '../common/AnchoredPopover';
 import { EmptyState } from '../common/States';
 import { Sparkline } from '../charts/Sparkline';
 import { quoteDayChange, quoteDayChangePct } from '../../utils/quotes';
+import tokens from '../../styles/tokens.json';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -130,15 +131,15 @@ export function WatchlistTable({
             onSort(column);
           }}
           className={cn(
-            'inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent',
-            active ? 'text-terminal-text' : 'text-terminal-muted',
+            'watchlist-sort',
+            active && 'watchlist-sort--active',
           )}
         >
           {label}
           <Icon
             name={direction === 'asc' ? 'chevronUp' : direction === 'desc' ? 'chevronDown' : 'sort'}
             size={11}
-            className={active ? 'text-terminal-accent' : 'text-terminal-muted/60'}
+            className={active ? 'text-terminal-accent' : 'text-terminal-faint'}
           />
         </button>
       </th>
@@ -169,7 +170,7 @@ export function WatchlistTable({
             <col className="w-10" />
           </colgroup>
           <thead>
-            <tr className="select-none border-b border-terminal-border text-left text-2xs font-medium text-terminal-muted">
+            <tr className="select-none text-left">
               <th className="py-2.5 pl-3 pr-4">Symbol</th>
               {renderSortHeader('price', 'Last')}
               {renderSortHeader('change', '24Hr Change')}
@@ -180,7 +181,7 @@ export function WatchlistTable({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-terminal-borderSoft">
+          <tbody>
             {rows.map(({ item, key, quote }) => {
               const dayChange = quoteDayChange(quote);
               const dayChangePct = quoteDayChangePct(quote);
@@ -199,7 +200,7 @@ export function WatchlistTable({
                       onRowClick?.(item);
                     }
                   }}
-                  className="cursor-pointer transition-colors hover:bg-terminal-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-terminal-accent"
+                  className="cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-terminal-accent"
                   onClick={() => onRowClick?.(item)}
                 >
                   <td className="py-1.5 pl-3 pr-4">
@@ -211,19 +212,19 @@ export function WatchlistTable({
                     </p>
                   </td>
 
-                  <td className="num whitespace-nowrap py-1.5 pr-4 text-right font-mono font-medium text-terminal-text">
+                  <td className="num py-1.5 pr-4 text-right font-medium text-terminal-text">
                     {formatPrice(quote?.price)}
                     <span className="ml-1 inline-block w-7 text-2xs font-normal text-terminal-muted">{quote?.currency}</span>
                   </td>
 
                   <td
-                    className={`num whitespace-nowrap py-1.5 pr-4 text-right font-mono font-medium ${toneClass(dayChange)}`}
+                    className={`num py-1.5 pr-4 text-right font-medium ${toneClass(dayChange)}`}
                   >
                     {formatSignedChange(dayChange)}
                   </td>
 
                   <td
-                    className={`num whitespace-nowrap py-1.5 pr-4 text-right font-mono font-medium ${toneClass(dayChangePct)}`}
+                    className={`num py-1.5 pr-4 text-right font-medium ${toneClass(dayChangePct)}`}
                   >
                     {formatPercent(dayChangePct, 2, true)}
                   </td>
@@ -234,7 +235,7 @@ export function WatchlistTable({
                         values={sparkData}
                         height={28}
                         className="w-full"
-                        color={dayChangePct === null ? undefined : dayChangePct > 0 ? '#00C78A' : dayChangePct < 0 ? '#F04452' : '#A1A1AA'}
+                        color={dayChangePct === null ? undefined : dayChangePct > 0 ? tokens.colors.green : dayChangePct < 0 ? tokens.colors.red : tokens.colors.muted}
                       />
                     </div>
                   </td>
@@ -251,7 +252,7 @@ export function WatchlistTable({
                       aria-controls={menuKey === key ? menuId : undefined}
                       aria-expanded={menuKey === key}
                       disabled={isRemoving}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-surface2 hover:text-terminal-text aria-expanded:bg-terminal-surface2 aria-expanded:text-terminal-accent"
                     >
                       {isRemoving ? (
                         <span className="text-2xs">…</span>
@@ -307,7 +308,7 @@ export function WatchlistTable({
                 dismissMenu();
                 if (menuRow) onRowClick?.(menuRow.item);
               }}
-              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-terminal-text transition-colors hover:bg-terminal-hover"
+              className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs text-terminal-text transition-colors hover:bg-terminal-hover"
             >
               <Icon name="chart" size={12} />
               View Analysis
@@ -317,7 +318,7 @@ export function WatchlistTable({
                 dismissMenu();
                 if (menuRow) onSuperView(menuRow.item);
               }}
-              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-terminal-text hover:bg-terminal-hover">
+              className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs text-terminal-text transition-colors hover:bg-terminal-hover">
               <Icon name="chart" size={12} /> Open SuperView
             </button>}
             <button
@@ -327,7 +328,7 @@ export function WatchlistTable({
                 dismissMenu(true);
                 if (menuRow) onRemove(menuRow.item);
               }}
-              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-terminal-red transition-colors hover:bg-terminal-hover"
+              className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs text-terminal-red transition-colors hover:bg-terminal-hover"
             >
               <Icon name="trash" size={12} />
               Remove

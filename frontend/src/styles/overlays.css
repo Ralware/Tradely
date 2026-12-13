@@ -32,7 +32,7 @@
 }
 
 .dialog-motion[open]::backdrop {
-  background-color: rgb(0 0 0 / 75%);
+  background-color: theme('colors.terminal.bg' / 72%);
   pointer-events: auto;
   transition-duration: var(--motion-standard);
   transition-timing-function: var(--ease-enter);
@@ -86,7 +86,7 @@
 
 .interaction-surface:active:not(:disabled) {
   opacity: .86;
-  transition-duration: var(--motion-press);
+  transition-duration: var(--motion-fast);
 }
 
 @media (prefers-reduced-motion: reduce) {

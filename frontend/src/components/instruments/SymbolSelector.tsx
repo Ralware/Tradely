@@ -25,7 +25,7 @@ export function SymbolSelector({ symbol, onSelect, label = 'Select symbol' }: {
     queueMicrotask(() => trigger.current?.focus({ preventScroll: true }));
   }
   return <>
-    <button ref={trigger} type="button" className="workspace-symbol-trigger" aria-haspopup="dialog"
+    <button ref={trigger} type="button" className="workspace-symbol-trigger interaction-surface" aria-haspopup="dialog"
       aria-expanded={open} onClick={() => setOpen(true)}>
       {!symbol && <Icon name="search" size={14} />}
       <span>{symbol || label}</span>
@@ -122,7 +122,7 @@ function SymbolDialog({ onSelect, onClose }: { onSelect: (instrument: Instrument
         }
       }} />
     <div className="symbol-categories" aria-label="Markets">
-      {categories.map(item => <button key={item.value} type="button" aria-pressed={item.value === category}
+      {categories.map(item => <button key={item.value} type="button" className="interaction-surface" aria-pressed={item.value === category}
         onClick={() => { abortSelection(); setCategory(item.value); }}>{item.label}</button>)}
     </div>
     {(error || search.error || (!query.trim() && watchlist.error)) && <p role="alert">{error || search.error || watchlist.error}</p>}

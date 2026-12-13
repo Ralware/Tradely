@@ -161,14 +161,14 @@ export function WatchlistPage() {
         </Notice>
       ) : null}
 
-      <section className="panel-surface" aria-label="Tracked instruments">
+      <section className="panel-surface watchlist-panel" aria-label="Tracked instruments">
         <div className="workstation-toolbar">
           <label className="workstation-filter">
             <Icon name="search" size={14} aria-hidden="true" />
             <span className="sr-only">Filter watchlist</span>
             <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" />
           </label>
-          <span className="num text-xs text-terminal-muted" role="status">
+          <span className="num text-right text-2xs text-terminal-muted" role="status">
             {watchlist.refreshing ? 'Refreshing quotes and watchlist…' :
               watchlist.data ? `${displayedItems.length} of ${watchlistItems.length} instruments` : 'Tracked instruments'}
           </span>

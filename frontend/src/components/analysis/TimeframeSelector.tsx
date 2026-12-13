@@ -45,12 +45,7 @@ export function TimeframeSelector({
               onChange(options[target].id);
             }}
             onClick={() => onChange(option.id)}
-            className={cn(
-              'shrink-0 rounded-md px-2.5 py-1 text-xs transition-colors',
-              active
-                ? 'bg-terminal-selected font-medium text-white'
-                : 'text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text',
-            )}
+            className="shrink-0"
           >
             {compactTimeframe(option.id)}
           </button>

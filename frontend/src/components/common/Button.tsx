@@ -16,13 +16,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    'bg-terminal-accent text-terminal-bg border border-terminal-accent hover:bg-terminal-accentHover disabled:opacity-60',
+    'border border-terminal-accent bg-terminal-accent text-terminal-accentInk hover:bg-terminal-accentHover',
   secondary:
-    'bg-terminal-panel text-terminal-text border border-terminal-border hover:bg-terminal-hover hover:border-terminal-borderStrong disabled:opacity-60',
+    'border border-terminal-borderStrong bg-terminal-surface text-terminal-text hover:border-terminal-borderActive hover:bg-terminal-hover',
   ghost:
-    'bg-terminal-bg text-terminal-muted border border-transparent hover:text-terminal-text hover:bg-terminal-hover disabled:opacity-60',
+    'border border-transparent text-terminal-muted hover:bg-terminal-hover hover:text-terminal-text',
   danger:
-    'bg-terminal-bg text-terminal-red border border-terminal-negativeBorder hover:bg-terminal-hover hover:border-terminal-red disabled:opacity-60',
+    'border border-terminal-negativeBorder bg-terminal-surface text-terminal-red hover:border-terminal-red hover:bg-terminal-hover',
 };
 
 const sizes: Record<Size, string> = {
@@ -47,7 +47,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        'interaction-surface inline-flex items-center justify-center whitespace-nowrap rounded font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-terminal-accent focus-visible:ring-offset-2 focus-visible:ring-offset-terminal-bg disabled:cursor-not-allowed',
+        'interaction-surface inline-flex items-center justify-center whitespace-nowrap rounded-control font-semibold disabled:cursor-not-allowed',
         variants[variant],
         sizes[size],
         className,

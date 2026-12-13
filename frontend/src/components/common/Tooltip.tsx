@@ -80,7 +80,7 @@ export function TooltipLayer() {
 
   return <AnchoredPopover id={id} role="tooltip" open={Boolean(tip?.shown)} anchorElement={tip?.anchor}
     align="center" preferAbove preferRight={tip?.right} gap={6} maxWidth={280} interactive={false} onDismiss={() => clear.current()}
-    className="rounded-sm border border-terminal-borderStrong bg-terminal-panel px-2 py-1.5 text-2xs text-terminal-text">
+    className="floating-menu px-2 py-1.5 text-2xs">
     {tip?.text}
   </AnchoredPopover>;
 }

@@ -17,7 +17,7 @@ const MODES = [
   { value: 'spread', label: 'Price spread' },
 ];
 const WINDOWS = [{ value: '90', label: '3 months' }, { value: '180', label: '6 months' }, { value: '365', label: '1 year' }];
-const COLORS = [tokens.colors.accent, tokens.colors.amber];
+const COLORS = [tokens.colors.marketBlue, tokens.colors.amber];
 
 function calendarDay(date: string): BusinessDay {
   const [year, month, day] = date.split('-').map(Number);

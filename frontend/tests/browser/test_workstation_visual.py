@@ -62,18 +62,25 @@ def screenshot_pixels(page, points):
     }""", {"screenshot": screenshot, "points": points})
 
 
-@pytest.mark.parametrize("key,route,heading", ROUTES, ids=[row[0] for row in ROUTES])
+VISUAL_ROUTES = (*ROUTES, ("superview", "/superview", "SuperView"))
+
+
+@pytest.mark.parametrize("key,route,heading", VISUAL_ROUTES, ids=[row[0] for row in VISUAL_ROUTES])
 def test_workstation_visual_contract(page, site, key, route, heading):
     page.goto(site + route)
-    expect(page.get_by_role("heading", name=heading, exact=True).first).to_be_attached(timeout=15_000)
+    role = "region" if key == "superview" else "heading"
+    expect(page.get_by_role(role, name=heading, exact=True).first).to_be_attached(timeout=15_000)
     rail = page.locator(".workstation-sidebar")
     assert rail.bounding_box() == {"x": 0, "y": 0, "width": 56, "height": 850}
     main = page.get_by_role("main")
     assert main.bounding_box() == {"x": 56, "y": 0, "width": 1224, "height": 850}
-    # Sample the rendered surfaces well away from dynamic text, charts, and scrollbars.
-    points = [[6, 360], [55, 360], [900, 7]]
-    black, border = [0, 0, 0, 255], [32, 32, 32, 255]
-    assert screenshot_pixels(page, points) == [black, border, black]
+    assert screenshot_pixels(page, [[6, 360], [55, 360]]) == [[8, 8, 8, 255], [43, 43, 43, 255]]
+    workspace = main.locator(".workstation-route")
+    if key == "superview":
+        expect(workspace).to_have_css("background-color", "rgb(0, 0, 0)")
+        expect(workspace).to_have_css("background-image", "none")
+    else:
+        expect(workspace).to_have_css("background-image", re.compile(r"^radial-gradient\((?:ellipse )?75% 290px at 65% -100px"))
     if key == "analytics":
         plot = page.get_by_label("Price chart", exact=True)
         expect(plot.locator("canvas").first).to_be_visible()
@@ -86,14 +93,16 @@ def test_drawer_and_expanded_sidebar_visual_contract(page, site):
     rail.get_by_role("button", name="Expand sidebar").click()
     expect(rail).to_have_css("width", "208px")
     selected = rail.get_by_role("link", name="Watchlist", exact=True)
-    expect(selected).to_have_css("background-color", "rgb(20, 20, 20)")
-    assert screenshot_pixels(page, [[0, 76], [207, 360]]) == [[22, 133, 255, 255], [32, 32, 32, 255]]
+    expect(selected).to_have_css("background-color", "rgb(45, 45, 45)")
+    expect(selected).to_have_css("background-image", re.compile(r"^linear-gradient\(125deg"))
+    expect(selected).to_have_css("border-top-color", "rgb(119, 119, 119)")
+    assert screenshot_pixels(page, [[0, 76], [207, 360]]) == [[233, 233, 233, 255], [43, 43, 43, 255]]
     page.set_viewport_size({"width": 390, "height": 844})
     page.get_by_role("button", name="Open navigation").click()
     drawer = page.get_by_role("dialog", name="Navigation")
     expect(drawer).to_be_visible()
     assert drawer.bounding_box() == {"x": 0, "y": 0, "width": 256, "height": 844}
-    assert screenshot_pixels(page, [[6, 360], [255, 360]]) == [[0, 0, 0, 255], [41, 41, 41, 255]]
+    assert screenshot_pixels(page, [[6, 360], [255, 360]]) == [[8, 8, 8, 255], [69, 69, 69, 255]]
 
 
 def capture_populated_workspaces(page, site, output):

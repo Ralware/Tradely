@@ -3,7 +3,7 @@ import { workspaces } from './workspaces';
 export function WorkspaceLoading({ pathname }: { pathname: string }) {
   const label = workspaces.find(({ to }) => to === pathname)?.label ?? 'workspace';
   return (
-    <div className="app-page" role="status">
+    <div className="app-page workstation-loading" role="status">
       <span className="sr-only">Loading {label}</span>
       <div className="workstation-placeholder" aria-hidden="true" data-workspace={pathname.slice(1)}>
         <div className="skeleton-block workstation-placeholder-title" />

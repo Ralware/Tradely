@@ -34,7 +34,7 @@ export function DateField({ value, onChange, label, className }: {
   function move(date: Date) { focusDay.current = true; setFocused(date); }
   function select(date: Date) { onChange(dateKey(date)); setOpen(false); }
   return <div className="min-w-0">
-    <label htmlFor={id} className="mb-1 block text-2xs font-medium text-terminal-muted">{label}</label>
+    <label htmlFor={id} className="field-label">{label}</label>
     <button id={id} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${value || 'Choose date'}`} onClick={() => { setFocused(parseDate(value)); setOpen(true); }}
       className={cn('control flex items-center justify-between gap-3 num', className)}>
       <span>{value || 'Choose date'}</span><Icon name="calendar" size={13} />
@@ -56,7 +56,7 @@ export function DateField({ value, onChange, label, className }: {
           return <button key={key} data-date={key} type="button" aria-label={date.toLocaleDateString('en', { dateStyle: 'full' })}
             aria-pressed={key === value} aria-current={key === dateKey(new Date()) ? 'date' : undefined}
             tabIndex={index + 1 === focused.getDate() ? 0 : -1} data-calendar-focused={index + 1 === focused.getDate() || undefined}
-            className={cn('interaction-surface num h-8 rounded-sm text-xs hover:bg-terminal-hover', key === value ? 'bg-terminal-selected text-terminal-accent' : 'text-terminal-text')}
+            className={cn('interaction-surface num h-8 rounded-control border border-transparent text-xs hover:bg-terminal-hover', key === value ? 'border-terminal-borderActive bg-terminal-selected text-terminal-accent' : 'text-terminal-text')}
             onClick={() => select(date)} onKeyDown={event => {
               const deltas: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -date.getDay(), End: 6 - date.getDay() };
               if (event.key in deltas) { event.preventDefault(); move(new Date(year, month, index + 1 + deltas[event.key])); }

@@ -42,7 +42,7 @@ def test_wave_matches_ready_count_and_respects_animation_lifecycle(page, site):
     expect(fill).to_have_css("color", "rgb(255, 255, 255)")
     assert abs(float(fill.evaluate("node => parseFloat(node.style.width)")) - 100/3) < .01
     assert 32 <= region.bounding_box()["height"] <= 44
-    assert wave.evaluate("node => getComputedStyle(node, '::before').backgroundColor") == "rgb(41, 44, 48)"
+    assert wave.evaluate("node => getComputedStyle(node, '::before').backgroundColor") == "rgb(69, 69, 69)"
     if output := os.environ.get("TRADELY_BROWSER_VISUAL_OUTPUT"):
         region.screenshot(path=Path(output) / "sync-wave.png")
         # Sample only the rendered waveform and its CSS. Chart rendering, API

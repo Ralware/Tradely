@@ -87,11 +87,10 @@ const NO_CANDLES: Candle[] = [];
 
 const CHART_COLORS = {
   background: tokens.colors.bg,
-  surface: tokens.colors.panel,
-  border: tokens.colors.border,
+  border: tokens.chart.separator,
   grid: tokens.chart.grid,
   text: tokens.colors.muted,
-  accent: tokens.colors.accent,
+  priceReference: tokens.chart.seriesBlue,
   candleUp: tokens.chart.candleUp,
   candleDown: tokens.chart.candleDown,
   candleNeutral: tokens.chart.candleNeutral,
@@ -500,8 +499,8 @@ export function PriceChart({
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
-        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
+        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.background },
+        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.background },
       },
     });
 
@@ -646,7 +645,7 @@ export function PriceChart({
         }
       } else {
         const line = candleSeries.createPriceLine({
-          price: level.price, title: level.title, color: CHART_COLORS.accent,
+          price: level.price, title: level.title, color: CHART_COLORS.priceReference,
           lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true,
         });
         lines.set(level.key, { line, price: level.price });
@@ -836,7 +835,7 @@ export function PriceChart({
         priceFormat: { type: 'price', precision: 3, minMove: 0.001 },
       }, index);
       const macd = chart.addSeries(LineSeries, {
-        color: CHART_COLORS.accent, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+        color: CHART_COLORS.priceReference, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
       }, index);
       const signal = chart.addSeries(LineSeries, {
         color: '#f2c76e', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,

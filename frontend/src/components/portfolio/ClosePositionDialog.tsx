@@ -176,7 +176,7 @@ export function ClosePositionDialog({
           <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Close quantity percentage">
             {PRESETS.map((value) => <button key={value} type="button" aria-pressed={preset === value}
               onClick={() => { setPreset(value); setError(null); }} disabled={saving}
-              className={cn('rounded-md border px-2 py-2 text-sm font-semibold', preset === value ? 'border-terminal-accent bg-terminal-selected text-terminal-text' : 'border-terminal-border text-terminal-muted hover:text-terminal-text')}>
+              className="workstation-toggle px-2 py-2 text-sm font-semibold text-terminal-muted hover:text-terminal-text aria-pressed:text-terminal-accent">
               {value}%
             </button>)}
           </div>
@@ -184,10 +184,10 @@ export function ClosePositionDialog({
         <label className="block text-xs font-medium text-terminal-muted">Custom quantity
           <input type="number" min="0" max={available} step="any" inputMode="decimal" value={customQuantity}
             onChange={(event) => { setPreset(null); setCustomQuantity(event.target.value); setError(null); }} disabled={saving}
-            className="num mt-1 h-9 w-full rounded-md border border-terminal-border bg-terminal-input px-3 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
+            className="control num mt-1 h-9 px-3 text-sm" />
         </label>
-        <div className="rounded-md border border-terminal-border bg-terminal-panelAlt px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2"><span className="text-xs text-terminal-muted">Reference quote</span>
+        <div className="workstation-subcard px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2"><span className="text-2xs font-semibold uppercase tracking-wide text-terminal-muted">Reference quote</span>
             <span className={cn('text-2xs font-medium', quoteIsLive ? 'text-terminal-green' : 'text-terminal-amber')}>{quoteIsLive ? 'Live' : 'Unavailable'}</span></div>
           <div className="mt-1 flex items-baseline justify-between gap-2"><span className="num text-lg font-semibold">{quoteIsLive && quote?.price != null ? formatMoney(quote.price, position.currency, 6) : '—'}</span>
             <span className="text-xs text-terminal-muted">{quoteIsLive ? `Selected ${formatNumber(quantity, 8)} · ${formatMoney(amount, position.currency)}` : 'A live quote is required'}</span></div>
@@ -201,15 +201,15 @@ export function ClosePositionDialog({
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-terminal-muted">Fees ({position.currency})
             <input type="number" min="0" step="any" value={fees} onChange={(event) => setFees(event.target.value)} disabled={saving}
-              className="num mt-1 h-9 w-full rounded-md border border-terminal-border bg-terminal-input px-3 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
+              className="control num mt-1 h-9 px-3 text-sm" />
           </label>
           <div className="flex flex-col justify-end pb-2 text-right text-xs text-terminal-muted">Closes the exact remaining quantity at 100%</div>
         </div>
         <label className="block text-xs text-terminal-muted">Note (optional)
           <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} disabled={saving}
-            className="mt-1 w-full resize-y rounded-md border border-terminal-border bg-terminal-panelAlt px-3 py-2 text-sm text-terminal-text focus:border-terminal-accent focus:outline-none" />
+            className="control mt-1 resize-y px-3 py-2 text-sm" />
         </label>
-        <div className="space-y-1 rounded-md border border-terminal-borderSoft px-3 py-2 text-xs">
+        <div className="workstation-subcard divide-y divide-terminal-borderSoft px-3 py-1 text-xs [&>*]:py-1">
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Close quantity</span><span className="num">{quantityValid ? formatNumber(quantity, 8) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated {positionLabels.realized}</span><span className="num">{formatMoney(preview?.estimated_realized_pnl ?? null, position.currency)}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Reference notional</span><span className="num">{referenceReady ? formatMoney(amount, position.currency) : '—'}</span></div>

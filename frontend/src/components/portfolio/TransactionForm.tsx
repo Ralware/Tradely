@@ -197,17 +197,17 @@ export function TransactionForm({
 
       <div>
         <span className="mb-1 block text-xs font-medium text-terminal-muted">Direction</span>
-        <div className="grid grid-cols-2 gap-1 rounded-md border border-terminal-border bg-terminal-bg p-1" role="group" aria-label="Position direction">
+        <div className="workstation-subcard grid grid-cols-2 gap-1 p-1" role="group" aria-label="Position direction">
           <button type="button" aria-pressed={direction === 'LONG'} onClick={() => setDirection('LONG')} disabled={saving}
-            className={cn('rounded px-3 py-2 text-sm font-semibold transition-colors', direction === 'LONG' ? 'bg-terminal-selected text-terminal-green' : 'text-terminal-muted hover:text-terminal-text')}>Long</button>
+            className={cn('workstation-toggle px-3 py-2 text-sm font-semibold', direction === 'LONG' ? 'text-terminal-green' : 'text-terminal-muted hover:text-terminal-text')}>Long</button>
           <button type="button" aria-pressed={direction === 'SHORT'} onClick={() => setDirection('SHORT')} disabled={saving}
-            className={cn('rounded px-3 py-2 text-sm font-semibold transition-colors', direction === 'SHORT' ? 'bg-terminal-selected text-terminal-red' : 'text-terminal-muted hover:text-terminal-text')}>Short</button>
+            className={cn('workstation-toggle px-3 py-2 text-sm font-semibold', direction === 'SHORT' ? 'text-terminal-red' : 'text-terminal-muted hover:text-terminal-text')}>Short</button>
         </div>
       </div>
 
-      <div className="rounded-md border border-terminal-border bg-terminal-panelAlt px-3 py-2.5">
+      <div className="workstation-subcard px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-terminal-muted">{positionLabels.marketPrice}</span>
+          <span className="text-2xs font-semibold uppercase tracking-wide text-terminal-muted">{positionLabels.marketPrice}</span>
           <span className={cn('text-2xs font-medium', quoteIsLive ? 'text-terminal-green' : marketStatus !== 'Unavailable' ? 'text-terminal-amber' : 'text-terminal-muted')}>{marketStatus}</span>
         </div>
         <div className="mt-1 num text-xl font-semibold">
@@ -229,7 +229,7 @@ export function TransactionForm({
       <Field label={instrument ? `Position Notional (${instrument.currency})` : 'Position Notional'} error={preview && !preview.valid && amount && !error ? preview.error : null}>
         <div className="flex items-center gap-2">
           <input aria-label={instrument ? `Position Notional in ${instrument.currency}` : 'Position Notional'} inputMode="decimal" autoComplete="off" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" disabled={saving}
-            className="num h-10 w-full min-w-0 rounded-md border border-terminal-border bg-terminal-panelAlt px-3 text-lg text-terminal-text placeholder:text-terminal-muted/50 focus:border-terminal-accent focus:outline-none" />
+            className="control num h-10 min-w-0 px-3 text-lg" />
           <span className="text-xs font-medium text-terminal-muted">{instrument?.currency ?? '—'}</span>
         </div>
       </Field>
@@ -239,7 +239,7 @@ export function TransactionForm({
       </div>
       <Textarea label="Notes (Optional)" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="" disabled={saving} />
 
-      <div className="space-y-1.5 rounded-md border border-terminal-borderSoft px-3 py-2.5">
+      <div className="workstation-subcard divide-y divide-terminal-borderSoft px-3 py-1.5 [&>*]:py-1">
         <SummaryRow label="Estimated Position Size" value={previewValid && preview?.quantity != null ? formatNumber(estimate?.quantity ?? Math.abs(preview.quantity), 8) : previewLoading ? 'Calculating…' : '—'} />
         <SummaryRow label="Reference notional" value={previewValid && preview?.actual_amount != null && instrument ? formatMoney(estimate?.notional ?? preview.actual_amount, instrument.currency) : '—'} />
         <SummaryRow label="Fees" value={instrument ? formatMoney(numericFees, instrument.currency) : '—'} />

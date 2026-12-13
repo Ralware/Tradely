@@ -14,6 +14,7 @@ import { Stat } from '../components/common/Stat';
 import { TimeSeriesChart } from '../components/charts/TimeSeriesChart';
 import type { TimeSeriesPoint } from '../components/charts/TimeSeriesChart';
 import { TradesTable } from '../components/tables/TradesTable';
+import tokens from '../styles/tokens.json';
 import '../styles/workspaces.css';
 
 const DEFAULT_STRATEGY: StrategyConfig = {
@@ -267,10 +268,11 @@ export function BacktestingPage() {
         }}>
           <div id="backtest-configuration-fields" className="backtest-disclosure-body" data-expanded={configurationOpen} inert={!configurationOpen}>
           <div className="space-y-3">
-          <div className="border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wide text-terminal-muted">
-            Instrument, Timeframe &amp; Execution Assumptions
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="workstation-subcard p-2.5 sm:p-3" aria-labelledby="backtest-assumptions-title">
+            <h3 id="backtest-assumptions-title" className="mb-2 border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wider text-terminal-muted">
+              Instrument, Timeframe &amp; Execution Assumptions
+            </h3>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <div className="min-w-0">
               <label htmlFor="backtest-instrument" className="mb-1 block text-2xs font-medium text-terminal-muted">Instrument</label>
               <InstrumentSearch
@@ -352,9 +354,10 @@ export function BacktestingPage() {
               value={maxPositionPercent}
               onChange={(event) => setMaxPositionPercent(event.target.value)}
             />
-          </div>
-          <details className="backtest-disclosure group rounded-sm border border-terminal-border bg-terminal-panel">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text [&::-webkit-details-marker]:hidden">
+            </div>
+          </section>
+          <details className="backtest-disclosure workstation-subcard group">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text hover:bg-terminal-hover">
               <span>
                 Strategy Configuration{' '}
                 {JSON.stringify(strategyConfig) !== JSON.stringify(DEFAULT_STRATEGY) ? (
@@ -373,8 +376,8 @@ export function BacktestingPage() {
               {(['Trend', 'Momentum', 'Volatility', 'Entry and Exit'] as const).map((section, sectionIndex) => {
                 const ranges = [[0, 2], [2, 6], [6, 9], [9, 13]][sectionIndex];
                 return (
-                  <details key={section} open className="backtest-disclosure group/section rounded-sm border border-terminal-border/70 p-2">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-2xs font-semibold uppercase tracking-wide text-terminal-muted [&::-webkit-details-marker]:hidden">
+                  <details key={section} open className="backtest-disclosure group/section rounded-md border border-terminal-border bg-terminal-panel p-2">
+                    <summary className="flex cursor-pointer items-center justify-between gap-2 text-2xs font-semibold uppercase tracking-wide text-terminal-muted hover:text-terminal-text">
                       {section}
                       <Icon
                         name="chevronDown"
@@ -500,19 +503,24 @@ export function BacktestingPage() {
         <div className="space-y-3">
           {result.data_quality_warning ? <Notice tone="warning">{result.data_quality_warning}</Notice> : null}
           <Card title={loading ? 'Previous backtest result' : 'Backtest result'}
-            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source}`} padded={false}>
-          <div className="backtest-summary grid divide-y divide-terminal-border sm:grid-cols-2 xl:grid-cols-5 xl:divide-x xl:divide-y-0">
-            <Stat
-              label="Net Return"
-              value={formatPercent(result.net_return_pct, 2, true)}
-              tone={result.net_return_pct > 0 ? 'positive' : result.net_return_pct < 0 ? 'negative' : 'neutral'}
-              hint={`Final Equity ${formatNumber(result.final_equity, 2)}`}
-            />
-            <Stat label="Net P/L" value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} hint="After modeled execution costs" />
-            <Stat label="Max Drawdown" value={formatPercent(result.max_drawdown_pct)} tone="negative" />
-            <Stat label="Trades" value={String(result.trade_count)} hint={`Win Rate ${formatPercent(result.win_rate_pct)}`} />
-            <Stat label="Net Profit Factor" value={profitFactor} />
-          </div>
+            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source}`}>
+            <div className="workstation-metrics">
+              <div className="workstation-metric-group workstation-metric-group--highlighted">
+                <Stat
+                  surface={false}
+                  label="Net Return"
+                  value={formatPercent(result.net_return_pct, 2, true)}
+                  tone={result.net_return_pct > 0 ? 'positive' : result.net_return_pct < 0 ? 'negative' : 'neutral'}
+                  hint={`Final Equity ${formatNumber(result.final_equity, 2)}`}
+                />
+                <Stat surface={false} label="Net P/L" value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} hint="After modeled execution costs" />
+              </div>
+              <div className="workstation-metric-group workstation-metric-group--three">
+                <Stat surface={false} label="Max Drawdown" value={formatPercent(result.max_drawdown_pct)} tone="negative" />
+                <Stat surface={false} label="Trades" value={String(result.trade_count)} hint={`Win Rate ${formatPercent(result.win_rate_pct)}`} />
+                <Stat surface={false} label="Net Profit Factor" value={profitFactor} />
+              </div>
+            </div>
           </Card>
 
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
@@ -530,7 +538,7 @@ export function BacktestingPage() {
               <TimeSeriesChart
                 points={equityPoints}
                 height={240}
-                color="#1685ff"
+                color={tokens.colors.marketBlue}
                 baseline={result.initial_capital}
                 valueFormatter={(value) => formatNumber(value, 2)}
                 ariaLabel="Backtest Equity Curve"
@@ -540,7 +548,7 @@ export function BacktestingPage() {
               <TimeSeriesChart
                 points={drawdownPoints}
                 height={240}
-                color="#f04452"
+                color={tokens.colors.red}
                 baseline={0}
                 valueFormatter={(value) => `${formatNumber(value, 2)}%`}
                 ariaLabel="Backtest Drawdown Curve"
@@ -553,7 +561,7 @@ export function BacktestingPage() {
             Performance and execution metrics
             <Icon name="chevronDown" size={13} className="text-terminal-muted transition-transform group-open:rotate-180" />
           </summary>
-          <div className="backtest-secondary-metrics grid gap-1 p-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 border-t border-terminal-border p-2.5 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Gross P/L" value={formatNumber(result.gross_pnl, 2)} />
             <Stat label="Maker Fees" value={formatNumber(result.total_maker_fees, 2)} hint="No passive orders in this strategy" />
             <Stat label="Taker Fees" value={formatNumber(result.total_taker_fees, 2)} />
@@ -617,10 +625,10 @@ export function BacktestingPage() {
               }).map(([label, key]) => (
                 <div
                   key={key}
-                  className="flex items-baseline justify-between gap-2 rounded border border-terminal-borderSoft px-2 py-1"
+                  className="workstation-subcard flex items-baseline justify-between gap-2 px-2 py-1"
                 >
                   <span className="truncate text-terminal-muted">Latest {label}</span>
-                  <strong className="shrink-0 font-semibold text-terminal-text">
+                  <strong className="num shrink-0 font-semibold text-terminal-text">
                     {formatNumber(result.strategy_indicators[key] ?? null, 2)}
                   </strong>
                 </div>
@@ -633,17 +641,16 @@ export function BacktestingPage() {
               title="Backtest Comparison"
               subtitle="Only equivalent symbol, date and execution conditions should be compared."
             >
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] border-collapse text-left text-2xs">
+              <div className="workstation-ledger-scroll" role="region" aria-label="Backtest comparison table" tabIndex={0}>
+                <table className="workstation-table workstation-comparison-table text-left text-2xs">
                   <thead>
-                    <tr className="text-terminal-muted">
-                      <th className="border-b border-terminal-border px-2 py-1.5 font-medium">
-                        Metric / Parameter
-                      </th>
+                    <tr>
+                      <th scope="col">Metric / Parameter</th>
                       {comparisons.map((item, index) => (
                         <th
                           key={`${item.executed_at}-${index}`}
-                          className="border-b border-terminal-border px-2 py-1.5 font-medium"
+                          scope="col"
+                          className="text-right"
                         >
                           Run {index + 1} · {item.symbol}
                         </th>
@@ -652,20 +659,20 @@ export function BacktestingPage() {
                   </thead>
                   <tbody>
                     {COMPARISON_METRICS.map((metric) => (
-                      <tr key={metric.label} className="border-b border-terminal-borderSoft last:border-0">
-                        <td className="px-2 py-1.5 text-terminal-muted">{metric.label}</td>
+                      <tr key={metric.label}>
+                        <th scope="row" className="font-normal text-terminal-muted">{metric.label}</th>
                         {comparisons.map((item, index) => (
-                          <td key={index} className="num px-2 py-1.5 text-terminal-text">
+                          <td key={index} className="num text-right text-terminal-text">
                             {metric.value(item)}
                           </td>
                         ))}
                       </tr>
                     ))}
                     {STRATEGY_FIELDS.map((field) => (
-                      <tr key={field.key} className="border-b border-terminal-borderSoft last:border-0">
-                        <td className="px-2 py-1.5 text-terminal-muted">{field.label}</td>
+                      <tr key={field.key}>
+                        <th scope="row" className="font-normal text-terminal-muted">{field.label}</th>
                         {comparisons.map((item, index) => (
-                          <td key={index} className="num px-2 py-1.5 text-terminal-text">
+                          <td key={index} className="num text-right text-terminal-text">
                             {item.strategy_config[field.key]}
                           </td>
                         ))}
