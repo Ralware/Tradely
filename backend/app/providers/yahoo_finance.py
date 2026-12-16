@@ -14,9 +14,10 @@ import yfinance as yf
 from curl_cffi.requests import Session
 from yfinance.exceptions import YFRateLimitError
 
+from app.core.candle_finality import session_close_times as yahoo_close_times
 from app.core.instruments import YAHOO_VENUES
-from app.core.sessions import has_regular_session, regular_session_schedule
-from app.core.timeframes import YAHOO_TIMEFRAMES, interval_seconds
+from app.core.sessions import has_regular_session
+from app.core.timeframes import YAHOO_TIMEFRAMES
 from app.providers.base import (
     MarketDataProvider,
     ProviderError,
@@ -285,37 +286,3 @@ class YahooFinanceProvider(MarketDataProvider):
     def close(self) -> None:
         if self.session is not None:
             self.session.close()
-
-
-def yahoo_close_times(index: pd.DatetimeIndex, market: str, exchange: str | None,
-                      interval: str) -> tuple[dict[str, str], list[str]]:
-    schedule = regular_session_schedule(market, exchange)
-    if schedule is None:
-        return {}, []
-    closes, partial = {}, []
-    if interval in {"1d", "1wk", "1mo"}:
-        for stamp in index:
-            day = stamp.tz_localize(None).normalize()
-            last = day
-            if interval == "1wk":
-                last = day + pd.Timedelta(days=6 - day.weekday())
-            elif interval == "1mo":
-                last = day + pd.offsets.MonthEnd(0)
-            sessions = schedule.loc[day:last]
-            if not sessions.empty:
-                closes[stamp.isoformat()] = sessions["close"].iloc[-1].isoformat()
-        return closes, partial
-    seconds = interval_seconds(interval)
-    if not seconds or not len(index):
-        return closes, partial
-    window = pd.Timedelta(seconds=seconds)
-    for session in schedule.loc[(index[0] - pd.Timedelta(days=1)).date():(index[-1] + pd.Timedelta(days=1)).date()].itertuples():
-        segments = [(session.open, session.close)]
-        if pd.notna(session.break_start):
-            segments = [(session.open, session.break_start), (session.break_end, session.close)]
-        for opened, closed in segments:
-            for stamp in index[index.searchsorted(opened):index.searchsorted(closed)]:
-                closes[stamp.isoformat()] = min(closed, stamp + window).isoformat()
-                if stamp + window > closed:
-                    partial.append(stamp.isoformat())
-    return closes, partial

@@ -92,34 +92,18 @@ def wilder_smooth(series: pd.Series, period: int) -> pd.Series:
         raise ValueError("period must be >= 1")
     values = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float)
     output = np.full(len(values), np.nan, dtype=float)
-    finite_positions = np.flatnonzero(np.isfinite(values))
-    if len(finite_positions) < period:
-        return pd.Series(output, index=series.index, name=series.name)
-    # Require a contiguous full seed window; restart only after the first run of `period` values.
-    seed_end = None
-    for start in range(0, len(values) - period + 1):
-        window = values[start:start + period]
-        if np.isfinite(window).all():
-            seed_end = start + period - 1
-            output[seed_end] = float(window.mean())
-            break
-    if seed_end is None:
-        return pd.Series(output, index=series.index, name=series.name)
-    previous = output[seed_end]
-    for index in range(seed_end + 1, len(values)):
-        current = values[index]
-        if not np.isfinite(current):
-            previous = np.nan
+    # Each finite run needs its own seed. Locate gaps once rather than performing
+    # two scalar NumPy finiteness tests per bar in every Wilder indicator.
+    edges = np.flatnonzero(np.diff(np.r_[False, np.isfinite(values), False]))
+    for start, end in edges.reshape(-1, 2):
+        if end - start < period:
             continue
-        if not np.isfinite(previous):
-            # Do not manufacture a smoothed value after a data gap; require a new seed window.
-            window = values[index - period + 1:index + 1] if index >= period - 1 else np.array([])
-            if len(window) == period and np.isfinite(window).all():
-                previous = float(window.mean())
-                output[index] = previous
-            continue
-        previous = previous + (current - previous) / period
-        output[index] = previous
+        seed = start + period - 1
+        previous = float(values[start:seed + 1].mean())
+        output[seed] = previous
+        for index in range(seed + 1, end):
+            previous += (float(values[index]) - previous) / period
+            output[index] = previous
     return pd.Series(output, index=series.index, name=series.name)
 
 
@@ -212,9 +196,16 @@ def cmf(frame: pd.DataFrame, period: int = 20) -> pd.Series:
 def cci(frame: pd.DataFrame, period: int = 20) -> pd.Series:
     typical = (frame["high"] + frame["low"] + frame["close"]) / 3
     average = typical.rolling(period, min_periods=period).mean()
-    mean_deviation = typical.rolling(period, min_periods=period).apply(
-        lambda values: np.mean(np.abs(values - np.mean(values))), raw=True
-    )
+    deviations = np.full(len(typical), np.nan)
+    if len(typical) >= period:
+        windows = np.lib.stride_tricks.sliding_window_view(typical.to_numpy(), period)
+        batch = max(1, 65536 // period)
+        for start in range(0, len(windows), batch):
+            rows = windows[start:start + batch]
+            centered = rows - rows.mean(axis=1, keepdims=True)
+            offset = start + period - 1
+            deviations[offset:offset + len(rows)] = np.abs(centered).mean(axis=1)
+    mean_deviation = pd.Series(deviations, index=typical.index)
     return (typical - average) / (0.015 * mean_deviation.replace(0, np.nan))
 
 
@@ -241,7 +232,8 @@ def compute_indicators(frame: pd.DataFrame, *, strategy_config=None) -> pd.DataF
         channel = donchian(data, period)
         for column in channel:
             result[column] = channel[column]
-    result = result.join(donchian(data, 55))
+    if "donchian_upper_55" not in result:
+        result = result.join(donchian(data, 55))
     result["rvol_20"] = relative_volume(data["volume"], strategy_config.rvol_period if strategy_config else 20)
     if strategy_config:
         result[f"sma_{strategy_config.sma_fast_period}"] = sma(data["close"], strategy_config.sma_fast_period)

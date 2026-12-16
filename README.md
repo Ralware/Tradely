@@ -1,27 +1,19 @@
-<p align="center">
-  <img src="frontend/logo.png" alt="Tradely logo" width="76" />
-</p>
-<h1 align="center">Tradely</h1>
-<p align="center"><strong>A local-first financial market analysis, advanced charting, portfolio tracking and quantitative research workstation.</strong></p>
-<p align="center">Indian equities · International equities · Cryptocurrency</p>
-<p align="center">
-  <a href="https://github.com/Ralware/Tradely/actions/workflows/ci.yml"><img src="https://github.com/Ralware/Tradely/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&logoColor=white" alt="Python" />
-  <img src="https://img.shields.io/badge/React-19-149ECA?logo=react" alt="React" />
-  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/SQLite-local%20storage-003B57?logo=sqlite" alt="SQLite" />
-</p>
+# Tradely
 
 Tradely is a private, single-user workstation for exploring market data, researching charts and indicators, recording a local portfolio ledger, and simulating supported strategies. It runs on your computer. Market data and news need an internet connection; watchlists, transactions, preferences, and historical datasets are stored locally. Tradely does not connect to a brokerage or place trades.
 
-## Features
+## Research workflow
 
-- **Analytics:** instrument overview, interactive charts, historical performance, technical ratings, market and supported derivatives statistics, seasonality, comparisons, news, and a resizable watchlist.
-- **SuperView:** advanced charts powered by Lightweight Charts, chart types, shared chart infrastructure, configurable indicators, volume profile, session highlighting, trendlines, rectangles, channels, risk/reward drawings, browser price alerts, and historical bar replay. Drawings and chart navigation remain usable across replay and symbol changes.
-- **Portfolio:** manually recorded long and short transactions, FIFO lots, fees, realized and unrealized P&L, and native-currency accounting.
-- **Backtesting:** supported historical strategy simulations, performance statistics, equity curves, and risk metrics. Results are research, not a forecast.
-- **Data infrastructure:** shared provider services, SQLite candle history and provenance, browser caching, background watchlist synchronization, and backup and recovery.
+Use Analytics to inspect a listing and SuperView to replay closed candles, adjust studies or annotate a chart. Portfolio tracks manually entered long and short FIFO lots in their own currencies. Backtesting runs Trend + Donchian on one timeframe at a time. The baseline uses theoretical quantities and zero costs. Saved experiments retain the data fingerprint, assumptions and trades. See [research methods](docs/research/README.md) and the [verification report](docs/verification/OVERHAUL_2026_12.md).
+
+```mermaid
+flowchart LR
+  UI[React and Lightweight Charts] --> API[FastAPI on loopback]
+  API --> Services[Market, ledger and research services]
+  Services --> Data[(Local SQLite)]
+  Services --> Providers[Market data and news]
+  Services --> Runs[Local experiment archives]
+```
 
 ## Supported markets and data
 
@@ -78,8 +70,10 @@ For the managed Python environment, run `uv sync --locked --extra dev`. Frontend
 
 ```bash
 uv run --no-sync ruff check backend scripts
-uv run --no-sync pytest --basetemp=.pytest-backend --cov
+uv run --no-sync mypy backend/app/services/execution.py backend/app/services/observations.py backend/app/research
+uv run --no-sync pytest --basetemp=.pytest-backend --cov --cov-branch --cov-fail-under=75
 cd frontend
+npm run lint
 npm run typecheck
 npm test
 npm run build
@@ -109,7 +103,3 @@ Quotes, market sessions, corporate-action adjustments, history depth, and news d
 ## Third-party attribution
 
 Tradely retains required Lightweight Charts attribution, its Apache-2.0 license and NOTICE in the production assets, and credits for third-party indicator implementations. Some supplied indicator code has unresolved redistribution permissions; see [Third-party licenses](docs/THIRD_PARTY_LICENSES.md). The historical unofficial TradingView market-data integration has been retired; its removal does not remove the independent Lightweight Charts dependency or its attribution. No repository-wide license is asserted here.
-
----
-
-<p align="center"><strong>Tradely</strong> · Research, charting and disciplined portfolio tracking.</p>

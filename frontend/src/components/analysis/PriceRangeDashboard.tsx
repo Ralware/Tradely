@@ -138,7 +138,7 @@ export function PriceRangeDashboard({ instrumentId, market, currency, digits, on
         if (!disposed) setUnreachable(true);
       } finally {
         loading = false;
-        if (!disposed && !document.hidden) timer = setTimeout(poll, market === 'crypto' ? 2000 : 10_000);
+        if (!disposed && !document.hidden) timer = setTimeout(() => void poll(), market === 'crypto' ? 2000 : 10_000);
       }
     };
     const resume = () => { clearTimeout(timer); void poll(); };

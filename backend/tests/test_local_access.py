@@ -9,6 +9,9 @@ def test_loopback_application_opens_without_credentials():
     with TestClient(app, base_url="http://localhost:8001", client=("127.0.0.1", 50000)) as client:
         document = client.get("/")
         assert document.status_code == 200
+        policy = document.headers["content-security-policy"]
+        assert "script-src 'self';" in policy and "connect-src 'self';" in policy
+        assert "frame-ancestors 'none'" in policy
         assert "www-authenticate" not in document.headers
         assert "set-cookie" not in document.headers
         assert client.get("/api/watchlist").status_code == 200
@@ -61,3 +64,43 @@ def test_bounds_fixed_and_streamed_bodies_and_recovers_after_write_rate_limit():
         assert client.post("/api/echo", json={}).status_code == 429
         now[0] += 60
         assert client.post("/api/echo", json={}).status_code == 200
+
+
+def test_stream_pressure_does_not_starve_rest_and_cancellation_releases_slots():
+    import asyncio
+
+    async def scenario():
+        blocked = asyncio.Event()
+
+        async def handler(scope, receive, send):
+            if scope["path"].endswith("/stream"):
+                await blocked.wait()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+
+        middleware = LocalAccessMiddleware(handler)
+
+        async def get(path):
+            messages = []
+
+            async def send(message):
+                messages.append(message)
+
+            await middleware({"type": "http", "method": "GET", "scheme": "http", "path": path,
+                              "client": ("127.0.0.1", 5010), "headers": [(b"host", b"localhost")]},
+                             blocked.wait, send)
+            return messages[0]["status"]
+
+        path = "/api/market/quotes/stream"
+        streams = [asyncio.create_task(get(path)) for _ in range(8)]
+        await asyncio.sleep(0)
+        assert await get(path) == 429
+        for endpoint in ("portfolio/snapshot", "market/candles", "analytics/on-demand/id/1d"):
+            assert await get("/api/" + endpoint) == 200
+        for stream in streams:
+            stream.cancel()
+        await asyncio.gather(*streams, return_exceptions=True)
+        blocked.set()
+        assert await get(path) == 200
+        assert not any(middleware._in_flight.values())
+
+    asyncio.run(scenario())

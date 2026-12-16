@@ -236,6 +236,9 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
     expect(page.get_by_text("Backtest Comparison", exact=True)).to_be_visible()
     page.reload()
     expect(page.get_by_text("No Backtest Run", exact=True)).to_be_visible()
+    page.get_by_text("Recent experiments", exact=True).click()
+    page.get_by_role("button", name=re.compile("^AAPL 2H ")).first.click()
+    expect(page.get_by_text("No Backtest Run", exact=True)).to_have_count(0)
 
 
 def test_news_filters_secure_links_and_provider_failure(page, site):
@@ -746,3 +749,28 @@ def test_comparison_endpoint_labels_flat_and_missing_observations(page, site):
     expect(panel.get_by_test_id("daily-range-track").get_by_test_id("open-range-fill")).to_have_css("transition-property", "none")
     expect(page.get_by_label("Price chart", exact=True)).to_be_visible()
     page.unroute_all(behavior="wait")
+
+
+def test_venue_rules_are_explicit_and_timeframe_drafts_are_independent(page, site):
+    page.goto(site + "/backtesting")
+    page.get_by_text("Strategy Configuration", exact=False).first.click()
+    fast = page.get_by_label("Fast SMA Period", exact=True)
+    fast.fill("35")
+    timeframe = page.get_by_role("combobox", name="Backtest Timeframe", exact=True)
+    timeframe.click()
+    page.get_by_role("option", name="4H", exact=True).click()
+    expect(fast).to_have_value("50")
+    timeframe.click()
+    page.get_by_role("option", name="1D", exact=True).click()
+    expect(fast).to_have_value("35")
+    page.get_by_label("Use venue constraints").check()
+    for label, value in [("Rule source", "fixture"), ("Quantity step (lot)", "1"), ("Price tick", "0.01"),
+                         ("Minimum quantity", "1"), ("Minimum notional", "10")]:
+        page.get_by_label(label, exact=True).fill(value)
+    with page.expect_response(lambda response: response.url.endswith("trend-breakout")) as completed:
+        page.get_by_role("button", name="Run Backtest").click()
+    assert completed.value.ok, completed.value.text()
+    result = completed.value.json()
+    assert result["execution_mode"] == "venue" and result["venue_rules"]["instrument_id"] == "crypto:BINANCE:BTCUSDT"
+    assert result["cost_bps_per_side"] == 0
+    expect(page.get_by_text("Venue assumptions from fixture")).to_be_visible()

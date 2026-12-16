@@ -64,7 +64,6 @@
   overflow-wrap: anywhere;
 }
 
-.analytics-instrument-meta,
 .analytics-observation {
   color: theme('colors.terminal.muted');
   font-size: 12px;
@@ -558,7 +557,7 @@
 
 @container (max-width: 36rem) {
   .analytics-section-heading h2, .tv-rating-overview-title { font-size: 15px; }
-  .analytics-instrument-meta { flex-basis: 100%; }
+
   .analytics-performance-grid, .analytics-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-chart-tools .tv-chart-state { display: none; }
   .analytics-chart-tools { gap: 4px; }

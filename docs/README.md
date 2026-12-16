@@ -2,6 +2,14 @@
 
 This index points to current user and engineering guidance. The source code, tests and CI workflow are authoritative when a prose description disagrees with implementation. Audit and verification reports from earlier work are retained as historical records unless and until their unique technical findings have been migrated; they are not guarantees about the current build.
 
+## Current implementation
+
+- [API and persistence boundaries](architecture/README.md)
+- [Reproducible research](research/README.md)
+- [Local data protection and historical findings](security/README.md)
+- [December verification](verification/OVERHAUL_2026_12.md)
+- [Historical reports](archive/README.md)
+
 ## Core
 
 - [Architecture](ARCHITECTURE.md) — current frontend, backend, provider and storage boundaries.

@@ -1,3 +1,6 @@
+import { ExecutionFields } from '../components/backtesting/ExecutionFields';
+import { readVenueRules } from '../services/venueRules';
+import { DEFAULT_STRATEGY, STRATEGY_FIELDS, record, validConfig } from '../services/strategyParameters';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
@@ -16,28 +19,6 @@ import type { TimeSeriesPoint } from '../components/charts/TimeSeriesChart';
 import { TradesTable } from '../components/tables/TradesTable';
 import tokens from '../styles/tokens.json';
 import '../styles/workspaces.css';
-
-const DEFAULT_STRATEGY: StrategyConfig = {
-  sma_fast_period: 50, sma_slow_period: 200, rsi_period: 14, rsi_threshold: 50,
-  adx_period: 14, min_adx: 20, atr_period: 14, initial_stop_atr: 2,
-  trailing_stop_atr: 3, donchian_entry_period: 20, rvol_period: 20,
-  min_rvol: 1, donchian_exit_period: 10,
-};
-const STRATEGY_FIELDS: Array<{ key: keyof StrategyConfig; label: string; min: number; max: number; step: number; hint: string }> = [
-  { key: 'sma_fast_period', label: 'Fast SMA Period', min: 2, max: 500, step: 1, hint: 'Medium term trend filter.' },
-  { key: 'sma_slow_period', label: 'Slow SMA Period', min: 3, max: 1000, step: 1, hint: 'Long term trend filter.' },
-  { key: 'rsi_period', label: 'RSI Period', min: 2, max: 100, step: 1, hint: 'Momentum lookback.' },
-  { key: 'rsi_threshold', label: 'RSI Confirmation', min: 1, max: 99, step: 1, hint: 'Long threshold; short uses its symmetric level.' },
-  { key: 'adx_period', label: 'ADX Period', min: 2, max: 100, step: 1, hint: 'Trend strength lookback.' },
-  { key: 'min_adx', label: 'Minimum ADX', min: 0, max: 100, step: 0.5, hint: 'Minimum trend strength.' },
-  { key: 'atr_period', label: 'ATR Period', min: 2, max: 100, step: 1, hint: 'Volatility lookback for stops.' },
-  { key: 'initial_stop_atr', label: 'Initial Stop (ATR)', min: 0.01, max: 20, step: 0.01, hint: 'Entry stop distance.' },
-  { key: 'trailing_stop_atr', label: 'Trailing Stop (ATR)', min: 0.01, max: 20, step: 0.01, hint: 'Close-based trailing stop distance.' },
-  { key: 'donchian_entry_period', label: 'Donchian Entry', min: 2, max: 500, step: 1, hint: 'Prior bars used for breakout.' },
-  { key: 'rvol_period', label: 'Relative Volume Lookback', min: 2, max: 500, step: 1, hint: 'Compared with prior average volume.' },
-  { key: 'min_rvol', label: 'Minimum Relative Volume', min: 0, max: 100, step: 0.1, hint: 'Minimum current/average volume.' },
-  { key: 'donchian_exit_period', label: 'Donchian Exit', min: 2, max: 500, step: 1, hint: 'Prior bars for channel exit.' },
-];
 
 const COMPARISON_METRICS: Array<{ label: string; value: (item: BacktestResult) => string }> = [
   { label: 'Net return', value: (item) => formatPercent(item.net_return_pct, 2, true) },
@@ -66,19 +47,8 @@ function readArray(key: string): unknown[] {
   }
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function validConfig(value: unknown): value is StrategyConfig {
-  return record(value) && STRATEGY_FIELDS.every(({ key, min, max, step }) => {
-    const n = value[key];
-    return typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max
-      && (step !== 1 || Number.isInteger(n));
-  });
-}
-
-function isPreset(value: unknown): value is { name: string; config: StrategyConfig } {
+type Preset = { name: string; config: StrategyConfig; interval?: BacktestInterval };
+function isPreset(value: unknown): value is Preset {
   return record(value) && typeof value.name === 'string' && validConfig(value.config);
 }
 
@@ -93,13 +63,21 @@ export function BacktestingPage() {
   const [dataQualityPolicy, setDataQualityPolicy] = useState<BacktestDataQualityPolicy>('strict_verified');
   const [capital, setCapital] = useState('1000');
   const [riskPercent, setRiskPercent] = useState('0.5');
-  const [costBps, setCostBps] = useState('2');
+  const [costBps, setCostBps] = useState('0');
   const [slippageBps, setSlippageBps] = useState('0');
   const [maxPositionPercent, setMaxPositionPercent] = useState('95');
-  const [strategyConfig, setStrategyConfig] = useState<StrategyConfig>(DEFAULT_STRATEGY);
-  const [savedPresets, setSavedPresets] = useState<Array<{name: string; config: StrategyConfig}>>(() => {
+  const [drafts, setDrafts] = useState<Partial<Record<BacktestInterval, StrategyConfig>>>({});
+  const strategyConfig = drafts[interval] ?? DEFAULT_STRATEGY;
+  function setStrategyConfig(update: StrategyConfig | ((current: StrategyConfig) => StrategyConfig)) {
+    setDrafts(current => ({ ...current, [interval]: typeof update === 'function'
+      ? update(current[interval] ?? DEFAULT_STRATEGY) : update }));
+  }
+  const [savedPresets, setSavedPresets] = useState<Preset[]>(() => {
     return readArray('presets').filter(isPreset);
   });
+  const [recent, setRecent] = useState(() => readArray('experiments').filter(
+    (item): item is { id: string; label: string } => record(item) && typeof item.label === 'string'
+      && typeof item.id === 'string' && /^[a-f0-9]{64}$/.test(item.id)));
   const [presetName, setPresetName] = useState('');
   const [comparisons, setComparisons] = useState<BacktestResult[]>([]);
   const [configurationOpen, setConfigurationOpen] = useState(true);
@@ -169,7 +147,16 @@ export function BacktestingPage() {
       return;
     }
 
+    let rules;
+    try {
+      rules = readVenueRules(new FormData(event.currentTarget), instrument.instrument_id);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Check the venue assumptions.');
+      return;
+    }
     const payload: BacktestRequest = {
+      execution_mode: rules ? 'venue' : 'normalized',
+      venue_rules: rules,
       instrument_id: instrument.instrument_id,
       interval,
       initial_capital: parsedCapital,
@@ -190,11 +177,38 @@ export function BacktestingPage() {
     try {
       const completed = await backtestService.run(payload, controller.signal);
       if (controller.signal.aborted) return;
+      if (completed.experiment_id) {
+        const saved = [{ id: completed.experiment_id,
+          label: [completed.symbol, interval.toUpperCase(), completed.executed_at, completed.experiment_id.slice(0, 8)].join(' ') },
+          ...recent].slice(0, 30);
+        setRecent(saved);
+        persist('experiments', saved);
+      }
       setResult(completed);
       const next = [...comparisons.slice(-1), completed];
       setComparisons(next);
     } catch (caught) {
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Backtest failed');
+    } finally {
+      pending.current = null;
+      setLoading(false);
+    }
+  }
+
+  async function reopen(id: string) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setError(null);
+    setLoading(true);
+    setRunningLabel('saved experiment');
+    try {
+      const saved = await backtestService.reopen(id, controller.signal);
+      if (controller.signal.aborted) return;
+      setResult(saved);
+      setComparisons(items => [...items.slice(-1), saved]);
+    } catch (caught) {
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Unable to reopen experiment');
     } finally {
       pending.current = null;
       setLoading(false);
@@ -240,6 +254,10 @@ export function BacktestingPage() {
       comparisons[0].date_range?.end !== comparisons[1].date_range?.end ||
       comparisons[0].source !== comparisons[1].source ||
       comparisons[0].interval !== comparisons[1].interval ||
+      comparisons[0].fingerprint !== comparisons[1].fingerprint ||
+      comparisons[0].availability_digest !== comparisons[1].availability_digest ||
+      comparisons[0].adjustment_mode !== comparisons[1].adjustment_mode ||
+      JSON.stringify(comparisons[0].venue_rules) !== JSON.stringify(comparisons[1].venue_rules) ||
       comparisons[0].data_adjusted !== comparisons[1].data_adjusted ||
       comparisons[0].data_quality_policy !== comparisons[1].data_quality_policy ||
       comparisons[0].direction_mode !== comparisons[1].direction_mode ||
@@ -253,7 +271,7 @@ export function BacktestingPage() {
       <Card
         className="mb-3"
         title="Backtest Configuration"
-        subtitle="Completed candles · Modeled execution costs"
+        subtitle="Completed candles · Theoretical quantities by default"
         actions={<Button type="button" variant="ghost" aria-controls="backtest-configuration-fields" aria-expanded={configurationOpen}
           icon={configurationOpen ? 'chevronUp' : 'chevronDown'} onClick={() => setConfigurationOpen((current) => !current)}>
           {configurationOpen ? 'Hide configuration' : 'Show configuration'}
@@ -355,6 +373,7 @@ export function BacktestingPage() {
               onChange={(event) => setMaxPositionPercent(event.target.value)}
             />
             </div>
+            {instrument?.market === 'crypto' && <ExecutionFields key={instrument.instrument_id} />}
           </section>
           <details className="backtest-disclosure workstation-subcard group">
             <summary className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text hover:bg-terminal-hover">
@@ -431,8 +450,8 @@ export function BacktestingPage() {
                       return;
                     }
                     const next = [
-                      ...savedPresets.filter((preset) => preset.name !== presetName.trim()),
-                      { name: presetName.trim(), config: strategyConfig },
+                      ...savedPresets.filter((preset) => preset.interval !== interval || preset.name !== presetName.trim()),
+                      { name: presetName.trim(), interval, config: strategyConfig },
                     ];
                     setSavedPresets(next);
                     persist('presets', next);
@@ -445,12 +464,12 @@ export function BacktestingPage() {
 
               {savedPresets.length > 0 ? (
                 <div className="space-y-1">
-                  {savedPresets.map((preset) => (
+                  {savedPresets.filter(preset => !preset.interval || preset.interval === interval).map((preset) => (
                     <div
-                      key={preset.name}
+                      key={JSON.stringify([preset.interval, preset.name])}
                       className="flex flex-wrap items-center gap-2 rounded-md border border-terminal-borderSoft bg-terminal-panel px-2 py-1 text-2xs"
                     >
-                      <span className="min-w-24 flex-1 truncate text-terminal-text">{preset.name}</span>
+                      <span className="min-w-24 flex-1 truncate text-terminal-text">{preset.name} · {preset.interval?.toUpperCase() ?? 'Legacy'}</span>
                       <Button type="button" variant="ghost" onClick={() => setStrategyConfig(preset.config)}>
                         Load
                       </Button>
@@ -468,7 +487,7 @@ export function BacktestingPage() {
                         type="button"
                         variant="ghost"
                         onClick={() => {
-                          const next = savedPresets.filter((item) => item.name !== preset.name);
+                          const next = savedPresets.filter((item) => item !== preset);
                           setSavedPresets(next);
                           persist('presets', next);
                         }}
@@ -491,9 +510,21 @@ export function BacktestingPage() {
           </div>
         </form>
 
+        {recent.length > 0 && <details className="mt-2 text-xs text-terminal-muted">
+          <summary>Recent experiments</summary>
+          {recent.map(item => <button key={item.id} type="button" disabled={loading}
+            className="block py-1 text-left hover:text-terminal-text" onClick={() => void reopen(item.id)}>
+            {item.label}
+          </button>)}
+        </details>}
         {error ? <ErrorState className="mt-2" message={error} /> : null}
       </Card>
 
+      {result?.calendar_estimated && <Notice tone="warning">NSE session times use an estimated BSE calendar.</Notice>}
+      {result?.market !== 'crypto' && result?.adjustment_mode && <Notice tone="warning">
+        Historical prices use the {result.adjustment_mode.replaceAll('_', ' ')} basis.
+        {result.adjustment_mode === 'split_adjusted' && ' Cash dividends are excluded.'}
+      </Notice>}
       {storageWarning && <Notice tone="warning">{storageWarning}</Notice>}
       {loading && !result ? (
         <Card>
@@ -503,7 +534,7 @@ export function BacktestingPage() {
         <div className="space-y-3">
           {result.data_quality_warning ? <Notice tone="warning">{result.data_quality_warning}</Notice> : null}
           <Card title={loading ? 'Previous backtest result' : 'Backtest result'}
-            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source}`}>
+            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source} · ${result.cost_bps_per_side ? "Modeled costs" : "Zero costs"}`}>
             <div className="workstation-metrics">
               <div className="workstation-metric-group workstation-metric-group--highlighted">
                 <Stat
@@ -592,6 +623,15 @@ export function BacktestingPage() {
           </details>
 
           <Card title="Trades" subtitle={`${result.symbol} · ${result.trade_count} Round Trips`}>
+            <p className="mb-2 text-xs text-terminal-muted">
+              {result.venue_rules ? 'Venue assumptions from ' + result.venue_rules.source : 'Normalized research with theoretical quantities'}
+            </p>
+            {!!result.rejected_entries?.length && <details className="mb-2 text-xs text-terminal-muted">
+              <summary>Rejected entries ({result.rejected_entries.length})</summary>
+              <ul className="max-h-40 overflow-auto">
+                {result.rejected_entries.map(item => <li key={item.timestamp}>{item.timestamp} · {item.reason}</li>)}
+              </ul>
+            </details>}
             <TradesTable trades={result.trades} />
           </Card>
 

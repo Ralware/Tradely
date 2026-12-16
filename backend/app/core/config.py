@@ -54,9 +54,8 @@ class Settings(BaseSettings):
     # Portable backups (essential user data only).
     # ------------------------------------------------------------------
     backup_enabled: bool = True
-    # Retained as a secondary local mirror for backwards compatibility. It is
-    # deliberately outside the repository tree: financial backups are never
-    # committed to Git.
+    # Secondary local mirror under the ignored data directory. The legacy
+    # setting name is retained for compatibility. No Git operation is involved.
     backup_git_dir: str = "./data/local_backups/secondary"
     # Local-only snapshots and restore safety copies; never committed.
     backup_local_dir: str = "./data/local_backups"

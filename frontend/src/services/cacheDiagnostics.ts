@@ -41,7 +41,6 @@ export function cacheEvent(
 ): void {
   counters.set(event, (counters.get(event) ?? 0) + 1);
   if (debugEnabled()) {
-    // eslint-disable-next-line no-console
     console.debug(`[tradely-cache] ${event}`, detail ?? '');
   }
 }

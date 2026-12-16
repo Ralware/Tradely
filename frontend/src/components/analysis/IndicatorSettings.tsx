@@ -61,7 +61,7 @@ export function IndicatorPill({ kind, active, disabled, onToggle, onSettings }: 
       data-tooltip={names[kind]} onClick={onToggle}>{kind.toUpperCase()}</button>
     <button type="button" className="inline-flex items-center justify-center rounded-r px-1.5 hover:bg-terminal-hover"
       aria-label={names[kind] + ' settings'} aria-haspopup="dialog"
-      data-tooltip={names[kind] + ' settings'} disabled={disabled} onClick={onSettings}>
+      disabled={disabled} onClick={onSettings}>
       <Icon name="settings" size={11} />
     </button>
   </span>;

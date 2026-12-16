@@ -116,7 +116,7 @@ export function WatchlistPage() {
 
   function handleRowClick(item: WatchlistItem, workspace: '/analysis' | '/superview' = '/analysis') {
     const id = item.instrument_id ?? instrumentIdFromLegacy(item.symbol, item.market, item.exchange);
-    navigate(instrumentPath({ instrument_id: id, market: item.market }, { workspace }));
+    void navigate(instrumentPath({ instrument_id: id, market: item.market }, { workspace }));
   }
 
   function handleRefreshAll() {
@@ -134,7 +134,6 @@ export function WatchlistPage() {
             <Button
               onClick={handleRefreshAll}
               aria-label="Refresh watchlist data"
-              data-tooltip="Refresh watchlist data"
               className="w-7 px-0"
               icon="refresh"
               loading={watchlist.refreshing}

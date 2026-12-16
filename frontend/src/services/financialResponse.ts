@@ -1,0 +1,69 @@
+import { validateCandle } from '../components/charts/liveCandleUtils';
+import { isDatasetIdentity } from './datasetPolicy';
+import { record, validConfig } from './strategyParameters';
+
+function invalid(field: string): never {
+  throw new Error('Invalid financial response at ' + field + '. Refresh the data before continuing.');
+}
+
+function rows(value: unknown, field: string, check: (row: Record<string, unknown>, label: string) => void) {
+  if (!Array.isArray(value)) invalid(field);
+  value.forEach((row: unknown, index) => {
+    const label = field + '[' + index + ']';
+    if (!record(row)) invalid(label);
+    check(row, label);
+  });
+}
+
+function numbers(row: Record<string, unknown>, label: string, keys: string[]) {
+  for (const key of keys) if (!Number.isFinite(row[key])) invalid(label + '.' + key);
+}
+
+export function validateQuote(row: unknown, label = 'quote') {
+  if (!record(row) || typeof row.instrument_id !== 'string' || !row.instrument_id) invalid(label + '.instrument_id');
+  if (row.price !== null && !(typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0))
+    invalid(label + '.price');
+}
+
+function candles(value: unknown) {
+  let last = -Infinity;
+  rows(value, 'candles', (bar, label) => {
+    numbers(bar, label, ['open', 'high', 'low', 'close']);
+    if (bar.volume !== null) numbers(bar, label, ['volume']);
+    const { candle } = validateCandle(bar);
+    if (!candle || candle.time <= last) invalid(label);
+    last = candle.time;
+  });
+}
+
+export function validateFinancialResponse(path: string, value: unknown, method: string) {
+  if (!path.startsWith('/api/') || method === 'DELETE') return;
+  if (!record(value)) {
+    if (path.startsWith('/api/backtests/') || ['/api/market/candles', '/api/backtests/trend-breakout', '/api/portfolio/snapshot',
+      '/api/portfolio/transactions', '/api/market/quotes'].includes(path)) invalid('response');
+    return;
+  }
+  if (value.dataset_identity != null && !isDatasetIdentity(value.dataset_identity)) invalid('dataset_identity');
+  if (value.instrument != null && (!record(value.instrument) || !value.instrument.instrument_id ||
+      typeof value.instrument.symbol !== 'string')) invalid('instrument');
+  if (path === '/api/market/candles') candles(value.candles);
+  if (record(value.analysis) && value.analysis.candles != null) candles(value.analysis.candles);
+  if (path === '/api/market/quotes') rows(value.quotes, 'quotes', validateQuote);
+  if (path === '/api/portfolio/snapshot' || path === '/api/portfolio/positions') {
+    rows(value.positions, 'positions', (row, label) => {
+      numbers(row, label, ['quantity', 'cost_basis']);
+      if (row.current_price !== null) numbers(row, label, ['current_price']);
+    });
+  }
+  if (path === '/api/portfolio/transactions' && method === 'GET') {
+    rows(value.transactions, 'transactions', (row, label) => numbers(row, label, ['quantity', 'price', 'fees']));
+  }
+  if (path.startsWith('/api/backtests/')) {
+    numbers(value, 'backtest', ['initial_capital', 'final_equity', 'net_profit_loss', 'trade_count', 'net_return_pct']);
+    if (!validConfig(value.strategy_config) || value.strategy_config.sma_fast_period >= value.strategy_config.sma_slow_period)
+      invalid('strategy_config');
+    rows(value.trades, 'trades', (row, label) => numbers(row, label, ['quantity', 'entry_price', 'exit_price', 'net_pnl']));
+    if (!Array.isArray(value.trades) || value.trades.length !== value.trade_count) invalid('trade_count');
+    rows(value.equity_curve, 'equity_curve', (row, label) => numbers(row, label, ['equity']));
+  }
+}

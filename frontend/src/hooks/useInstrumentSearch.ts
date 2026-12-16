@@ -16,7 +16,7 @@ export function useInstrumentSearch(query: string, enabled: boolean) {
     setOutcome(null);
     if (!term) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
+    async function search() {
       try {
         const result = await instrumentService.search(term, controller.signal);
         if (!controller.signal.aborted) setOutcome({ query: term, result });
@@ -25,7 +25,8 @@ export function useInstrumentSearch(query: string, enabled: boolean) {
           setOutcome({ query: term, error: error instanceof Error ? error.message : 'Instrument search failed' });
         }
       }
-    }, 220);
+    }
+    const timer = window.setTimeout(() => void search(), 220);
     return () => {
       controller.abort();
       window.clearTimeout(timer);

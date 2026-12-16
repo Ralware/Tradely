@@ -118,3 +118,12 @@ def test_market_sync_verifies_in_background_without_a_status_panel(page, site):
     summary = page.request.get(site + "/api/market/synchronization?summary=true")
     assert summary.ok
     assert {"total", "ready", "pending", "running"} <= summary.json()["progress"].keys()
+
+
+def test_failed_workspace_chunk_keeps_navigation_available(page, site):
+    page.route("**/assets/BacktestingPage-*.js", lambda route: route.abort())
+    page.goto(site + "/backtesting")
+    expect(page.get_by_role("alert")).to_contain_text("Workspace unavailable")
+    expect(page.get_by_role("button", name="Reload application")).to_be_visible()
+    page.get_by_role("link", name="News", exact=True).first.click()
+    expect(page.get_by_role("heading", name="News", exact=True)).to_be_visible()

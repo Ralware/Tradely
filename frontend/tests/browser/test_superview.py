@@ -71,7 +71,7 @@ def market_fixture(page, count=380):
             if state["legacy_history"]:
                 bars = [{key: value for key, value in candle.items()
                          if key != "expected_close_at" or i == 0} for i, candle in enumerate(bars)]
-            route.fulfill(json={"instrument": {"instrument_id": instrument}, "symbol": symbol, "market": "crypto",
+            route.fulfill(json={"instrument": {"instrument_id": instrument, "symbol": symbol}, "symbol": symbol, "market": "crypto",
                                 "exchange": "BINANCE", "interval": interval, "source": "browser-test-fixture",
                                 "dataset_identity": None if state["missing_identity"] else identity, "price_metadata": {"price_precision": 2},
                                 "history_truncated": True, "is_stale": False, "freshness": "confirmed", "candles": bars})
@@ -597,10 +597,10 @@ def test_superview_pane_settings_and_fullscreen(page, site):
 
     section.get_by_role("button", name="Chart settings", exact=True).click()
     page.get_by_role("button", name="Enter fullscreen", exact=True).click()
-    page.wait_for_function("Boolean(document.fullscreenElement)")
+    expect(page.locator(":fullscreen")).to_have_count(1)
     section.get_by_role("button", name="Chart settings", exact=True).click()
     page.get_by_role("button", name="Exit fullscreen", exact=True).click()
-    page.wait_for_function("!document.fullscreenElement")
+    expect(page.locator(":fullscreen")).to_have_count(0)
 
 def test_superview_recovery_from_legacy_history_and_missing_identity(page, site):
     _, state, _ = market_fixture(page)

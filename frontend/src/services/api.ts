@@ -5,6 +5,8 @@
  * dev server proxies it to FastAPI (see vite.config.ts). Set VITE_API_BASE_URL
  * only when the frontend is hosted separately.
  */
+import { validateFinancialResponse } from './financialResponse';
+
 const configuredBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim();
 export const API_BASE_URL = configuredBase.replace(/\/+$/, '');
 
@@ -113,6 +115,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       throw new ApiError(detail, response.status);
     }
 
+    try {
+      validateFinancialResponse(path, payload, options.method ?? 'GET');
+    } catch (error) {
+      throw new ApiError(error instanceof Error ? error.message : 'Invalid dataset', response.status, 'INVALID_DATASET');
+    }
     return payload as T;
   } catch (error) {
     if (error instanceof ApiError) {

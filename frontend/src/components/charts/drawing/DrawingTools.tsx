@@ -67,7 +67,7 @@ function RailButton({ label, pressed, expanded, disabled, onClick, children }: {
 
 export function DrawingPanels({ model, replay }: { model: ChartDrawings; replay: boolean }) {
   const [details, setDetails] = useState<string>();
-  const { chosen, tool, context } = model;
+  const { chosen, tool, context, setContext } = model;
   const editing = model.canEdit && details && chosen?.id === details;
   const paneMenu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -76,11 +76,11 @@ export function DrawingPanels({ model, replay }: { model: ChartDrawings; replay:
   useEffect(() => {
     if (!context) return;
     const hide = (event: PointerEvent) => {
-      if (event.target instanceof Node && !paneMenu.current?.contains(event.target)) model.setContext(undefined);
+      if (event.target instanceof Node && !paneMenu.current?.contains(event.target)) setContext(undefined);
     };
     window.addEventListener('pointerdown', hide, true);
     return () => window.removeEventListener('pointerdown', hide, true);
-  }, [context, model.setContext]);
+  }, [context, setContext]);
 
   return <>
     {model.canEdit && Object.hasOwn(drawingLabels, tool) && <output className="research-drawing-hint" aria-live="polite">

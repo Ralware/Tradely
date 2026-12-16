@@ -16,7 +16,7 @@ import { compactTimeframe, defaultDaysFor, intervalLabel, isDefaultInterval, isI
 import { instrumentPath } from '../../utils/navigation';
 import type { ChartShellControls } from '../layout/AppShell';
 import { MobileNavigationButton } from '../layout/WorkspaceHeader';
-import { SymbolSelector } from '../instruments/SymbolSelector';
+import { InstrumentHeader, SymbolSelector } from '../instruments/SymbolSelector';
 import { Button } from '../common/Button';
 import { Select } from '../common/Select';
 import { Icon } from '../common/Icon';
@@ -373,7 +373,7 @@ export function AnalysisWorkspace({
 
   function selectInstrument(instrument: Parameters<typeof instrumentPath>[0]) {
     const target = instrumentPath(instrument, { interval, days });
-    navigate(section === 'overview' ? target : target + '&section=' + section);
+    void navigate(section === 'overview' ? target : target + '&section=' + section);
   }
 
   const quoteObservedAt = activeLiveQuote?.last != null ? activeLiveQuote.observationAt : null;
@@ -383,8 +383,7 @@ export function AnalysisWorkspace({
   const status = activePolledState?.marketStatus ?? quote?.marketStatus;
   const marketStatus = market === 'crypto' && status === '24/7' ? '24/7 market'
     : status === 'open' ? 'Market open' : status === 'closed' ? 'Market closed' : 'Session unavailable';
-  const assetLabel = binanceSpot ? 'Crypto spot'
-    : selected.instrument?.asset_label || (market === 'crypto' ? 'Crypto' : 'Equity');
+
 
   return (
     <div className="tv-technicals analytics-workspace" data-section={section}>
@@ -393,9 +392,7 @@ export function AnalysisWorkspace({
           <header className="tv-instrument-heading analytics-instrument">
             <div className="analytics-instrument-identity">
               {shell && <MobileNavigationButton {...shell} />}
-              <SymbolSelector symbol={symbol} onSelect={selectInstrument} />
-              {name && name !== symbol && <h1>{name}</h1>}
-              <span className="analytics-instrument-meta">{exchange} · {assetLabel}</span>
+              <InstrumentHeader symbol={symbol} name={name} onSelect={selectInstrument} />
             </div>
             {watchlistControl}
             <div className="analytics-instrument-quote">
@@ -457,7 +454,7 @@ export function AnalysisWorkspace({
                   : data && snapshotError ? 'Cached' : data ? 'Ready' : manifest?.status === 'FAILED' ? 'Unavailable' : 'Preparing'}
               </span>
               <Button size="sm" icon="refresh" onClick={() => void refreshAll()} loading={refreshing}
-                aria-label="Refresh" data-tooltip="Refresh" className="analytics-refresh">
+                aria-label="Refresh" className="analytics-refresh">
                 <span>Refresh</span>
               </Button>
             </div>

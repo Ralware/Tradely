@@ -7,16 +7,14 @@ import numpy as np
 import pandas as pd
 
 from app.core.fills import FeeSchedule
+from app.core.models import VenueAssumptions
 from app.core.sessions import regular_session_schedule
 from app.core.timeframes import INTERVAL_SECONDS
+from app.research.registry import STRATEGIES, TREND, required_warmup_bars
+from app.services.execution import size_order, stop_price
 from app.services.indicators import compute_indicators
+from app.services.observations import observations
 from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
-
-
-def required_warmup_bars(config: StrategyConfig) -> int:
-    return max(config.sma_slow_period + 20, config.rsi_period + 1, config.adx_period * 2,
-               config.atr_period + 1, config.donchian_entry_period + 1,
-               config.donchian_exit_period + 1, config.rvol_period + 1, 220)
 
 
 def warmup_calendar_days(config: StrategyConfig, market: str, interval: str) -> int:
@@ -32,13 +30,15 @@ def run_trend_breakout_backtest(
     *,
     initial_capital: float = 1_000.0,
     risk_fraction: float = 0.005,
-    cost_bps_per_side: float = 2.0,
+    cost_bps_per_side: float = 0.0,
+    venue_rules: VenueAssumptions | None = None,
     slippage_bps_per_side: float = 0.0,
     max_position_fraction: float = 0.95,
     market: str = "global",
     exchange: str | None = None,
     interval: str = "1d",
     direction_mode: Literal["long_only", "short_only", "long_short"] = "long_only",
+    strategy_id: str = TREND.id,
     strategy_config: StrategyConfig = DEFAULT_STRATEGY_CONFIG,
     evaluation_start: pd.Timestamp | None = None,
 ) -> dict:
@@ -51,61 +51,39 @@ def run_trend_breakout_backtest(
     """
     if not isinstance(frame.index, pd.DatetimeIndex) or not frame.index.is_monotonic_increasing or not frame.index.is_unique:
         raise ValueError("Backtest requires unique, chronological candle timestamps")
-    excluded_incomplete = False
-    if "is_final" in frame.columns:
-        final_mask = frame["is_final"].eq(True).fillna(False)
-        excluded_incomplete = not bool(final_mask.all())
-        frame = frame.loc[final_mask].copy()
-    indicator_warmup = required_warmup_bars(strategy_config)
-    if interval not in INTERVAL_SECONDS:
+    strategy = STRATEGIES.get(strategy_id)
+    if strategy is None or not isinstance(strategy_config, strategy.parameters):
+        raise ValueError("Unknown strategy or incompatible parameters")
+    if ("venue" if venue_rules else "normalized") not in strategy.modes:
+        raise ValueError("Unsupported execution mode")
+    indicator_warmup = strategy.warmup(strategy_config)
+    if interval not in INTERVAL_SECONDS or interval not in strategy.intervals:
         raise ValueError(f"Unsupported backtest interval: {interval}")
-    required_candles = max(indicator_warmup, 240) if evaluation_start is None else indicator_warmup + 1
-    if len(frame) < required_candles:
+    execution, signals, ends = observations(frame, interval, market)
+    excluded_incomplete = len(execution) != len(frame)
+    required_candles = max(indicator_warmup, 240) if evaluation_start is None else indicator_warmup
+    if len(signals) < required_candles:
         raise ValueError(
             f"At least {required_candles} candles are required for this strategy backtest; "
-            f"{len(frame)} completed candles are available."
+            f"{len(signals)} completed candles are available for full-duration signals."
         )
+    rejected = []
     if not math.isfinite(initial_capital) or initial_capital <= 0 or not 0 < risk_fraction <= 0.02:
         raise ValueError("Invalid initial capital or risk fraction")
     if not (math.isfinite(cost_bps_per_side) and 0 <= slippage_bps_per_side <= cost_bps_per_side) or not 0 < max_position_fraction <= 1:
         raise ValueError("Invalid cost or max position setting")
     if direction_mode not in ("long_only", "short_only", "long_short"):
         raise ValueError("Invalid direction_mode")
-    data = (compute_indicators(frame) if strategy_config == DEFAULT_STRATEGY_CONFIG
-            else compute_indicators(frame, strategy_config=strategy_config))
-    fast_sma = f"sma_{strategy_config.sma_fast_period}"
-    slow_sma = f"sma_{strategy_config.sma_slow_period}"
-    rsi_col = f"rsi_{strategy_config.rsi_period}"
-    atr_col = f"atr_{strategy_config.atr_period}"
-    entry_col = f"donchian_upper_{strategy_config.donchian_entry_period}"
-    exit_col = f"donchian_lower_{strategy_config.donchian_exit_period}"
-    rvol_col = f"rvol_{strategy_config.rvol_period}"
-    ohlc = data[["open", "high", "low", "close"]].to_numpy(dtype=float)
+    ohlc = execution[["open", "high", "low", "close"]].to_numpy(dtype=float)
     if not np.isfinite(ohlc).all() or (ohlc <= 0).any():
         raise ValueError("Backtest requires finite positive OHLC prices")
-    # Rolling channels are computed on completed bars. Signal arrays are read
-    # at i-1 when the simulator considers an entry at bar i's open.
-    signal_columns = [fast_sma, slow_sma, rsi_col, "adx", atr_col, entry_col, rvol_col]
-    eligible = data[signal_columns].notna().all(axis=1)
-    if "is_final" in data.columns:
-        eligible &= data["is_final"].eq(True)
-    partial_times = frame.attrs.get("partial_times") or []
-    if partial_times:
-        eligible &= ~data.index.isin(pd.to_datetime(partial_times, utc=True))
-    slow_prior = data[slow_sma].shift(20)
-    common = eligible & (data["adx"] >= strategy_config.min_adx) & (data[rvol_col] >= strategy_config.min_rvol)
-    long_entries = (common & (direction_mode != "short_only")
-                    & (data["close"] > data[entry_col]) & (data["close"] > data[slow_sma])
-                    & (data[fast_sma] > data[slow_sma]) & (data[slow_sma] > slow_prior)
-                    & (data[rsi_col] > strategy_config.rsi_threshold)).to_numpy()
-    entry_lows = data["low"].rolling(strategy_config.donchian_entry_period).min().shift(1)
-    short_entries = (common & (direction_mode != "long_only")
-                     & (data["close"] < entry_lows) & (data["close"] < data[slow_sma])
-                     & (data[fast_sma] < data[slow_sma]) & (data[slow_sma] < slow_prior)
-                     & (data[rsi_col] < 100 - strategy_config.rsi_threshold)).to_numpy()
-    exit_low = data["low"].rolling(strategy_config.donchian_exit_period).min().shift(1).to_numpy()
-    exit_high = data["high"].rolling(strategy_config.donchian_exit_period).max().shift(1).to_numpy()
-    atr = data[atr_col].to_numpy()
+    if (ohlc[:, 1] < ohlc.max(axis=1)).any() or (ohlc[:, 2] > ohlc.min(axis=1)).any():
+        raise ValueError("Inconsistent execution OHLC range")
+    decisions = strategy.decide(signals, strategy_config, direction_mode, compute_indicators)
+    long_entries, short_entries = decisions.long_entries, decisions.short_entries
+    # Each execution row maps to one signal row or -1. Never forward-fill a setup.
+    signal_rows = signals.index.get_indexer(execution.index)
+    data = execution
     trades: list[dict] = []
     equity = float(initial_capital)
     equity_curve: list[dict] = []
@@ -132,17 +110,25 @@ def run_trend_breakout_backtest(
                      funding=0.0, entry_liquidity="taker", exit_liquidity="taker",
                      slippage=slippage, net_return_pct=100 * net / entry,
                      holding_hours=(timestamp - pd.Timestamp(open_position["entry_time"])).total_seconds() / 3600)
+        for key in ("signal_close", "initial_stop", "initial_risk", "intended_risk", "risk_utilization"):
+            trade[key] = open_position[key]
+        trade["r_multiple"] = net / open_position["initial_risk"]
+        trade["realized_loss"] = max(0.0, -net)
+        trade["gap_excess_loss"] = (abs(price - open_position["stop"]) * quantity
+                                    if reason == "protective_stop" else 0.0)
         trades.append(trade)
         return net
 
-    first_bar = max(220, indicator_warmup - 1)
-    requested_bar = first_bar if evaluation_start is None else int(data.index.searchsorted(evaluation_start))
-    if evaluation_start is not None:
-        first_bar = max(requested_bar, indicator_warmup)
-        if first_bar >= len(data):
-            raise ValueError("No completed evaluation candles remain after indicator warm-up.")
+    warm = int(data.index.get_loc(signals.index[indicator_warmup - 1])) + 1
+    requested_bar = warm if evaluation_start is None else int(data.index.searchsorted(evaluation_start))
+    available = int((signal_rows[:requested_bar] >= 0).sum())
+    first_bar = max(requested_bar, warm)
+    if first_bar >= len(data):
+        raise ValueError("No completed evaluation candles remain after indicator warm-up.")
     equity_curve.append({"timestamp": data.index[first_bar - 1].isoformat(), "equity": equity})
     for i in range(first_bar, len(data)):
+        previous = signal_rows[i - 1]
+        current = signal_rows[i]
         exited_this_bar = False
         ts = data.index[i]
         open_price, high, low, close = ohlc[i]
@@ -167,43 +153,33 @@ def run_trend_breakout_backtest(
         # A close-based exit signal from the previous bar executes at this bar's open.
         elif position is not None and pending_exit:
             exit_price = open_price
-            equity += settle(position, ts, exit_price, "donchian_10_exit")
+            equity += settle(position, ts, exit_price, decisions.exit_reason)
             position = None
             pending_exit = False
             exited_this_bar = True
 
         # Enter at this bar's open if the prior completed bar generated a full setup.
-        if position is None and not exited_this_bar and (long_entries[i - 1] or short_entries[i - 1]):
-            atr_value = float(atr[i - 1])
-            direction = "LONG" if long_entries[i - 1] else "SHORT"
+        if position is None and not exited_this_bar and previous >= 0 and (long_entries[previous] or short_entries[previous]):
+            distance = float(decisions.initial_distance[previous])
+            direction = "LONG" if long_entries[previous] else "SHORT"
             stop = (
-                open_price - strategy_config.initial_stop_atr * atr_value
+                open_price - distance
                 if direction == "LONG"
-                else open_price + strategy_config.initial_stop_atr * atr_value
+                else open_price + distance
             )
-            valid_stop = (
-                direction == "LONG" and 0 < stop < open_price
-            ) or (
-                direction == "SHORT" and stop > open_price
-            )
-            if direction is not None and valid_stop:
-                risk_budget = equity * risk_fraction
-                risk_per_unit = abs(open_price - stop)
-                # Fractional sizing keeps every positive capital usable and
-                # makes results scale proportionally with the account size.
-                # Flooring to whole units silently skipped entries whenever
-                # the risk budget was smaller than one unit's stop distance.
-                quantity_by_risk = risk_budget / risk_per_unit
-                quantity_by_capital = (equity * max_position_fraction) / open_price
-                quantity = min(quantity_by_risk, quantity_by_capital)
-                # Round down to avoid ever exceeding either sizing cap.
-                quantity = math.floor(quantity * 100_000_000) / 100_000_000
-                if quantity > 0:
-                    position = {
-                        "entry_time": ts.isoformat(), "entry": open_price, "quantity": quantity,
-                        "stop": stop, "direction": direction,
-                        "signal_time": data.index[i - 1].isoformat(),
-                    }
+            stop = stop_price(stop, direction, venue_rules)
+            try:
+                sizing = size_order(equity, risk_fraction, max_position_fraction, open_price,
+                                    stop, entry_cost_fraction, direction, venue_rules)
+            except ValueError as exc:
+                rejected.append({"timestamp": ts.isoformat(), "reason": str(exc)})
+            else:
+                position = {
+                    "entry_time": ts.isoformat(), "entry": open_price, **sizing,
+                    "stop": stop, "direction": direction,
+                    "signal_time": data.index[i - 1].isoformat(),
+                    "signal_close": ends[i - 1].isoformat(),
+                }
 
         entry_stop_hit = (
             position is not None
@@ -224,16 +200,16 @@ def run_trend_breakout_backtest(
 
         if position is not None:
             # Apply trailing stop only after today's close; it is effective from next bar.
-            atr_value = atr[i]
-            if pd.notna(atr_value):
+            distance = decisions.trailing_distance[current] if current >= 0 else None
+            if pd.notna(distance):
                 if position["direction"] == "LONG":
-                    candidate = close - strategy_config.trailing_stop_atr * float(atr_value)
-                    position["stop"] = max(float(position["stop"]), candidate)
+                    candidate = close - float(distance)
+                    position["stop"] = max(float(position["stop"]), stop_price(candidate, position["direction"], venue_rules))
                 else:
-                    candidate = close + strategy_config.trailing_stop_atr * float(atr_value)
-                    position["stop"] = min(float(position["stop"]), candidate)
+                    candidate = close + float(distance)
+                    position["stop"] = min(float(position["stop"]), stop_price(candidate, position["direction"], venue_rules))
             # Compute the configured prior-bar exit channel; current bar is excluded.
-            pending_exit = bool(close < exit_low[i] if position["direction"] == "LONG" else close > exit_high[i])
+            pending_exit = current >= 0 and bool(decisions.long_exits[current] if position["direction"] == "LONG" else decisions.short_exits[current])
             # Entry and exit fees are recognised exactly once when a trade closes.
             unrealized = _gross_pnl(position, close) - (position["entry"] + close) * position["quantity"] * entry_cost_fraction
         else:
@@ -245,7 +221,7 @@ def run_trend_breakout_backtest(
     if position is not None:
         last = data.iloc[-1]
         exit_price = float(last["close"])
-        equity += settle(position, data.index[-1], exit_price, "end_of_test")
+        equity += settle(position, ends[-1], exit_price, "end_of_test")
         if equity_curve:
             equity_curve[-1]["equity"] = equity
 
@@ -280,7 +256,7 @@ def run_trend_breakout_backtest(
         sortino = float(np.sqrt(annualization) * returns.mean() / downside_deviation)
     # Annualized growth is unstable for short samples, and undefined for
     # nonpositive ending equity. Report it only for a full calendar year.
-    elapsed_days = (data.index[-1] - data.index[first_bar - 1]).total_seconds() / 86400
+    elapsed_days = (ends[-1] - data.index[first_bar]).total_seconds() / 86400
     cagr = ((equity / initial_capital) ** (365.2425 / elapsed_days) - 1
             if elapsed_days >= 365 and equity > 0 else None)
     max_drawdown = float(drawdown.min()) if not drawdown.empty else None
@@ -301,7 +277,7 @@ def run_trend_breakout_backtest(
         "stops fill at the bar open, but bar-level simulation cannot resolve the "
         "order of events inside a single candle.",
         "Fees and slippage use a flat per-side assumption. Funding, borrow costs, "
-        "taxes, and exchange-specific order filters are excluded.",
+        "and taxes are excluded. Venue filters apply only under explicit assumptions.",
         "This is a historical simulation, not a brokerage order, and past "
         "performance does not indicate future results.",
     ]
@@ -324,17 +300,9 @@ def run_trend_breakout_backtest(
         limitations.append("Unfinished candles were excluded from the simulation.")
     if first_bar > requested_bar:
         limitations.append(
-            f"Only {requested_bar} completed candles preceded the requested start. "
+            f"Only {available} completed candles preceded the requested start. "
             f"The evaluation began after {indicator_warmup} warm-up candles became available."
         )
-    latest = data.iloc[-1]
-    strategy_indicators = {
-        "sma_fast": latest.get(fast_sma), "sma_slow": latest.get(slow_sma),
-        "rsi": latest.get(rsi_col), "adx": latest.get("adx"), "atr": latest.get(atr_col),
-        "donchian_entry": latest.get(entry_col), "donchian_exit": latest.get(exit_col),
-        "relative_volume": latest.get(rvol_col),
-    }
-    strategy_indicators = {key: (None if pd.isna(value) else float(value)) for key, value in strategy_indicators.items()}
     return {
         "cagr_pct": cagr * 100 if cagr is not None else None,
         "calmar_ratio": cagr / abs(max_drawdown) if cagr is not None and max_drawdown else None,
@@ -345,7 +313,14 @@ def run_trend_breakout_backtest(
         "effective_start": data.index[first_bar].isoformat(),
         "effective_bars": len(data) - first_bar,
         "required_warmup_bars": indicator_warmup,
-        "available_warmup_bars": requested_bar,
+        "available_warmup_bars": available,
+        "effective_end": ends[-1].isoformat(),
+        "signal_policy": "Final full-duration intraday bars or completed calendar periods. Next valid open.",
+        "signal_bars": len(signals), "execution_bars": len(execution),
+        "execution_mode": "venue" if venue_rules else "normalized",
+        "theoretical_quantities": venue_rules is None,
+        "venue_rules": venue_rules.model_dump() if venue_rules else None,
+        "rejected_entries": rejected,
         "requested_start": evaluation_start.isoformat() if evaluation_start is not None else None,
         "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),
         "total_maker_fees": 0.0, "total_taker_fees": sum(t["taker_fees"] for t in trades),
@@ -353,12 +328,13 @@ def run_trend_breakout_backtest(
         "total_slippage": sum(t["slippage"] for t in trades), "total_funding": 0.0,
         "funding_model": "UNAVAILABLE_EXCLUDED_ZERO" if market == "crypto" else "NOT_APPLICABLE",
         "gross_return_pct": 100 * sum(gross_values) / initial_capital,
-        "gross_profit_factor": gross_gains / gross_losses if gross_losses else ("infinite" if gross_gains else None),
+        "gross_profit_factor": gross_gains / gross_losses if gross_losses else None,
         "gross_win_rate_pct": 100 * sum(v > 0 for v in gross_values) / len(trades) if trades else None,
         "average_duration_hours": np.mean([t["holding_hours"] for t in trades]) if trades else None,
         "direction_mode": direction_mode,
         "strategy_config": strategy_config.model_dump(mode="json"),
-        "strategy_indicators": strategy_indicators,
+        "strategy_id": strategy.id, "strategy_revision": strategy.version,
+        "strategy_indicators": decisions.indicators,
         "initial_capital": initial_capital,
         "final_equity": equity,
         "net_profit_loss": equity - initial_capital,
@@ -368,7 +344,7 @@ def run_trend_breakout_backtest(
         "average_winning_trade": mean_winner,
         "average_losing_trade": mean_loser,
         "payoff_ratio": mean_winner / abs(mean_loser) if mean_winner is not None and mean_loser else None,
-        "profit_factor": gross_profit / gross_loss if gross_loss else (None if not gross_profit else "infinite"),
+        "profit_factor": gross_profit / gross_loss if gross_loss else None,
         "expectancy_per_trade": float(np.mean(pnls)) if pnls else None,
         "max_drawdown_pct": (float(drawdown.min()) * 100) if not drawdown.empty else None,
         "max_drawdown_bars": drawdown_bars,

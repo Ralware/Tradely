@@ -182,7 +182,6 @@ export function useApi<T>(
       controller.abort();
     };
     // The caller supplies stable dependency values; the fetcher and cache getter are read through refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     ...deps,
     enabled,

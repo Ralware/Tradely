@@ -58,7 +58,9 @@ def site(tmp_path_factory, write_window):
             price = 100 + np.arange(n) * 0.1 + np.sin(np.arange(n))
             frame = pd.DataFrame({"open": price, "high": price + 2, "low": price - 2,
                                   "close": price + 1, "volume": 2000.0}, index=index)
-            frame.attrs.update(is_adjusted=True, adjustment_status="adjusted", last_bar_confirmed=True)
+            frame.attrs.update(is_adjusted=True, adjustment_status="adjusted", last_bar_confirmed=True,
+                               adjustment_mode="unadjusted" if kwargs.get("market") == "crypto" else "split_adjusted",
+                               price_basis_status="verified")
             return frame, "browser-test-fixture"
 
         def quote(instrument):

@@ -19,7 +19,7 @@ def test_search_popup_and_dialog_can_close_and_reopen_independently(page, site):
     option = popup.get_by_role("option").first
     expect(option.locator(":scope > span")).to_have_text(["AAPL", "Apple Inc."])
     expect(search).to_have_css("outline-style", "none")
-    expect(search).to_have_css("border-top-color", "rgb(150, 150, 150)")
+    expect(search).to_have_css("border-top-color", "rgb(161, 161, 170)")
     expect(popup).to_be_in_viewport(ratio=1)
     assert popup.evaluate("node => node.matches(':popover-open')")
 
@@ -50,7 +50,7 @@ def test_symbol_dialog_filters_search_rows_and_selects_the_listing(page, site):
     search = dialog.get_by_role("combobox")
     expect(search).to_be_focused()
     expect(search).to_have_css("outline-style", "none")
-    expect(search).to_have_css("border-top-color", "rgb(150, 150, 150)")
+    expect(search).to_have_css("border-top-color", "rgb(161, 161, 170)")
     search.fill("AAPL")
     option = dialog.get_by_role("option").first
     expect(option.locator(":scope > span")).to_have_text(["AAPL", "Apple Inc."])

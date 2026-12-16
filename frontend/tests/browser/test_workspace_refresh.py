@@ -109,7 +109,7 @@ def test_backtest_configuration_is_keyboard_collapsible_and_cancels_on_exit(page
 def test_portfolio_holds_chart_selection_and_dialog_input_during_refresh(page, site):
     position = {"instrument_id": "crypto:BINANCE:BTCUSDT", "symbol": "BTCUSDT", "market": "crypto",
                 "exchange": "BINANCE", "name": "Bitcoin", "direction": "LONG", "position_side": "LONG",
-                "currency": "USDT", "quantity": 1, "average_cost": 100, "cost_basis": 100,
+                "currency": "USDT", "quantity": 1, "average_cost": 100, "cost_basis": 100, "current_price": None,
                 "realised_pnl": 0, "fees_total": 0, "quote": None, "lifecycle_id": 1}
     candles = [{"timestamp": f"2025-01-0{day}T00:00:00Z", "open": 100, "high": 103, "low": 99, "close": 102}
                for day in (1, 2, 3)]

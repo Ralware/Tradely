@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.api.routes import _market_target
+from app.api.shared import _market_target
 from app.providers.base import ProviderError
 from app.providers.binance_futures import observed_at, optional_number
 from app.services.technical_rating_cache import SnapshotCalculationCache

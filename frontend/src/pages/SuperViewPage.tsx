@@ -17,7 +17,7 @@ import { drawingBasis } from '../components/charts/drawing/drawingStore';
 import { useChartDrawings } from '../components/charts/drawing/useChartDrawings';
 import { useChartStudies } from '../components/charts/drawing/useChartStudies';
 import { usePriceAlerts } from '../components/charts/drawing/usePriceAlerts';
-import { SymbolSelector } from '../components/instruments/SymbolSelector';
+import { InstrumentHeader } from '../components/instruments/SymbolSelector';
 import { type ChartShellControls } from '../components/layout/AppShell';
 import { MobileNavigationButton } from '../components/layout/WorkspaceHeader';
 import { Button } from '../components/common/Button';
@@ -84,11 +84,12 @@ export function SuperViewPage() {
   // Keep the newest eligible candle hidden during selection so replay always
   // starts with at least one future bar available.
   const selectionBars = useMemo(() => selectingTimeline?.prefix(selectingTimeline.count - 2) ?? empty, [selectingTimeline]);
-  const source = useMemo<ResearchSource>(() => replayRouting ? { mode: 'replay', candles: empty } : session
+  const replayActive = Boolean(session);
+  const source = useMemo<ResearchSource>(() => replayRouting ? { mode: 'replay', candles: empty } : replayActive
     ? { mode: 'replay', candles: revealed }
     : selecting ? { mode: 'replay', candles: selectionBars }
       : { mode: 'live', candles: liveBars, forming: live.forming, clockOffset: live.clockOffset, marketStatus: live.marketStatus },
-  [Boolean(session), replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.clockOffset, live.marketStatus]);
+  [replayActive, replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.clockOffset, live.marketStatus]);
   const catalog = useIndicatorCatalog();
   const comparison = useIndicatorComparison(catalog, {
     instrumentId, currency: instrument?.price_currency ?? instrument?.currency, interval, days: historyDays, mode: source.mode, candles: source.candles,
@@ -153,6 +154,7 @@ export function SuperViewPage() {
     }, 1000 / session.speed);
     return () => window.clearInterval(timer);
   }, [session?.phase, session?.speed, switching]);
+  const { focused, setFocused } = shell;
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       const target = event.target;
@@ -161,7 +163,7 @@ export function SuperViewPage() {
         || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
         if (selecting) exitReplay();
-        else if (shell.focused && !document.fullscreenElement) shell.setFocused(false);
+        else if (focused && !document.fullscreenElement) setFocused(false);
         return;
       }
       if (!session || switching) return;
@@ -176,7 +178,7 @@ export function SuperViewPage() {
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [session, selecting, shell.focused, shell.setFocused, switching]);
+  }, [session, selecting, focused, setFocused, switching]);
 
   useEffect(() => {
     if (live.loading || session || selecting) return;
@@ -199,7 +201,7 @@ export function SuperViewPage() {
       return;
     }
     setMessage(undefined);
-    navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
+    void navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
   }
 
   function exitReplay() {
@@ -268,7 +270,7 @@ export function SuperViewPage() {
         if (switchRequest.current === controller && !pendingFrame.current) setSwitching(false);
       }
     }
-    navigate(instrumentPath(instrument, { workspace: '/superview', interval: next }));
+    void navigate(instrumentPath(instrument, { workspace: '/superview', interval: next }));
   }
 
   function expandHistory() {
@@ -323,7 +325,7 @@ export function SuperViewPage() {
   return <section className="superview" aria-label="SuperView">
     <header className="research-toolbar">
       {!shell.focused && <MobileNavigationButton {...shell} />}
-      <SymbolSelector symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
+      <InstrumentHeader name={selected.name} symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
       <div className="research-divider" />
       <Select aria-label="Timeframe" wrapperClassName="research-timeframe" value={interval} disabled={!supported || switching}
         options={selected.timeframes.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))}
@@ -461,7 +463,7 @@ export function SuperViewPage() {
           const id = confirmSymbol;
           setConfirmSymbol(undefined);
           exitReplay();
-          navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
+          void navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
         }}>Exit and switch</Button>
       </div>
     </Dialog>}

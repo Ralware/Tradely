@@ -205,12 +205,12 @@ class BackupManager:
     @contextmanager
     def _lock(self) -> Iterator[None]:
         with self._thread_lock:
-            self.local_dir.mkdir(parents=True, exist_ok=True)
+            self.local_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             deadline = time.monotonic() + self.limits.lock_timeout_seconds
             while True:
                 try:
                     descriptor = os.open(
-                        self._lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY
+                        self._lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
                     )
                 except FileExistsError:
                     if self._lock_is_stale():
@@ -357,11 +357,11 @@ class BackupManager:
         *,
         require_all: bool = True,
     ) -> tuple[Path, int]:
-        directory.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         temp_path = directory / f".{filename}.{uuid.uuid4().hex}.tmp"
         created_final: Path | None = None
         try:
-            with open(temp_path, "wb") as handle:
+            with open(temp_path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as handle:
                 handle.write(encoded)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -392,7 +392,7 @@ class BackupManager:
         if target != "git" or not invalid:
             return
         quarantine = self.local_dir / "quarantine"
-        quarantine.mkdir(parents=True, exist_ok=True)
+        quarantine.mkdir(mode=0o700, parents=True, exist_ok=True)
         for item in invalid:
             destination = quarantine / item.path.name
             if destination.exists():
@@ -483,7 +483,7 @@ class BackupManager:
         normalized = self._normalize_targets(targets)
         for target in normalized:
             directory = self._target_dir(target)
-            directory.mkdir(parents=True, exist_ok=True)
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             self._cleanup_temp_files(directory)
 
         envelope, encoded, size = self._build_document()

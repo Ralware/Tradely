@@ -15,7 +15,17 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _LOCAL_AUTHORITY = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?", re.I)
 MAX_REQUEST_BYTES = 256 * 1024
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-_MAX_API_IN_FLIGHT = 32
+_LIMITS = {"rest": 32, "stream": 8, "research": 2, "analytics": 4}
+
+
+def request_budget(path: str) -> str:
+    if path.rstrip("/") == "/api/market/quotes/stream":
+        return "stream"
+    if path.startswith("/api/backtests/"):
+        return "research"
+    if path.startswith("/api/analytics/on-demand/") or path.endswith("/analytics-snapshot"):
+        return "analytics"
+    return "rest"
 
 
 def _loopback(scope: Scope) -> bool:
@@ -49,7 +59,7 @@ class LocalAccessMiddleware:
         self.app = app
         self._monotonic = monotonic
         self._mutations: deque[float] = deque()
-        self._in_flight = 0
+        self._in_flight = dict.fromkeys(_LIMITS, 0)
 
     def _write_rate_limited(self) -> bool:
         now = self._monotonic()
@@ -93,19 +103,26 @@ class LocalAccessMiddleware:
                 response_headers["Cross-Origin-Resource-Policy"] = "same-origin"
                 response_headers["X-Content-Type-Options"] = "nosniff"
                 response_headers["X-Frame-Options"] = "DENY"
+                if not is_api and path not in {"/docs", "/redoc", "/docs/oauth2-redirect"} and response_headers.get("content-type", "").startswith("text/html"):
+                    response_headers["Content-Security-Policy"] = (
+                        "default-src 'none'; script-src 'self'; connect-src 'self'; "
+                        "img-src 'self' data: blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; "
+                        "worker-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+                    )
                 response_headers["Referrer-Policy"] = "no-referrer"
             await send(message)
 
         if not is_api:
             await self.app(scope, receive, protected_send)
             return
-        if self._in_flight >= _MAX_API_IN_FLIGHT:
+        budget = request_budget(path)
+        if self._in_flight[budget] >= _LIMITS[budget]:
             await reject(429, "Too many concurrent API requests", {"Retry-After": "1"})
             return
         if method not in _SAFE_METHODS and self._write_rate_limited():
             await reject(429, "Too many API write requests", {"Retry-After": "60"})
             return
-        self._in_flight += 1
+        self._in_flight[budget] += 1
         try:
             lengths = headers.getlist("content-length")
             if lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0])):
@@ -148,4 +165,4 @@ class LocalAccessMiddleware:
             else:
                 await self.app(scope, receive, protected_send)
         finally:
-            self._in_flight -= 1
+            self._in_flight[budget] -= 1

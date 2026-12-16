@@ -137,3 +137,14 @@ function SymbolDialog({ onSelect, onClose }: { onSelect: (instrument: Instrument
     </div>
   </Dialog>;
 }
+
+export function InstrumentHeader({ symbol, name, onSelect }: {
+  symbol?: string; name?: string | null; onSelect: (instrument: Instrument) => void;
+}) {
+  const expansion = name?.trim();
+  return <>
+    <SymbolSelector symbol={symbol} onSelect={onSelect} />
+    {expansion && expansion.toUpperCase() !== symbol?.trim().toUpperCase() &&
+      <h1 className="instrument-expansion">{expansion}</h1>}
+  </>;
+}

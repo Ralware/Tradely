@@ -75,7 +75,7 @@ export function PortfolioPage() {
   const [recorded, setRecorded] = useState<Pick<AddTransactionResponse, "positions" | "summary"> | null>(null);
   const snapshot = recorded && recorded.summary.ledger_revision > (positions.data?.summary?.ledger_revision ?? -1)
     ? recorded : positions.data;
-  const positionRows = snapshot?.positions ?? [];
+  const positionRows = useMemo(() => snapshot?.positions ?? [], [snapshot?.positions]);
   const positionRefs = useMemo(
     () =>
       positionRows.map((p) => ({

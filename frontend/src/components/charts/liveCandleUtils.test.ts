@@ -49,7 +49,8 @@ describe('candle validation', () => {
   });
 
   it('accepts missing volume as unknown', () => {
-    const { volume: _volume, ...withoutVolume } = base;
+    const withoutVolume: Partial<typeof base> = { ...base };
+    delete withoutVolume.volume;
     const result = validateCandle(withoutVolume);
     expect(result.malformed).toBe(false);
     expect(result.candle?.volume).toBeNull();

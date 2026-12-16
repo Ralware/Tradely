@@ -364,7 +364,7 @@ export function ResearchChart({
       sync.current = null;
       squeezed.current = null;
     };
-  }, []);
+  }, [publishAxis, selectManual]);
 
   useLayoutEffect(() => { setHovered(undefined); }, [viewKey]);
   useLayoutEffect(() => {

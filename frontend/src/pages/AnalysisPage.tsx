@@ -116,7 +116,7 @@ export function AnalysisPage() {
       { interval: selected.interval, days: selected.days },
     );
     const section = searchParams.get('section');
-    navigate(section ? path + '&section=' + encodeURIComponent(section) : path);
+    void navigate(section ? path + '&section=' + encodeURIComponent(section) : path);
   }
 
   return (
