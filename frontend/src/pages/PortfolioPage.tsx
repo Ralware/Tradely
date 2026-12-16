@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffectEvent, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useApi } from "../hooks/useApi";
 import { useQuotes } from "../hooks/useQuotes";
 import {
@@ -156,8 +156,9 @@ export function PortfolioPage() {
       setCheckingSubmission(false);
     }
   }
+  const recoverPending = useEffectEvent((key: string) => void recoverSubmission(key));
   useEffect(() => {
-    if (pendingKey && !submitting) void recoverSubmission(pendingKey);
+    if (pendingKey && !submitting) recoverPending(pendingKey);
   }, [pendingKey, submitting]);
   function handleRecorded(saved: AddTransactionResponse, savedMessage: string) {
     setError(null);

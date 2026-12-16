@@ -307,3 +307,13 @@ def test_break_even_with_repeating_per_unit_fees():
     ledger = build_ledger(rows)
     assert ledger.performance["profit_factor_status"] == "undefined"
     assert ledger.transactions[-1]["realised_pnl"] == 0
+
+
+def test_ledger_rejects_invalid_direction_and_uncovered_closes():
+    for side in ("SELL", "BUY_TO_COVER"):
+        with pytest.raises(ValueError, match="larger"):
+            build_ledger([row(1, side, 1, 20)])
+    with pytest.raises(ValueError, match="Unsupported"):
+        build_ledger([dict(row(1, "BUY", 2, 30), direction="unknown")])
+    with pytest.raises(ValueError, match="currencies"):
+        build_ledger([row(1, "BUY", 1, 10), row(2, "BUY", 1, 10, currency="EUR")])

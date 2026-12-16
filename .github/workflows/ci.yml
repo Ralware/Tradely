@@ -112,7 +112,7 @@ jobs:
         id: install
         run: npm ci
       - name: Lint TypeScript and React
-        run: npm run lint
+        run: npm run lint -- --max-warnings=0
       - name: Typecheck
         run: npm run typecheck
       - name: Tests

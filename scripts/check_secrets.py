@@ -26,6 +26,8 @@ PLACEHOLDERS = (
 )
 
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("bearer credential", re.compile(r"(?i)\bbearer[ \t]+([\w./+=-]{24,})")),
+    ("session cookie", re.compile(r"(?i)\b(?:sessionid|sessionid_sign|refresh_token)=([\w./%+=-]{16,})")),
     ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----")),
     ("AWS access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{60,})\b")),
@@ -78,6 +80,8 @@ def scan_text(path: str, text: str) -> list[str]:
 
 
 def financial_content(data: bytes) -> str | None:
+    if data.startswith((b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")):
+        return "SQLite journal signature"
     if data.startswith(b"SQLite format 3\0"):
         return "SQLite database signature"
     if data.startswith((b"\x1f\x8b", b"PK\x03\x04", b"7z\xbc\xaf\x27\x1c")):
@@ -87,6 +91,20 @@ def financial_content(data: bytes) -> str | None:
         columns = {field.strip(' "').lower() for field in re.split("[,;\t]", prefix[0])}
         if {"instrument_id", "quantity", "price"} <= columns and {"side", "intent", "trade_time"} & columns:
             return "financial ledger export columns"
+    if data.lstrip().startswith((b"[", b"{")) and b'"quantity"' in data and b'"instrument_id"' in data:
+        try:
+            decoded = json.loads(data)
+        except (ValueError, UnicodeError, RecursionError):
+            decoded = None
+        pending = [decoded]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, list):
+                pending.extend(item)
+            elif isinstance(item, dict):
+                if {"instrument_id", "quantity", "price"} <= item.keys() and {"trade_time", "intent", "side"} & item.keys():
+                    return "financial transaction export"
+                pending.extend(item.values())
     if data.lstrip().startswith(b"{") and b'"watchlist"' in data and (
         b'"transactions"' in data or b'"holding_transactions"' in data
     ):

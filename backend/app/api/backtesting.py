@@ -83,8 +83,11 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         mode = frame.attrs.get("adjustment_mode", "unknown")
         verified = (adjustment_status == "adjusted" and mode in ("split_adjusted", "total_return")
                     and frame.attrs.get("price_basis_status") == "verified")
-        if payload.venue_rules:
-            if payload.venue_rules.instrument_id != instrument["instrument_id"]:
+        if payload.venue_rules or payload.rule_windows:
+            constraints = [w.rules for w in payload.rule_windows]
+            if payload.venue_rules:
+                constraints.append(payload.venue_rules)
+            if any(rule.instrument_id != instrument["instrument_id"] for rule in constraints):
                 raise HTTPException(status_code=422, detail="Trading assumptions belong to another instrument.")
             if market != "crypto" or mode not in ("raw", "unadjusted") or frame.attrs.get("price_basis_status") != "verified":
                 raise HTTPException(status_code=409, detail="Venue simulation requires verified raw execution prices.")
@@ -115,7 +118,8 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         result, cache_hit = backtest_cache.get_or_compute(
             key=key, scope=instrument["instrument_id"], ttl_seconds=600,
             compute=lambda: run_trend_breakout_backtest(
-                frame, venue_rules=payload.venue_rules, initial_capital=payload.initial_capital, risk_fraction=payload.risk_fraction,
+                frame, venue_rules=payload.venue_rules, rule_windows=tuple(payload.rule_windows),
+                initial_capital=payload.initial_capital, risk_fraction=payload.risk_fraction,
                 cost_bps_per_side=(payload.commission_bps_per_side if payload.commission_bps_per_side is not None else payload.cost_bps_per_side) + payload.slippage_bps_per_side,
                 slippage_bps_per_side=payload.slippage_bps_per_side,
                 max_position_fraction=payload.max_position_fraction,

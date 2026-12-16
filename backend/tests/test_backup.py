@@ -363,6 +363,8 @@ def test_git_guard_rejects_financial_backups_and_forbidden_paths(tmp_path):
     forbidden = [
         ".env", "nested/.ENV.LIVE", "data/tradely.sqlite3-wal", "nested/Alternate.DB3.bak",
         "nested/node_modules/pkg/index.js", "backups/portable/ok.json.gz",
+        "nested/live.env", "private_reports/summary.html", "data/notes.csv", "browser.har",
+        "exports/transactions.csv", "secrets.json", "settings.private.json",
         "exports/ledger.json.gz", "backend/tmp_bench.py", "nested/backup.part",
     ]
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
@@ -452,3 +454,66 @@ def test_expanded_backup_limit(monkeypatch):
     monkeypatch.setattr("app.backup.portable.MAX_DOCUMENT_BYTES", 32)
     with pytest.raises(BackupValidationError, match="Expanded backup"):
         decode_envelope(gzip.compress(b" " * 33))
+
+
+def test_portable_cli_recovery_workflow(monkeypatch, tmp_path, capsys):
+    from app.backup import cli
+
+    db, manager = _manager(tmp_path)
+    monkeypatch.setattr(cli, "get_settings", lambda: _settings(tmp_path))
+
+    def invoke(*args):
+        assert cli.main(args) == 0
+        return json.loads(capsys.readouterr().out)
+
+    assert invoke("status")["database"]
+    assert invoke("classify")
+    assert invoke("stats")["duplicate_candles"]["exact_duplicate_groups"] == 0
+    path = invoke("create", "--force")["results"][0]["path"]
+    assert invoke("verify", path)
+    assert invoke("restore", path, "--dry-run")
+    assert invoke("maintain", "--dry-run", "--duplicates")
+    assert invoke("prune")
+    assert manager.verify(Path(path))
+
+
+def test_backup_http_boundaries(monkeypatch, tmp_path):
+    from app.backup.manager import BackupBusy, BackupError, BackupLimitExceeded
+    from app.main import app
+    from conftest import loopback_client
+
+    db, manager = _manager(tmp_path)
+    monkeypatch.setattr(app.state, "backup_manager", manager)
+    client = loopback_client(app)
+
+    def send(action, **body):
+        return client.post("/api/backup/" + action, json=body, headers={"Origin": "http://127.0.0.1"})
+
+    assert client.get("/api/backup/status").status_code == 200
+    assert client.get("/api/backup/storage").json()["duplicate_candles"]["exact_duplicate_groups"] == 0
+    path = send("create", force=True).json()["results"][0]["path"]
+    assert send("verify", path=path).status_code == 200
+    assert send("verify", path="../outside").status_code == 400
+    assert send("verify", path=path + ".absent").status_code == 404
+    assert send("restore", path=path).status_code == 428
+    assert send("restore", path=path, dry_run=True).status_code == 200
+    assert send("restore", path=path, confirm=True).status_code == 200
+    assert send("prune").status_code == 200
+    damaged = manager.local_dir / "broken.json.gz"
+    damaged.write_bytes(b"broken")
+    assert send("verify", path=str(damaged)).status_code == 422
+    assert send("restore", path=str(damaged), confirm=True).status_code == 422
+
+    def fail(error):
+        def operation(*args, **kwargs):
+            raise error("fixture")
+        return operation
+
+    for problem, code in [(BackupBusy, 409), (BackupLimitExceeded, 413), (BackupError, 400)]:
+        monkeypatch.setattr(manager, "create", fail(problem))
+        assert send("create").status_code == code
+    for method in ["restore", "prune"]:
+        monkeypatch.setattr(manager, method, fail(BackupBusy))
+        assert send(method, path=str(damaged), confirm=True).status_code == 409
+    app.state.backup_manager = None
+    assert client.get("/api/backup/status").status_code == 503

@@ -164,3 +164,40 @@ def test_invalid_research_plans_and_failed_trials_are_reported():
             list(walk_forward({"asset": frame}, bad, Event()))
     with pytest.raises(ValueError, match="closing times"):
         list(walk_forward({"asset": frame.drop(columns="expected_close_at")}, plan, Event()))
+
+
+@pytest.mark.parametrize("interval", ["1h", "4h", "1d"])
+def test_checkpoint_recovery_and_isolation(interval, tmp_path, monkeypatch):
+    import sqlite3
+
+    from app.research import studies
+
+    index = pd.date_range("2021", periods=270, freq=interval, tz="UTC")
+    frame = pd.DataFrame(dict(open=100., high=102., low=98., close=100., volume=1000.,
+                              expected_close_at=index + pd.Timedelta(interval)), index=index)
+    plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[242], index[254], 20, 8, 42)
+    cancel = Event()
+    universe = {"A": frame, "B": frame.copy()}
+
+    def run(directory=tmp_path):
+        return studies.study(directory, universe, plan, ("base", "higher"), cancel, interval=interval)
+
+    iterator = run()
+    first = next(iterator)
+    assert "result" in first and first["result"]["total_fees"] == 0
+    cancel.set()
+    assert not list(iterator)
+    cancel.clear()
+    complete = list(run())
+    assert len(complete) == 12 and complete[0] == first
+    assert [r["instrument_id"] for r in complete if r["stage"] == "holdout"] == ["A", "B"]
+    assert complete == list(run(tmp_path / "reproduce"))
+    universe["B"].attrs["dataset_revision"] = 2
+    assert next(run())["study_id"] != first["study_id"]
+    universe["B"].attrs.clear()
+    monkeypatch.setattr(studies, "run_trend_breakout_backtest", lambda *a, **kw: pytest.fail("reran trial"))
+    assert complete == list(run())
+    with sqlite3.connect(tmp_path / (first["study_id"] + ".sqlite3")) as db:
+        db.execute("UPDATE trials SET outcome='{}' WHERE id=1")
+    with pytest.raises(RuntimeError, match="Corrupt"):
+        next(run())

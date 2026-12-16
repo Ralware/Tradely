@@ -158,10 +158,16 @@ export function useChartCandles(instrument: Instrument | null, interval: string,
     && pollIdentity.dataset_revision >= finalHistory.identity.dataset_revision);
   const tail = accepted ? poll?.candles : undefined;
   const live = accepted ? poll?.formingCandle : null;
-  const confirmed = useMemo(() => reconcileCandles({
-    snapshotCandles: finalHistory?.candles ?? EMPTY, polledCandles: tail,
-    interval, market: instrument?.market,
-  }), [finalHistory, instrument?.market, interval, tail]);
+  // No live rows can enter replay. With no poll tail, both consumers need
+  // exactly the same validated, sorted snapshot. Forming data is handled below.
+  const snapshot = finalHistory?.candles ?? EMPTY;
+  const replayBars = useMemo(() => reconcileCandles({
+    snapshotCandles: snapshot, interval, market: instrument?.market,
+    now: 0,
+  }), [snapshot, interval, instrument?.market]);
+  const confirmed = useMemo(() => tail?.length ? reconcileCandles({
+    snapshotCandles: snapshot, polledCandles: tail, interval, market: instrument?.market,
+  }) : replayBars, [snapshot, instrument?.market, interval, tail, replayBars]);
   const finalTail = useMemo(() => confirmed.latestFinalized ? [confirmed.latestFinalized] : [], [confirmed]);
   const currentBar = useMemo(() => reconcileCandles({
     snapshotCandles: finalTail, formingCandle: live, interval, market: instrument?.market,
@@ -171,10 +177,6 @@ export function useChartCandles(instrument: Instrument | null, interval: string,
 
   const replayIdentity = finalHistory?.identity && validated?.key === key
     && sameDataset(finalHistory.identity, validated.identity) ? finalHistory.identity : undefined;
-  const replayBars = useMemo(() => reconcileCandles({
-    snapshotCandles: finalHistory?.candles ?? EMPTY, interval, market: instrument?.market,
-    now: 0,
-  }), [finalHistory, interval, instrument?.market]);
   const replayDiagnostics = useMemo(() => {
     const result = inspectReplayHistory(replayBars.candles, Date.now());
     return { historicalCount: finalHistory?.candles.length ?? 0, eligible: result.rows.length,

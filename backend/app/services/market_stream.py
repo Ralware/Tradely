@@ -166,8 +166,12 @@ class MarketStream:
                         connected_before = True
                         while not self._stop.is_set():
                             message = json.loads(await asyncio.wait_for(conn.recv(), 45))
-                            target = streams.get(message.get("stream"))
+                            if not isinstance(message, dict) or not isinstance(message.get("stream"), str):
+                                continue
+                            target = streams.get(message["stream"])
                             data = message.get("data", {})
+                            if not isinstance(data, dict):
+                                continue
                             if isinstance(target, dict):
                                 if self.ingest_trade(target, data):
                                     retry = 1

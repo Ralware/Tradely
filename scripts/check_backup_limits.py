@@ -72,8 +72,15 @@ class Report:
 def forbidden_reason(path: str) -> str | None:
     normalized = path.replace("\\", "/").casefold()
     *parents, name = normalized.split("/")
-    if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
+    if (name != ".env.example" and re.search(r"\.env(?:\.|$)", name)) or name == ".envrc":
         return "environment file may contain secrets"
+    if (normalized.startswith("data/") and normalized != "data/.gitkeep"
+            or {"private_reports", "portfolio_exports", "trading view source files"} & set(parents)
+            or any(part.endswith((".studies", ".experiments")) for part in parents)
+            or name.endswith((".har", ".sql", ".dump", ".local.json", ".private.json", ".log"))
+            or name.startswith("secrets.") or name == "cookies.txt"
+            or re.search(r"(?:portfolio|transactions?|holdings?|ledger)[_-]?(?:export|history)?\d*\.(?:csv|tsv|xlsx)", name)):
+        return "private configuration, financial export or captured application state"
     if name.endswith((".pem", ".key", ".pfx", ".p12", ".jks")) or name in {
         ".npmrc", ".pypirc", ".netrc", "credentials.json", "id_rsa", "id_ed25519",
     }:

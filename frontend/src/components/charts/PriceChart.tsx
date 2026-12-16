@@ -350,8 +350,10 @@ export function PriceChart({
     [confirmed, live.forming, hasSnapshot]);
   const smc = advancedIndicators?.smc;
   const mlma = advancedIndicators?.mlma;
-  const smcCalculator = useMemo(() => smc?.enabled ? createSmcCalculator(smc, timeframe, market) : null,
-    [smc, timeframe, market, chartIdentity]);
+  // Incremental calculators must start with empty state after a dataset switch.
+  const smcScope = useMemo(() => ({ chartIdentity, settings: smc }), [chartIdentity, smc]);
+  const smcCalculator = useMemo(() => smcScope.settings?.enabled
+    ? createSmcCalculator(smcScope.settings, timeframe, market) : null, [smcScope, timeframe, market]);
   const smcResult = useMemo(() => smcCalculator?.(chartCandles) ?? null, [chartCandles, smcCalculator]);
   const settingsKey = mlma?.enabled ? [mlma.window, mlma.forecast, mlma.sigma].join(':') : '';
   const [kernel, setKernel] = useState<{ key: string; values: number[] } | null>(null);
@@ -471,6 +473,8 @@ export function PriceChart({
 
     let width = Math.max(1, element.clientWidth);
     let height = Math.max(1, element.clientHeight);
+    const ranges = rangeLines.current;
+    const overlays = overlaySeriesRef.current;
     const chart: IChartApi = createChart(element, {
       width,
       height,
@@ -603,10 +607,10 @@ export function PriceChart({
       chartSyncRef.current = null;
       candleSeriesRef.current = null;
       marker.current = null;
-      rangeLines.current.clear();
+      ranges.clear();
       displayRef.current = null;
       appliedRange.current = null;
-      overlaySeriesRef.current.clear();
+      overlays.clear();
       rsiSeriesRef.current = null;
       macdSeriesRef.current = null;
     };

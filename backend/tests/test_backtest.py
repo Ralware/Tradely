@@ -418,3 +418,70 @@ def test_gap_loss_and_drawdown_exceed_planned_initial_risk(monkeypatch):
     assert result["max_drawdown_pct"] == pytest.approx(-2.5)
     assert result["recovery_factor"] == -1
     assert result["profit_factor"] == 0
+
+
+def test_dated_constraints(monkeypatch):
+    from app.core.models import BacktestRequest, RuleWindow, VenueAssumptions
+
+    frame = _bullish_flat_fixture(monkeypatch)
+    rules = VenueAssumptions(quantity_step=1, min_quantity=1, min_notional=10, fractional=False,
+                             source="fixture", instrument_id="test", price_tick=.05, short_allowed=False)
+    left, right = frame.index[0], frame.index[-1] + pd.Timedelta(days=1)
+
+    def window(start, end, **changes):
+        return RuleWindow(effective_from=start, effective_until=end, rules=rules.model_copy(update=changes))
+
+    def simulate(*windows):
+        return run_trend_breakout_backtest(frame, rule_windows=windows)
+
+    change = frame.index[205]
+    first = window(left, change, quantity_step=10)
+    second = window(change, right)
+    result = simulate(first, second)
+    assert result["rule_basis"] == "dated_assumptions" and result["trades"][0]["quantity"] == 2
+    assert result["rule_windows"][1]["rules"]["source"] == "fixture"
+    with pytest.raises(ValueError, match="position"):
+        simulate(window(left, frame.index[-1]), window(frame.index[-1], right, quantity_step=3))
+    with pytest.raises(ValueError, match="Missing"):
+        simulate(window(left, right - pd.Timedelta(hours=1)))
+    with pytest.raises(ValueError, match="Overlapping"):
+        simulate(window(left, right), second)
+    with pytest.raises(ValueError, match="single instrument"):
+        simulate(first, window(change, right, instrument_id="other"))
+    with pytest.raises(ValueError):
+        window(right, left)
+    with pytest.raises(ValueError):
+        BacktestRequest(execution_mode="venue", rule_windows=[first], venue_rules=rules)
+    with pytest.raises(ValueError):
+        BacktestRequest(execution_mode="historical")
+    assert BacktestRequest(execution_mode="venue", rule_windows=[first]).rule_windows == [first]
+
+
+@pytest.mark.parametrize("options", [
+    {"strategy_id": "absent"}, {"interval": "5y"}, {"risk_fraction": 0},
+    {"initial_capital": np.inf}, {"cost_bps_per_side": -1}, {"direction_mode": "invalid"},
+    {"evaluation_start": pd.Timestamp("2030", tz="UTC")},
+])
+def test_reject_invalid_experiments(monkeypatch, options):
+    with pytest.raises(ValueError):
+        run_trend_breakout_backtest(_bullish_flat_fixture(monkeypatch), **options)
+
+
+@pytest.mark.parametrize("high", [np.nan, 90])
+def test_bad_execution_price(monkeypatch, high):
+    frame = _bullish_flat_fixture(monkeypatch)
+    frame.loc[frame.index[-1], "high"] = high
+    with pytest.raises(ValueError, match="OHLC"):
+        run_trend_breakout_backtest(frame)
+
+
+def test_coarse_returns_and_unknown_calendar():
+    from app.services.backtest import _risk_returns
+
+    equity = pd.Series([100, 110, 99], index=pd.date_range("2025", periods=3, freq="MS", tz="UTC"))
+    returns, factor, label = _risk_returns(equity, "crypto", None, "1mo")
+    assert returns.tolist() == pytest.approx([.1, -.1])
+    assert (factor, label) == (12, "monthly")
+    for interval in ["1h", "1d"]:
+        missing, factor, _ = _risk_returns(equity, "global", "UNKNOWN", interval)
+        assert missing.empty and factor is None

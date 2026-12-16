@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 
 from app.core.fills import FeeSchedule
-from app.core.models import VenueAssumptions
+from app.core.models import RuleWindow, VenueAssumptions
 from app.core.sessions import regular_session_schedule
 from app.core.timeframes import INTERVAL_SECONDS
 from app.research.registry import STRATEGIES, TREND, required_warmup_bars
@@ -32,6 +33,7 @@ def run_trend_breakout_backtest(
     risk_fraction: float = 0.005,
     cost_bps_per_side: float = 0.0,
     venue_rules: VenueAssumptions | None = None,
+    rule_windows: tuple[RuleWindow, ...] = (),
     slippage_bps_per_side: float = 0.0,
     max_position_fraction: float = 0.95,
     market: str = "global",
@@ -54,7 +56,14 @@ def run_trend_breakout_backtest(
     strategy = STRATEGIES.get(strategy_id)
     if strategy is None or not isinstance(strategy_config, strategy.parameters):
         raise ValueError("Unknown strategy or incompatible parameters")
-    if ("venue" if venue_rules else "normalized") not in strategy.modes:
+    if rule_windows:
+        if venue_rules or len({w.rules.instrument_id for w in rule_windows}) != 1:
+            raise ValueError("Expected a single instrument and one rule source")
+        if any(a.effective_until > b.effective_from for a, b in zip(rule_windows, rule_windows[1:])):
+            raise ValueError("Overlapping or unordered trading rules")
+    static_rules = venue_rules
+    window_index = 0
+    if ("venue" if venue_rules or rule_windows else "normalized") not in strategy.modes:
         raise ValueError("Unsupported execution mode")
     indicator_warmup = strategy.warmup(strategy_config)
     if interval not in INTERVAL_SECONDS or interval not in strategy.intervals:
@@ -95,6 +104,11 @@ def run_trend_breakout_backtest(
 
     def settle(open_position: dict, timestamp, price: float, reason: str) -> float:
         quantity = open_position["quantity"]
+        if rule_windows and venue_rules:
+            if Decimal(str(price)) % Decimal(str(venue_rules.price_tick)) or (
+                Decimal(str(price)) * Decimal(str(quantity)) < Decimal(str(venue_rules.min_notional))
+            ):
+                raise ValueError("Exit violates dated tick or notional constraint")
         entry_price = open_position["entry"]
         entry = quantity * entry_price
         exit_value = quantity * price
@@ -132,6 +146,22 @@ def run_trend_breakout_backtest(
         exited_this_bar = False
         ts = data.index[i]
         open_price, high, low, close = ohlc[i]
+        if rule_windows:
+            while window_index < len(rule_windows) and ts >= rule_windows[window_index].effective_until:
+                window_index += 1
+            if (window_index == len(rule_windows) or ts < rule_windows[window_index].effective_from
+                    or ends[i] > rule_windows[window_index].effective_until):
+                raise ValueError("Missing trading rules or intrabar rule change")
+            active = rule_windows[window_index].rules
+            if position and venue_rules != active:
+                quantity = position["quantity"]
+                if (Decimal(str(quantity)) % Decimal(str(active.quantity_step))
+                        or not active.min_quantity <= quantity <= (active.max_quantity or math.inf)
+                        or (position["direction"] == "SHORT" and not active.short_allowed)
+                        or Decimal(str(position["stop"])) % Decimal(str(active.price_tick))
+                        or Decimal(str(quantity)) * Decimal(str(position["stop"])) < Decimal(str(active.min_notional))):
+                    raise ValueError("Rule change invalidates an outstanding position")
+            venue_rules = active
 
         stop_hit = (
             position is not None
@@ -319,7 +349,9 @@ def run_trend_breakout_backtest(
         "signal_bars": len(signals), "execution_bars": len(execution),
         "execution_mode": "venue" if venue_rules else "normalized",
         "theoretical_quantities": venue_rules is None,
-        "venue_rules": venue_rules.model_dump() if venue_rules else None,
+        "venue_rules": static_rules.model_dump() if static_rules else None,
+        "rule_windows": [w.model_dump(mode="json") for w in rule_windows],
+        "rule_basis": "dated_assumptions" if rule_windows else "assumptions" if static_rules else "normalized",
         "rejected_entries": rejected,
         "requested_start": evaluation_start.isoformat() if evaluation_start is not None else None,
         "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),

@@ -279,7 +279,25 @@ class VenueAssumptions(TradingRules):
         return self
 
 
+class RuleWindow(BaseModel):
+    """Caller-sourced, half-open validity window. No automatic exchange certification."""
+
+    model_config = ConfigDict(extra="forbid")
+    effective_from: datetime
+    effective_until: datetime
+    rules: VenueAssumptions
+
+    @model_validator(mode="after")
+    def validate_window(self):
+        if (not self.effective_from.tzinfo or not self.effective_until.tzinfo
+                or self.effective_from >= self.effective_until):
+            raise ValueError("Expected ordered timezone-aware bounds")
+        return self
+
+
 class BacktestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rule_windows: list[RuleWindow] = Field(default_factory=list, max_length=500)
     execution_mode: Literal["normalized", "venue"] = "normalized"
     venue_rules: VenueAssumptions | None = None
     symbol: str = ""
@@ -309,7 +327,7 @@ class BacktestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_cost_assumptions(self):
-        if (self.execution_mode == "venue") != (self.venue_rules is not None):
+        if int(self.execution_mode == "venue") != int(bool(self.rule_windows)) + int(self.venue_rules is not None):
             raise ValueError("Venue mode requires explicit instrument trading assumptions")
         if self.evaluation_start and self.days is not None:
             raise ValueError("Choose an evaluation start date or a history duration")
