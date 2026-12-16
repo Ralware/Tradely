@@ -19,60 +19,62 @@ export function TradesTable({ trades }: { trades: BacktestTrade[] }) {
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] border-collapse text-xs">
+    <div className="workstation-ledger-scroll" role="region" aria-label="Backtest trades table" tabIndex={0}>
+      <table className="workstation-table workstation-ledger-table text-left text-xs">
         <thead>
-          <tr className="border-b border-terminal-border text-left text-2xs text-terminal-muted">
-            <th className="py-1.5 pr-3 font-medium">Signal</th>
-            <th className="py-1.5 pr-3 font-medium">Direction</th>
-            <th className="py-1.5 pr-3 font-medium">Entry</th>
-            <th className="py-1.5 pr-3 font-medium">Exit</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Entry Price</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Exit Price</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Quantity</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Costs</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Net P&amp;L</th>
-            <th className="py-1.5 font-medium">Reason</th>
+          <tr>
+            <th scope="col">Signal close</th>
+            <th scope="col">Direction</th>
+            <th scope="col">Entry</th>
+            <th scope="col">Exit</th>
+            <th scope="col" className="text-right">Entry Price</th>
+            <th scope="col" className="text-right">Exit Price</th>
+            <th scope="col" className="text-right">Quantity</th>
+            <th scope="col" className="text-right">Costs</th>
+            <th scope="col" className="text-right">Net P&amp;L</th>
+            <th scope="col">Risk budget</th>
+            <th scope="col">Initial risk</th>
+            <th scope="col">Risk used</th>
+            <th scope="col">Net R</th>
+            <th scope="col">Gap loss</th>
+            <th scope="col">Reason</th>
           </tr>
         </thead>
         <tbody>
           {trades.map((trade, index) => {
             const tone = toneForNumber(trade.net_pnl);
             return (
-              <tr
-                key={`${trade.entry_time}-${index}`}
-                className="border-b border-terminal-borderSoft last:border-0"
-              >
-                <td className="num py-1.5 pr-3 text-terminal-muted">
-                  {formatDateTime(trade.signal_time)}
+              <tr key={`${trade.entry_time}-${index}`}>
+                <td className="num text-terminal-muted">
+                  {formatDateTime(trade.signal_close ?? trade.signal_time)}
                 </td>
-                <td className="py-1.5 pr-3 text-terminal-text">
+                <td className="text-terminal-text">
                   {trade.direction === "SHORT" ? "Short" : "Long"}
                 </td>
-                <td className="num py-1.5 pr-3 text-terminal-muted">
+                <td className="num text-terminal-muted">
                   {formatDateTime(trade.entry_time)}
                 </td>
-                <td className="num py-1.5 pr-3 text-terminal-muted">
+                <td className="num text-terminal-muted">
                   {formatDateTime(trade.exit_time)}
                 </td>
-                <td className="num py-1.5 pr-3 text-right text-terminal-text">
+                <td className="num text-right text-terminal-text">
                   {formatNumber(trade.entry_price, 2)}
                 </td>
-                <td className="num py-1.5 pr-3 text-right text-terminal-text">
+                <td className="num text-right text-terminal-text">
                   {formatNumber(trade.exit_price, 2)}
                 </td>
-                <td className="num py-1.5 pr-3 text-right text-terminal-muted">
+                <td className="num text-right text-terminal-muted">
                   {formatNumber(
                     trade.quantity,
                     Number.isInteger(trade.quantity) ? 0 : 8,
                   )}
                 </td>
-                <td className="num py-1.5 pr-3 text-right text-terminal-muted">
+                <td className="num text-right text-terminal-muted">
                   {formatNumber(trade.total_costs, 2)}
                 </td>
                 <td
                   className={cn(
-                    "num py-1.5 pr-3 text-right font-medium",
+                    "num text-right font-medium",
                     tone === "positive"
                       ? "text-terminal-green"
                       : tone === "negative"
@@ -82,7 +84,14 @@ export function TradesTable({ trades }: { trades: BacktestTrade[] }) {
                 >
                   {formatNumber(trade.net_pnl, 2)}
                 </td>
-                <td className="py-1.5 text-terminal-muted">
+                <td className="text-terminal-muted">
+                  {formatNumber(trade.intended_risk, 2)}
+                </td>
+                <td className="num">{formatNumber(trade.initial_risk, 2)}</td>
+                <td className="num">{trade.risk_utilization == null ? '-' : formatNumber(100 * trade.risk_utilization, 1) + '%'}</td>
+                <td className="num">{formatNumber(trade.r_multiple, 2)}</td>
+                <td className="num">{formatNumber(trade.gap_excess_loss, 2)}</td>
+                <td className="text-terminal-muted">
                   {trade.exit_reason}
                 </td>
               </tr>

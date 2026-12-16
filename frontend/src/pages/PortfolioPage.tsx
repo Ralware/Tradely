@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffectEvent, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useApi } from "../hooks/useApi";
 import { useQuotes } from "../hooks/useQuotes";
 import {
@@ -10,9 +10,11 @@ import type {
   Transaction,
 } from "../types/api";
 import { Dialog } from "../components/common/Dialog";
+import { Badge } from "../components/common/Badge";
 import { Button } from "../components/common/Button";
 import { Card } from "../components/common/Card";
 import { PageHeader } from "../components/common/PageHeader";
+import { Stat } from "../components/common/Stat";
 import { ErrorState, LoadingPanel, Notice } from "../components/common/States";
 import { TransactionsTable } from "../components/tables/TransactionsTable";
 import { PositionDetailPanel } from "../components/portfolio/PositionDetailPanel";
@@ -36,53 +38,20 @@ function intentLabel(transaction: Transaction): string {
   const { action, direction } = positionActivity(transaction);
   return `${action} ${directionLabel(direction)}`;
 }
-function tone(value: number | null | undefined): string {
+function pnlTone(value: number | null | undefined) {
   const current = toneForNumber(value);
-  return current === "positive"
-    ? "text-terminal-green"
-    : current === "negative"
-      ? "text-terminal-red"
-      : "text-terminal-muted";
+  return current === "neutral" ? "muted" : current;
 }
-function Metric({
-  label,
-  value,
-  subtitle,
-  title,
-  className = "",
-}: {
-  label: string;
-  value: string;
-  subtitle: string;
-  title?: string;
-  className?: string;
-}) {
-  return (
-    <div
-      tabIndex={title ? 0 : undefined} data-tooltip={title}
-      className="min-w-0 rounded-sm border border-terminal-border bg-terminal-surface px-3 py-2.5"
-    >
-      <div className="text-xs text-terminal-muted">{label}</div>
-      <div
-        className={`num mt-1 text-xl font-semibold tabular-nums ${className}`}
-      >
-        {value}
-      </div>
-      <div className="text-xs text-terminal-muted">{subtitle}</div>
-    </div>
-  );
-}
+const pnlColor = {
+  positive: "text-terminal-green",
+  negative: "text-terminal-red",
+  muted: "text-terminal-muted",
+};
 function SideBadge({ side }: { side: Position["position_side"] }) {
   return (
-    <span
-      className={
-        side === "SHORT"
-          ? "rounded bg-terminal-selected px-2 py-1 text-2xs font-semibold text-terminal-red"
-          : "rounded bg-terminal-selected px-2 py-1 text-2xs font-semibold text-terminal-green"
-      }
-    >
+    <Badge tone={side === "SHORT" ? "negative" : side === "LONG" ? "positive" : "neutral"}>
       {side ? directionLabel(side) : "Unavailable"}
-    </span>
+    </Badge>
   );
 }
 
@@ -106,7 +75,7 @@ export function PortfolioPage() {
   const [recorded, setRecorded] = useState<Pick<AddTransactionResponse, "positions" | "summary"> | null>(null);
   const snapshot = recorded && recorded.summary.ledger_revision > (positions.data?.summary?.ledger_revision ?? -1)
     ? recorded : positions.data;
-  const positionRows = snapshot?.positions ?? [];
+  const positionRows = useMemo(() => snapshot?.positions ?? [], [snapshot?.positions]);
   const positionRefs = useMemo(
     () =>
       positionRows.map((p) => ({
@@ -187,8 +156,9 @@ export function PortfolioPage() {
       setCheckingSubmission(false);
     }
   }
+  const recoverPending = useEffectEvent((key: string) => void recoverSubmission(key));
   useEffect(() => {
-    if (pendingKey && !submitting) void recoverSubmission(pendingKey);
+    if (pendingKey && !submitting) recoverPending(pendingKey);
   }, [pendingKey, submitting]);
   function handleRecorded(saved: AddTransactionResponse, savedMessage: string) {
     setError(null);
@@ -294,62 +264,65 @@ export function PortfolioPage() {
       ) : recoveryMessage ? <Notice className="mb-3">{recoveryMessage}</Notice> : null}
       <section
         aria-label="Portfolio performance"
-        className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5"
+        className="workstation-metrics workstation-metrics--markets mb-3"
       >
-        {(
-          [
-            ["Indian", "INR"],
-            ["International", "USD"],
-            ["Crypto", "USDT"],
-          ] as const
-        ).map(([label, currency]) => {
-          const market = summary?.markets?.[currency];
-          let net = market?.realised_pnl ?? null;
-          for (const { position, pnl } of marks) {
-            if (position.currency !== currency) continue;
-            if (net === null || pnl === null) {
-              net = null;
-              break;
+        <div className="workstation-metric-group workstation-metric-group--three workstation-metric-group--highlighted">
+          {(
+            [
+              ["Indian", "INR"],
+              ["International", "USD"],
+              ["Crypto", "USDT"],
+            ] as const
+          ).map(([label, currency]) => {
+            const market = summary?.markets?.[currency];
+            let net = market?.realised_pnl ?? null;
+            for (const { position, pnl } of marks) {
+              if (position.currency !== currency) continue;
+              if (net === null || pnl === null) {
+                net = null;
+                break;
+              }
+              net += pnl;
             }
-            net += pnl;
-          }
-          const pct =
-            net !== null && market?.opening_notional
-              ? (net * 100) / market.opening_notional
-              : null;
-          return (
-            <Metric
-              key={currency}
-              label={label}
-              value={formatPercent(pct, 2, true)}
-              className={tone(pct)}
-              subtitle={`Total P&L · ${formatMoney(net, currency)}`}
-              title="Total P&L as a percentage of lifetime gross entry notional"
-            />
-          );
-        })}
-        <Metric
-          label="Total Trades Taken"
-          value={summary?.total_trades_taken?.toLocaleString() ?? "—"}
-          subtitle="All markets · lifetime"
-        />
-        <Metric
-          label="Combined Profit Factor"
-          value={infinite ? "∞" : (factor?.toFixed(2) ?? "—")}
-          className={
-            infinite
-              ? "text-terminal-green"
-              : factor === 1
-                ? "text-terminal-text"
-                : tone(factor == null ? null : factor - 1)
-          }
-          subtitle={
-            summary?.profit_factor_status === "incomplete"
-              ? "Incomplete · eligible returns only"
-              : "Closed trade returns"
-          }
-          title="Winning percentage returns divided by absolute losing percentage returns across all markets, without currency conversion"
-        />
+            const pct =
+              net !== null && market?.opening_notional
+                ? (net * 100) / market.opening_notional
+                : null;
+            return (
+              <Stat
+                key={currency}
+                surface={false}
+                label={label}
+                value={formatPercent(pct, 2, true)}
+                tone={pnlTone(pct)}
+                hint={`Total P&L · ${formatMoney(net, currency)}`}
+                tabIndex={0}
+                data-tooltip="Total P&L as a percentage of lifetime gross entry notional"
+              />
+            );
+          })}
+        </div>
+        <div className="workstation-metric-group">
+          <Stat
+            surface={false}
+            label="Total Trades Taken"
+            value={summary?.total_trades_taken?.toLocaleString() ?? "—"}
+            hint="All markets · lifetime"
+          />
+          <Stat
+            surface={false}
+            label="Combined Profit Factor"
+            value={infinite ? "∞" : (factor?.toFixed(2) ?? "—")}
+            tone={infinite ? "positive" : factor === 1 ? "neutral" : pnlTone(factor == null ? null : factor - 1)}
+            hint={
+              summary?.profit_factor_status === "incomplete"
+                ? "Incomplete · eligible returns only"
+                : "Closed trade returns"
+            }
+            tabIndex={0}
+            data-tooltip="Winning percentage returns divided by absolute losing percentage returns across all markets, without currency conversion"
+          />
+        </div>
       </section>
       <Card
         className="mb-3"
@@ -392,7 +365,7 @@ export function PortfolioPage() {
                   key={positionIdentity(position)}
                   onClick={() => selectPosition(position)}
                   data-selected={selected}
-                  className="cursor-pointer transition-colors hover:bg-terminal-hover"
+                  className="cursor-pointer"
                 >
                   <th scope="row" className="text-left font-normal">
                   <button
@@ -425,7 +398,7 @@ export function PortfolioPage() {
                   </td>
                   <td className="num text-right">{formatMoney(valuation?.marketValue ?? null, position.currency)}</td>
                   <td className="text-right">
-                    <div className={`num font-semibold ${tone(pnl)}`}>
+                    <div className={`num font-semibold ${pnlColor[pnlTone(pnl)]}`}>
                       {pnl == null
                         ? "Unavailable"
                         : formatMoney(pnl, position.currency)}{" "}

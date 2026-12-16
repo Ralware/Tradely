@@ -1,7 +1,11 @@
+.analytics-chart-surface .chart-plot {
+  overflow: hidden;
+}
+
 .analytics-chart-surface:fullscreen {
   display: flex;
   flex-direction: column;
-  background-color: var(--color-bg, #000);
+  background: theme('colors.chart.background');
 }
 
 .analytics-chart-surface:fullscreen .chart-body {

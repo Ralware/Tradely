@@ -54,7 +54,6 @@ def _safe_backup_path(manager: Any, raw: str) -> Path:
     roots = [
         manager.git_dir.resolve(),
         manager.local_dir.resolve(),
-        (manager.local_dir / "quarantine").resolve(),
     ]
     if not any(resolved == root or root in resolved.parents for root in roots):
         raise HTTPException(

@@ -27,6 +27,8 @@ Built around a React and TypeScript interface and a Python-powered analytical ba
 | Technical ratings and seasonality | Drawing tools and bar replay | Risk and performance analysis |
 | Financial news | Comparative indicators | Portfolio and transaction accounting |
 
+Use Analytics to inspect instruments and SuperView to replay closed candles, adjust studies or annotate a chart. Portfolio tracks manually entered long and short FIFO lots in their own currencies. Backtesting runs Trend + Donchian on one timeframe at a time; saved experiments retain the data fingerprint, assumptions and trades. See [research methods](docs/research/README.md) and the [verification report](docs/verification/OVERHAUL_2026_12.md).
+
 ## Workspaces
 
 Tradely organizes its research environment into six connected workspaces, each with a dedicated purpose.
@@ -437,14 +439,10 @@ From the repository root:
 
 ```bash
 uv run --no-sync ruff check backend scripts
-uv run --no-sync pytest --basetemp=.pytest-backend --cov
-```
-
-### Frontend checks and production build
-
-From `frontend/`:
-
-```bash
+uv run --no-sync mypy backend/app/services/execution.py backend/app/services/observations.py backend/app/research
+uv run --no-sync pytest --basetemp=.pytest-backend --cov --cov-branch --cov-fail-under=75
+cd frontend
+npm run lint
 npm run typecheck
 npm test
 npm run build
@@ -506,7 +504,19 @@ uv run --no-sync python -m app.backup.cli restore PATH --dry-run
 | [Financial calculations](docs/FINANCIAL_CALCULATIONS.md) | Portfolio and performance methodology |
 | [Backtesting methodology](docs/BACKTESTING_METHODOLOGY.md) | Historical strategy simulation rules |
 | [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) | Portable backups and restoration |
+| [Security and privacy](docs/SECURITY.md) | Local-first security and data handling |
+| [Third-party licenses](docs/THIRD_PARTY_LICENSES.md) | Attribution and licensing information |
 | [Changelog](CHANGELOG.md) | Project evolution and changes |
+
+## Security, privacy, and limitations
+
+Tradely is designed for a single user on loopback and opens without sign-in. Keep the backend bound to `127.0.0.1`; do not expose it to an untrusted network. The local SQLite database and backup files can contain private financial records. Do not commit `.env`, databases, backups, account/session data, or screenshots containing personal information. Backups are checksummed, not encrypted; protect them with filesystem permissions or encrypted storage.
+
+Quotes, market sessions, corporate-action adjustments, history depth, and news depend on third-party services and may be delayed, unavailable, or revised. Accounting and backtesting are research tools, not brokerage statements, tax calculations, or investment advice. See [Security](docs/SECURITY.md) and [known limitations](docs/README.md#known-limitations).
+
+## Third-party attribution
+
+Tradely retains required Lightweight Charts attribution, its Apache-2.0 license and NOTICE in the production assets, and credits for third-party indicator implementations. Some supplied indicator code has unresolved redistribution permissions; see [Third-party licenses](docs/THIRD_PARTY_LICENSES.md). The historical unofficial TradingView market-data integration has been retired; its removal does not remove the independent Lightweight Charts dependency or its attribution. No repository-wide license is asserted here.
 
 ---
 

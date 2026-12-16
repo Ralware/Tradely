@@ -35,19 +35,19 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
     const chart: IChartApi = createChart(element, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: tokens.colors.bg },
-        textColor: tokens.colors.muted,
+        background: { type: ColorType.Solid, color: tokens.chart.panel },
+        textColor: tokens.chart.axisText,
         fontSize: 11,
         fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
         attributionLogo: false,
       },
       grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
-      rightPriceScale: { borderColor: tokens.colors.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: tokens.colors.border, timeVisible: false, secondsVisible: false, rightOffset: 4 },
+      rightPriceScale: { borderColor: tokens.chart.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
+      timeScale: { borderColor: tokens.chart.border, timeVisible: false, secondsVisible: false, rightOffset: 4 },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.colors.panel },
-        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.colors.panel },
+        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
+        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
       },
     });
 
@@ -124,5 +124,5 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
   if (!hasCandles) {
     return <EmptyState title="No Price History" description="Candles are unavailable for this instrument." icon="chart" />;
   }
-  return <div ref={containerRef} style={{ height }} className="w-full" aria-label="Price Chart" />;
+  return <div ref={containerRef} style={{ height }} className="workstation-chart-surface w-full" aria-label="Price Chart" />;
 }

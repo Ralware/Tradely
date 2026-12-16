@@ -54,6 +54,7 @@ def test_news_keeps_the_latest_filter_identity_across_pagination_and_history(pag
     page.route("**/api/news/AAPL?**", lambda route: route.fulfill(json=news_fixture("apple", "Apple fixture headline", 1)))
     page.route("**/api/news/search?**", lambda route: route.fulfill(json={"items": [{
         "instrument_id": "global:NASDAQ:AAPL", "symbol": "AAPL", "name": "Apple",
+        "exchange": "NASDAQ", "market": "global",
     }]}))
     page.goto(site + "/news?news_date_from=2025-01-01&news_date_to=2025-01-02")
     expect(page.get_by_text("Market fixture headline")).to_be_visible()
@@ -63,9 +64,10 @@ def test_news_keeps_the_latest_filter_identity_across_pagination_and_history(pag
 
     search = page.get_by_role("combobox", name="Search supported instruments")
     search.fill("Apple")
-    expect(page.get_by_role("option", name="Apple AAPL")).to_be_visible()
+    option = page.get_by_role("option", name="AAPL Apple", exact=True)
+    expect(option.locator(":scope > span")).to_have_text(["AAPL", "Apple"])
     search.press("ArrowDown")
-    expect(page.get_by_role("option", name="Apple AAPL")).to_have_attribute("aria-selected", "true")
+    expect(option).to_have_attribute("aria-selected", "true")
     search.press("Enter")
     expect(page.get_by_text("Apple fixture headline")).to_be_visible()
     pending[0].fulfill(json=news_fixture("obsolete", "Obsolete page-two headline", page=2))
@@ -107,7 +109,7 @@ def test_backtest_configuration_is_keyboard_collapsible_and_cancels_on_exit(page
 def test_portfolio_holds_chart_selection_and_dialog_input_during_refresh(page, site):
     position = {"instrument_id": "crypto:BINANCE:BTCUSDT", "symbol": "BTCUSDT", "market": "crypto",
                 "exchange": "BINANCE", "name": "Bitcoin", "direction": "LONG", "position_side": "LONG",
-                "currency": "USDT", "quantity": 1, "average_cost": 100, "cost_basis": 100,
+                "currency": "USDT", "quantity": 1, "average_cost": 100, "cost_basis": 100, "current_price": None,
                 "realised_pnl": 0, "fees_total": 0, "quote": None, "lifecycle_id": 1}
     candles = [{"timestamp": f"2025-01-0{day}T00:00:00Z", "open": 100, "high": 103, "low": 99, "close": 102}
                for day in (1, 2, 3)]

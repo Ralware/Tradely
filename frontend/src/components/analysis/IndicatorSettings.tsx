@@ -10,7 +10,6 @@ import { Select } from '../common/Select';
 import { Input } from '../common/Field';
 
 const names = { smc: 'Smart Money Concepts', mlma: 'Machine Learning Moving Average' };
-const pill = 'rounded border text-2xs font-medium transition-colors';
 
 export function useIndicatorPreferences() {
   const [data, setData] = useState<Preferences | null>(null);
@@ -55,14 +54,14 @@ export function useIndicatorPreferences() {
 export function IndicatorPill({ kind, active, disabled, onToggle, onSettings }: {
   kind: 'smc' | 'mlma'; active: boolean; disabled?: boolean; onToggle: () => void; onSettings: () => void;
 }) {
-  return <span className={cn('inline-flex items-stretch', pill, active
-    ? 'border-terminal-accent/60 bg-terminal-accentSoft text-terminal-accent'
+  return <span className={cn('inline-flex min-h-6 items-stretch rounded border bg-terminal-surface text-2xs font-medium transition-colors', active
+    ? 'border-terminal-borderActive bg-[image:var(--surface-selected)] text-terminal-text'
     : 'border-terminal-border text-terminal-muted hover:text-terminal-text')}>
     <button type="button" className="rounded-l px-1.5 py-0.5 hover:bg-terminal-hover" aria-pressed={active} disabled={disabled}
       data-tooltip={names[kind]} onClick={onToggle}>{kind.toUpperCase()}</button>
-    <button type="button" className="inline-flex items-center justify-center rounded-r px-1 hover:bg-terminal-hover"
+    <button type="button" className="inline-flex items-center justify-center rounded-r px-1.5 hover:bg-terminal-hover"
       aria-label={names[kind] + ' settings'} aria-haspopup="dialog"
-      data-tooltip={names[kind] + ' settings'} disabled={disabled} onClick={onSettings}>
+      disabled={disabled} onClick={onSettings}>
       <Icon name="settings" size={11} />
     </button>
   </span>;
@@ -133,7 +132,7 @@ export function IndicatorSettingsDialog({ open, kind, values, fields, busy, erro
     }}>
       {kind === 'mlma' && <div className="flex gap-2" aria-label="Settings section">
         {groups.map(group => <button key={group} type="button" aria-pressed={tab === group}
-          className={cn(pill, 'px-2 py-1', tab === group && 'text-terminal-accent')} onClick={() => setTab(group)}>{group}</button>)}
+          className="analytics-toggle" onClick={() => setTab(group)}>{group}</button>)}
       </div>}
       <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
         {visibleGroups.map(group => <fieldset key={group} className="space-y-2 border-t border-terminal-border pt-2">

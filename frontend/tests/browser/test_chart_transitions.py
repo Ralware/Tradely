@@ -204,7 +204,7 @@ def test_watchlist_resize_and_drawer_preserve_chart_canvas(page, site):
     expect(divider).to_have_attribute("aria-valuenow", "400")
     divider.press("Home")
     expect(divider).to_have_attribute("aria-valuenow", "240")
-    page.wait_for_function("document.querySelector('.tv-watchlist-rail').getBoundingClientRect().width === 240")
+    expect(page.locator(".tv-watchlist-rail")).to_have_css("width", "240px")
     initial = plot.bounding_box()
     handle = divider.bounding_box()
     assert initial and handle

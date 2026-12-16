@@ -1,3 +1,4 @@
+import { validateQuote } from './financialResponse';
 import { buildApiUrl } from './api';
 import type { Market, Quote } from '../types/api';
 
@@ -296,6 +297,7 @@ class QuoteHub {
     source.addEventListener('quote', (event) => {
       try {
         const quote = JSON.parse((event as MessageEvent<string>).data) as Quote;
+        validateQuote(quote);
         if (this.eventSource === source && this.merge(quote) && this.animationFrame === null) {
           this.animationFrame = window.requestAnimationFrame(() => {
             this.animationFrame = null;
@@ -303,7 +305,7 @@ class QuoteHub {
           });
         }
       } catch {
-        // Ignore malformed frames; the REST fallback remains authoritative.
+        if (this.eventSource === source) this.startPolling();
       }
     });
     source.onopen = () => this.stopPolling();

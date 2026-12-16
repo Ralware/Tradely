@@ -1,3 +1,6 @@
+import { ExecutionFields } from '../components/backtesting/ExecutionFields';
+import { readVenueRules } from '../services/venueRules';
+import { DEFAULT_STRATEGY, STRATEGY_FIELDS, record, validConfig } from '../services/strategyParameters';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
@@ -14,29 +17,8 @@ import { Stat } from '../components/common/Stat';
 import { TimeSeriesChart } from '../components/charts/TimeSeriesChart';
 import type { TimeSeriesPoint } from '../components/charts/TimeSeriesChart';
 import { TradesTable } from '../components/tables/TradesTable';
+import tokens from '../styles/tokens.json';
 import '../styles/workspaces.css';
-
-const DEFAULT_STRATEGY: StrategyConfig = {
-  sma_fast_period: 50, sma_slow_period: 200, rsi_period: 14, rsi_threshold: 50,
-  adx_period: 14, min_adx: 20, atr_period: 14, initial_stop_atr: 2,
-  trailing_stop_atr: 3, donchian_entry_period: 20, rvol_period: 20,
-  min_rvol: 1, donchian_exit_period: 10,
-};
-const STRATEGY_FIELDS: Array<{ key: keyof StrategyConfig; label: string; min: number; max: number; step: number; hint: string }> = [
-  { key: 'sma_fast_period', label: 'Fast SMA Period', min: 2, max: 500, step: 1, hint: 'Medium term trend filter.' },
-  { key: 'sma_slow_period', label: 'Slow SMA Period', min: 3, max: 1000, step: 1, hint: 'Long term trend filter.' },
-  { key: 'rsi_period', label: 'RSI Period', min: 2, max: 100, step: 1, hint: 'Momentum lookback.' },
-  { key: 'rsi_threshold', label: 'RSI Confirmation', min: 1, max: 99, step: 1, hint: 'Long threshold; short uses its symmetric level.' },
-  { key: 'adx_period', label: 'ADX Period', min: 2, max: 100, step: 1, hint: 'Trend strength lookback.' },
-  { key: 'min_adx', label: 'Minimum ADX', min: 0, max: 100, step: 0.5, hint: 'Minimum trend strength.' },
-  { key: 'atr_period', label: 'ATR Period', min: 2, max: 100, step: 1, hint: 'Volatility lookback for stops.' },
-  { key: 'initial_stop_atr', label: 'Initial Stop (ATR)', min: 0.01, max: 20, step: 0.01, hint: 'Entry stop distance.' },
-  { key: 'trailing_stop_atr', label: 'Trailing Stop (ATR)', min: 0.01, max: 20, step: 0.01, hint: 'Close-based trailing stop distance.' },
-  { key: 'donchian_entry_period', label: 'Donchian Entry', min: 2, max: 500, step: 1, hint: 'Prior bars used for breakout.' },
-  { key: 'rvol_period', label: 'Relative Volume Lookback', min: 2, max: 500, step: 1, hint: 'Compared with prior average volume.' },
-  { key: 'min_rvol', label: 'Minimum Relative Volume', min: 0, max: 100, step: 0.1, hint: 'Minimum current/average volume.' },
-  { key: 'donchian_exit_period', label: 'Donchian Exit', min: 2, max: 500, step: 1, hint: 'Prior bars for channel exit.' },
-];
 
 const COMPARISON_METRICS: Array<{ label: string; value: (item: BacktestResult) => string }> = [
   { label: 'Net return', value: (item) => formatPercent(item.net_return_pct, 2, true) },
@@ -65,19 +47,8 @@ function readArray(key: string): unknown[] {
   }
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function validConfig(value: unknown): value is StrategyConfig {
-  return record(value) && STRATEGY_FIELDS.every(({ key, min, max, step }) => {
-    const n = value[key];
-    return typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max
-      && (step !== 1 || Number.isInteger(n));
-  });
-}
-
-function isPreset(value: unknown): value is { name: string; config: StrategyConfig } {
+type Preset = { name: string; config: StrategyConfig; interval?: BacktestInterval };
+function isPreset(value: unknown): value is Preset {
   return record(value) && typeof value.name === 'string' && validConfig(value.config);
 }
 
@@ -92,13 +63,21 @@ export function BacktestingPage() {
   const [dataQualityPolicy, setDataQualityPolicy] = useState<BacktestDataQualityPolicy>('strict_verified');
   const [capital, setCapital] = useState('1000');
   const [riskPercent, setRiskPercent] = useState('0.5');
-  const [costBps, setCostBps] = useState('2');
+  const [costBps, setCostBps] = useState('0');
   const [slippageBps, setSlippageBps] = useState('0');
   const [maxPositionPercent, setMaxPositionPercent] = useState('95');
-  const [strategyConfig, setStrategyConfig] = useState<StrategyConfig>(DEFAULT_STRATEGY);
-  const [savedPresets, setSavedPresets] = useState<Array<{name: string; config: StrategyConfig}>>(() => {
+  const [drafts, setDrafts] = useState<Partial<Record<BacktestInterval, StrategyConfig>>>({});
+  const strategyConfig = drafts[interval] ?? DEFAULT_STRATEGY;
+  function setStrategyConfig(update: StrategyConfig | ((current: StrategyConfig) => StrategyConfig)) {
+    setDrafts(current => ({ ...current, [interval]: typeof update === 'function'
+      ? update(current[interval] ?? DEFAULT_STRATEGY) : update }));
+  }
+  const [savedPresets, setSavedPresets] = useState<Preset[]>(() => {
     return readArray('presets').filter(isPreset);
   });
+  const [recent, setRecent] = useState(() => readArray('experiments').filter(
+    (item): item is { id: string; label: string } => record(item) && typeof item.label === 'string'
+      && typeof item.id === 'string' && /^[a-f0-9]{64}$/.test(item.id)));
   const [presetName, setPresetName] = useState('');
   const [comparisons, setComparisons] = useState<BacktestResult[]>([]);
   const [configurationOpen, setConfigurationOpen] = useState(true);
@@ -168,7 +147,16 @@ export function BacktestingPage() {
       return;
     }
 
+    let rules;
+    try {
+      rules = readVenueRules(new FormData(event.currentTarget), instrument.instrument_id);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Check the venue assumptions.');
+      return;
+    }
     const payload: BacktestRequest = {
+      execution_mode: rules ? 'venue' : 'normalized',
+      venue_rules: rules,
       instrument_id: instrument.instrument_id,
       interval,
       initial_capital: parsedCapital,
@@ -189,11 +177,38 @@ export function BacktestingPage() {
     try {
       const completed = await backtestService.run(payload, controller.signal);
       if (controller.signal.aborted) return;
+      if (completed.experiment_id) {
+        const saved = [{ id: completed.experiment_id,
+          label: [completed.symbol, interval.toUpperCase(), completed.executed_at, completed.experiment_id.slice(0, 8)].join(' ') },
+          ...recent].slice(0, 30);
+        setRecent(saved);
+        persist('experiments', saved);
+      }
       setResult(completed);
       const next = [...comparisons.slice(-1), completed];
       setComparisons(next);
     } catch (caught) {
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Backtest failed');
+    } finally {
+      pending.current = null;
+      setLoading(false);
+    }
+  }
+
+  async function reopen(id: string) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setError(null);
+    setLoading(true);
+    setRunningLabel('saved experiment');
+    try {
+      const saved = await backtestService.reopen(id, controller.signal);
+      if (controller.signal.aborted) return;
+      setResult(saved);
+      setComparisons(items => [...items.slice(-1), saved]);
+    } catch (caught) {
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Unable to reopen experiment');
     } finally {
       pending.current = null;
       setLoading(false);
@@ -239,6 +254,10 @@ export function BacktestingPage() {
       comparisons[0].date_range?.end !== comparisons[1].date_range?.end ||
       comparisons[0].source !== comparisons[1].source ||
       comparisons[0].interval !== comparisons[1].interval ||
+      comparisons[0].fingerprint !== comparisons[1].fingerprint ||
+      comparisons[0].availability_digest !== comparisons[1].availability_digest ||
+      comparisons[0].adjustment_mode !== comparisons[1].adjustment_mode ||
+      JSON.stringify(comparisons[0].venue_rules) !== JSON.stringify(comparisons[1].venue_rules) ||
       comparisons[0].data_adjusted !== comparisons[1].data_adjusted ||
       comparisons[0].data_quality_policy !== comparisons[1].data_quality_policy ||
       comparisons[0].direction_mode !== comparisons[1].direction_mode ||
@@ -252,7 +271,7 @@ export function BacktestingPage() {
       <Card
         className="mb-3"
         title="Backtest Configuration"
-        subtitle="Completed candles · Modeled execution costs"
+        subtitle="Completed candles · Theoretical quantities by default"
         actions={<Button type="button" variant="ghost" aria-controls="backtest-configuration-fields" aria-expanded={configurationOpen}
           icon={configurationOpen ? 'chevronUp' : 'chevronDown'} onClick={() => setConfigurationOpen((current) => !current)}>
           {configurationOpen ? 'Hide configuration' : 'Show configuration'}
@@ -267,10 +286,11 @@ export function BacktestingPage() {
         }}>
           <div id="backtest-configuration-fields" className="backtest-disclosure-body" data-expanded={configurationOpen} inert={!configurationOpen}>
           <div className="space-y-3">
-          <div className="border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wide text-terminal-muted">
-            Instrument, Timeframe &amp; Execution Assumptions
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="workstation-subcard p-2.5 sm:p-3" aria-labelledby="backtest-assumptions-title">
+            <h3 id="backtest-assumptions-title" className="mb-2 border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wider text-terminal-muted">
+              Instrument, Timeframe &amp; Execution Assumptions
+            </h3>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <div className="min-w-0">
               <label htmlFor="backtest-instrument" className="mb-1 block text-2xs font-medium text-terminal-muted">Instrument</label>
               <InstrumentSearch
@@ -352,9 +372,11 @@ export function BacktestingPage() {
               value={maxPositionPercent}
               onChange={(event) => setMaxPositionPercent(event.target.value)}
             />
-          </div>
-          <details className="backtest-disclosure group rounded-sm border border-terminal-border bg-terminal-panel">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text [&::-webkit-details-marker]:hidden">
+            </div>
+            {instrument?.market === 'crypto' && <ExecutionFields key={instrument.instrument_id} />}
+          </section>
+          <details className="backtest-disclosure workstation-subcard group">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text hover:bg-terminal-hover">
               <span>
                 Strategy Configuration{' '}
                 {JSON.stringify(strategyConfig) !== JSON.stringify(DEFAULT_STRATEGY) ? (
@@ -373,8 +395,8 @@ export function BacktestingPage() {
               {(['Trend', 'Momentum', 'Volatility', 'Entry and Exit'] as const).map((section, sectionIndex) => {
                 const ranges = [[0, 2], [2, 6], [6, 9], [9, 13]][sectionIndex];
                 return (
-                  <details key={section} open className="backtest-disclosure group/section rounded-sm border border-terminal-border/70 p-2">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-2xs font-semibold uppercase tracking-wide text-terminal-muted [&::-webkit-details-marker]:hidden">
+                  <details key={section} open className="backtest-disclosure group/section rounded-md border border-terminal-border bg-terminal-panel p-2">
+                    <summary className="flex cursor-pointer items-center justify-between gap-2 text-2xs font-semibold uppercase tracking-wide text-terminal-muted hover:text-terminal-text">
                       {section}
                       <Icon
                         name="chevronDown"
@@ -428,8 +450,8 @@ export function BacktestingPage() {
                       return;
                     }
                     const next = [
-                      ...savedPresets.filter((preset) => preset.name !== presetName.trim()),
-                      { name: presetName.trim(), config: strategyConfig },
+                      ...savedPresets.filter((preset) => preset.interval !== interval || preset.name !== presetName.trim()),
+                      { name: presetName.trim(), interval, config: strategyConfig },
                     ];
                     setSavedPresets(next);
                     persist('presets', next);
@@ -442,12 +464,12 @@ export function BacktestingPage() {
 
               {savedPresets.length > 0 ? (
                 <div className="space-y-1">
-                  {savedPresets.map((preset) => (
+                  {savedPresets.filter(preset => !preset.interval || preset.interval === interval).map((preset) => (
                     <div
-                      key={preset.name}
+                      key={JSON.stringify([preset.interval, preset.name])}
                       className="flex flex-wrap items-center gap-2 rounded-md border border-terminal-borderSoft bg-terminal-panel px-2 py-1 text-2xs"
                     >
-                      <span className="min-w-24 flex-1 truncate text-terminal-text">{preset.name}</span>
+                      <span className="min-w-24 flex-1 truncate text-terminal-text">{preset.name} · {preset.interval?.toUpperCase() ?? 'Legacy'}</span>
                       <Button type="button" variant="ghost" onClick={() => setStrategyConfig(preset.config)}>
                         Load
                       </Button>
@@ -465,7 +487,7 @@ export function BacktestingPage() {
                         type="button"
                         variant="ghost"
                         onClick={() => {
-                          const next = savedPresets.filter((item) => item.name !== preset.name);
+                          const next = savedPresets.filter((item) => item !== preset);
                           setSavedPresets(next);
                           persist('presets', next);
                         }}
@@ -488,9 +510,21 @@ export function BacktestingPage() {
           </div>
         </form>
 
+        {recent.length > 0 && <details className="mt-2 text-xs text-terminal-muted">
+          <summary>Recent experiments</summary>
+          {recent.map(item => <button key={item.id} type="button" disabled={loading}
+            className="block py-1 text-left hover:text-terminal-text" onClick={() => void reopen(item.id)}>
+            {item.label}
+          </button>)}
+        </details>}
         {error ? <ErrorState className="mt-2" message={error} /> : null}
       </Card>
 
+      {result?.calendar_estimated && <Notice tone="warning">NSE session times use an estimated BSE calendar.</Notice>}
+      {result?.market !== 'crypto' && result?.adjustment_mode && <Notice tone="warning">
+        Historical prices use the {result.adjustment_mode.replaceAll('_', ' ')} basis.
+        {result.adjustment_mode === 'split_adjusted' && ' Cash dividends are excluded.'}
+      </Notice>}
       {storageWarning && <Notice tone="warning">{storageWarning}</Notice>}
       {loading && !result ? (
         <Card>
@@ -500,19 +534,24 @@ export function BacktestingPage() {
         <div className="space-y-3">
           {result.data_quality_warning ? <Notice tone="warning">{result.data_quality_warning}</Notice> : null}
           <Card title={loading ? 'Previous backtest result' : 'Backtest result'}
-            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source}`} padded={false}>
-          <div className="backtest-summary grid divide-y divide-terminal-border sm:grid-cols-2 xl:grid-cols-5 xl:divide-x xl:divide-y-0">
-            <Stat
-              label="Net Return"
-              value={formatPercent(result.net_return_pct, 2, true)}
-              tone={result.net_return_pct > 0 ? 'positive' : result.net_return_pct < 0 ? 'negative' : 'neutral'}
-              hint={`Final Equity ${formatNumber(result.final_equity, 2)}`}
-            />
-            <Stat label="Net P/L" value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} hint="After modeled execution costs" />
-            <Stat label="Max Drawdown" value={formatPercent(result.max_drawdown_pct)} tone="negative" />
-            <Stat label="Trades" value={String(result.trade_count)} hint={`Win Rate ${formatPercent(result.win_rate_pct)}`} />
-            <Stat label="Net Profit Factor" value={profitFactor} />
-          </div>
+            subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source} · ${result.cost_bps_per_side ? "Modeled costs" : "Zero costs"}`}>
+            <div className="workstation-metrics">
+              <div className="workstation-metric-group workstation-metric-group--highlighted">
+                <Stat
+                  surface={false}
+                  label="Net Return"
+                  value={formatPercent(result.net_return_pct, 2, true)}
+                  tone={result.net_return_pct > 0 ? 'positive' : result.net_return_pct < 0 ? 'negative' : 'neutral'}
+                  hint={`Final Equity ${formatNumber(result.final_equity, 2)}`}
+                />
+                <Stat surface={false} label="Net P/L" value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} hint="After modeled execution costs" />
+              </div>
+              <div className="workstation-metric-group workstation-metric-group--three">
+                <Stat surface={false} label="Max Drawdown" value={formatPercent(result.max_drawdown_pct)} tone="negative" />
+                <Stat surface={false} label="Trades" value={String(result.trade_count)} hint={`Win Rate ${formatPercent(result.win_rate_pct)}`} />
+                <Stat surface={false} label="Net Profit Factor" value={profitFactor} />
+              </div>
+            </div>
           </Card>
 
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
@@ -530,7 +569,7 @@ export function BacktestingPage() {
               <TimeSeriesChart
                 points={equityPoints}
                 height={240}
-                color="#1685ff"
+                color={tokens.colors.marketBlue}
                 baseline={result.initial_capital}
                 valueFormatter={(value) => formatNumber(value, 2)}
                 ariaLabel="Backtest Equity Curve"
@@ -540,7 +579,7 @@ export function BacktestingPage() {
               <TimeSeriesChart
                 points={drawdownPoints}
                 height={240}
-                color="#f04452"
+                color={tokens.colors.red}
                 baseline={0}
                 valueFormatter={(value) => `${formatNumber(value, 2)}%`}
                 ariaLabel="Backtest Drawdown Curve"
@@ -553,7 +592,7 @@ export function BacktestingPage() {
             Performance and execution metrics
             <Icon name="chevronDown" size={13} className="text-terminal-muted transition-transform group-open:rotate-180" />
           </summary>
-          <div className="backtest-secondary-metrics grid gap-1 p-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 border-t border-terminal-border p-2.5 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Gross P/L" value={formatNumber(result.gross_pnl, 2)} />
             <Stat label="Maker Fees" value={formatNumber(result.total_maker_fees, 2)} hint="No passive orders in this strategy" />
             <Stat label="Taker Fees" value={formatNumber(result.total_taker_fees, 2)} />
@@ -584,6 +623,15 @@ export function BacktestingPage() {
           </details>
 
           <Card title="Trades" subtitle={`${result.symbol} · ${result.trade_count} Round Trips`}>
+            <p className="mb-2 text-xs text-terminal-muted">
+              {result.venue_rules ? 'Venue assumptions from ' + result.venue_rules.source : 'Normalized research with theoretical quantities'}
+            </p>
+            {!!result.rejected_entries?.length && <details className="mb-2 text-xs text-terminal-muted">
+              <summary>Rejected entries ({result.rejected_entries.length})</summary>
+              <ul className="max-h-40 overflow-auto">
+                {result.rejected_entries.map(item => <li key={item.timestamp}>{item.timestamp} · {item.reason}</li>)}
+              </ul>
+            </details>}
             <TradesTable trades={result.trades} />
           </Card>
 
@@ -617,10 +665,10 @@ export function BacktestingPage() {
               }).map(([label, key]) => (
                 <div
                   key={key}
-                  className="flex items-baseline justify-between gap-2 rounded border border-terminal-borderSoft px-2 py-1"
+                  className="workstation-subcard flex items-baseline justify-between gap-2 px-2 py-1"
                 >
                   <span className="truncate text-terminal-muted">Latest {label}</span>
-                  <strong className="shrink-0 font-semibold text-terminal-text">
+                  <strong className="num shrink-0 font-semibold text-terminal-text">
                     {formatNumber(result.strategy_indicators[key] ?? null, 2)}
                   </strong>
                 </div>
@@ -633,17 +681,16 @@ export function BacktestingPage() {
               title="Backtest Comparison"
               subtitle="Only equivalent symbol, date and execution conditions should be compared."
             >
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] border-collapse text-left text-2xs">
+              <div className="workstation-ledger-scroll" role="region" aria-label="Backtest comparison table" tabIndex={0}>
+                <table className="workstation-table workstation-comparison-table text-left text-2xs">
                   <thead>
-                    <tr className="text-terminal-muted">
-                      <th className="border-b border-terminal-border px-2 py-1.5 font-medium">
-                        Metric / Parameter
-                      </th>
+                    <tr>
+                      <th scope="col">Metric / Parameter</th>
                       {comparisons.map((item, index) => (
                         <th
                           key={`${item.executed_at}-${index}`}
-                          className="border-b border-terminal-border px-2 py-1.5 font-medium"
+                          scope="col"
+                          className="text-right"
                         >
                           Run {index + 1} · {item.symbol}
                         </th>
@@ -652,20 +699,20 @@ export function BacktestingPage() {
                   </thead>
                   <tbody>
                     {COMPARISON_METRICS.map((metric) => (
-                      <tr key={metric.label} className="border-b border-terminal-borderSoft last:border-0">
-                        <td className="px-2 py-1.5 text-terminal-muted">{metric.label}</td>
+                      <tr key={metric.label}>
+                        <th scope="row" className="font-normal text-terminal-muted">{metric.label}</th>
                         {comparisons.map((item, index) => (
-                          <td key={index} className="num px-2 py-1.5 text-terminal-text">
+                          <td key={index} className="num text-right text-terminal-text">
                             {metric.value(item)}
                           </td>
                         ))}
                       </tr>
                     ))}
                     {STRATEGY_FIELDS.map((field) => (
-                      <tr key={field.key} className="border-b border-terminal-borderSoft last:border-0">
-                        <td className="px-2 py-1.5 text-terminal-muted">{field.label}</td>
+                      <tr key={field.key}>
+                        <th scope="row" className="font-normal text-terminal-muted">{field.label}</th>
                         {comparisons.map((item, index) => (
-                          <td key={index} className="num px-2 py-1.5 text-terminal-text">
+                          <td key={index} className="num text-right text-terminal-text">
                             {item.strategy_config[field.key]}
                           </td>
                         ))}

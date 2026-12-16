@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelectedInstrument } from '../contexts/SelectedInstrumentContext';
 import { AnalysisWorkspace } from '../components/analysis/AnalysisWorkspace';
 import { AnalysisWatchlist } from '../components/analysis/AnalysisWatchlist';
-import { MarketSyncStatus } from '../components/analysis/MarketSyncStatus';
 import { Dialog } from '../components/common/Dialog';
 import { Icon } from '../components/common/Icon';
 import type { WatchlistItem } from '../types/api';
@@ -117,7 +116,7 @@ export function AnalysisPage() {
       { interval: selected.interval, days: selected.days },
     );
     const section = searchParams.get('section');
-    navigate(section ? path + '&section=' + encodeURIComponent(section) : path);
+    void navigate(section ? path + '&section=' + encodeURIComponent(section) : path);
   }
 
   return (
@@ -134,7 +133,6 @@ export function AnalysisPage() {
             <Icon name="sidebar" size={16} /> Watchlist
           </button>
         ) : null} />
-        <div className="analytics-sync-status"><MarketSyncStatus /></div>
       </div>
 
       <aside id="analytics-watchlist" ref={railRef} aria-label="Analytics watchlist"

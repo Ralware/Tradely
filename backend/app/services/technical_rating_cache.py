@@ -71,7 +71,7 @@ class SnapshotCalculationCache:
             stored = copy.deepcopy(payload)
             with self._lock:
                 # Do not allow a pre-refresh calculation to repopulate cache.
-                if self._generation.get(scope, 0) == generation:
+                if self._inflight.get(key) is future and self._generation.get(scope, 0) == generation:
                     # A newer fingerprint supersedes prior snapshots for the
                     # same instrument/timeframe; expiry remains a second guard.
                     for old_key, (_, old_scope, _) in list(self._values.items()):

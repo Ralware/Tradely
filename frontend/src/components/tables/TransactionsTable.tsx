@@ -23,30 +23,37 @@ export function TransactionsTable({ transactions, onDelete, deleting }: {
     return <EmptyState title="No Transactions Recorded" description="Recorded Long and Short position entries and closes will appear here." icon="portfolio" />;
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] border-collapse text-xs">
-        <thead><tr className="border-b border-terminal-border text-left text-2xs text-terminal-muted">
-          <th className="py-1.5 pr-3 font-medium">Time</th><th className="py-1.5 pr-3 font-medium">Symbol</th><th className="py-1.5 pr-3 font-medium">Action / Direction</th>
-          <th className="py-1.5 pr-3 text-right font-medium">Notional</th><th className="py-1.5 pr-3 text-right font-medium">{positionLabels.size}</th>
-          <th className="py-1.5 pr-3 text-right font-medium">Price</th><th className="py-1.5 pr-3 text-right font-medium">Fees</th>
-          <th className="py-1.5 pr-3 text-right font-medium">Realized P&amp;L</th><th className="py-1.5 pr-3 font-medium">Notes</th>
-          {onDelete ? <th className="py-1.5 text-right font-medium">Action</th> : null}
-        </tr></thead>
+    <div className="workstation-ledger-scroll" role="region" aria-label="Recorded transactions" tabIndex={0}>
+      <table className="workstation-table workstation-ledger-table text-left text-xs">
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">Symbol</th>
+            <th scope="col">Action / Direction</th>
+            <th scope="col" className="text-right">Notional</th>
+            <th scope="col" className="text-right">{positionLabels.size}</th>
+            <th scope="col" className="text-right">Price</th>
+            <th scope="col" className="text-right">Fees</th>
+            <th scope="col" className="text-right">Realized P&amp;L</th>
+            <th scope="col">Notes</th>
+            {onDelete ? <th scope="col" className="text-right">Action</th> : null}
+          </tr>
+        </thead>
         <tbody>{transactions.map((transaction) => {
           const amount = amountOf(transaction);
           const { direction, action, close: closesExposure } = positionActivity(transaction);
           const label = `${action} ${directionLabel(direction)}`;
-          return <tr key={transaction.id} className="border-b border-terminal-borderSoft last:border-0">
-            <td className="num py-1.5 pr-3 text-terminal-muted">{formatDateTime(transaction.trade_time)}</td>
-            <td className="py-1.5 pr-3"><span className="font-medium text-terminal-text">{transaction.symbol}</span>{transaction.instrument_name || transaction.name ? <p className="truncate text-2xs text-terminal-muted">{transaction.instrument_name ?? transaction.name}</p> : null}</td>
-            <td className="py-1.5 pr-3"><Badge tone={direction === 'LONG' ? 'positive' : 'negative'}>{label}</Badge></td>
-            <td className="num py-1.5 pr-3 text-right text-terminal-text">{formatMoney(amount, transaction.currency)}</td>
-            <td className="num py-1.5 pr-3 text-right text-terminal-text">{formatNumber(transaction.quantity, 8)}</td>
-            <td className="num py-1.5 pr-3 text-right text-terminal-text">{formatMoney(transaction.price, transaction.currency, 6)}</td>
-            <td className="num py-1.5 pr-3 text-right text-terminal-muted">{formatMoney(transaction.fees, transaction.currency)}</td>
-            <td className={cn('num py-1.5 pr-3 text-right', closesExposure ? toneClass(transaction.realised_pnl) : 'text-terminal-muted')}>{closesExposure ? `${formatSignedFixed(transaction.realised_pnl ?? null, 2)} ${transaction.currency}` : '—'}</td>
-            <td className="max-w-[200px] truncate py-1.5 pr-3 text-terminal-muted">{transaction.notes ?? '—'}</td>
-            {onDelete ? <td className="py-1.5 text-right"><Button size="sm" variant="danger" icon="trash" loading={deleting === transaction.id} onClick={() => onDelete(transaction)} aria-label={`Delete ${label} ${transaction.symbol}`}>Delete</Button></td> : null}
+          return <tr key={transaction.id}>
+            <td className="num text-terminal-muted">{formatDateTime(transaction.trade_time)}</td>
+            <td><span className="font-medium text-terminal-text">{transaction.symbol}</span>{transaction.instrument_name || transaction.name ? <p className="truncate text-2xs text-terminal-muted">{transaction.instrument_name ?? transaction.name}</p> : null}</td>
+            <td><Badge tone={direction === 'LONG' ? 'positive' : 'negative'}>{label}</Badge></td>
+            <td className="num text-right text-terminal-text">{formatMoney(amount, transaction.currency)}</td>
+            <td className="num text-right text-terminal-text">{formatNumber(transaction.quantity, 8)}</td>
+            <td className="num text-right text-terminal-text">{formatMoney(transaction.price, transaction.currency, 6)}</td>
+            <td className="num text-right text-terminal-muted">{formatMoney(transaction.fees, transaction.currency)}</td>
+            <td className={cn('num text-right', closesExposure ? toneClass(transaction.realised_pnl) : 'text-terminal-muted')}>{closesExposure ? `${formatSignedFixed(transaction.realised_pnl ?? null, 2)} ${transaction.currency}` : '—'}</td>
+            <td className="max-w-[200px] truncate text-terminal-muted">{transaction.notes ?? '—'}</td>
+            {onDelete ? <td className="text-right"><Button size="sm" variant="danger" icon="trash" loading={deleting === transaction.id} onClick={() => onDelete(transaction)} aria-label={`Delete ${label} ${transaction.symbol}`}>Delete</Button></td> : null}
           </tr>;
         })}</tbody>
       </table>

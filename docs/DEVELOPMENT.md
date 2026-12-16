@@ -53,3 +53,7 @@ Keep `frontend/package.json` and `frontend/package-lock.json` consistent. Python
 ## Security and artifact guards
 
 Never commit `.env`, local databases, private backup files, personal IDE configuration, or screenshots containing user data. The CI secret scanner checks tracked content and introduced Git revisions. Backup guards prevent private or oversized generated database material from entering the repository. Use narrow exceptions only for verified historical content.
+
+## Incremental verification
+
+Run `npm run lint` in frontend before type checking, tests and the production build. From the repository root, run `uv run --no-sync mypy backend/app/services/execution.py backend/app/services/observations.py backend/app/research` after installing the dev extra. CI uses branch-aware pytest coverage with a combined project floor of 75 percent. The deterministic CPU benchmark is `uv run --no-sync python scripts/benchmark_research.py`. It reports milliseconds and does not enforce an absolute cross-machine speed threshold.

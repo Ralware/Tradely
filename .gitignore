@@ -68,6 +68,7 @@ coverage.xml
 # machine. Financial backups contain the owner's ledger and must never be
 # committed to Git, including the portable compressed form.
 data/*.sqlite3*
+*.experiments/
 data/backups/
 data/local_backups/
 data/*.tmp
@@ -116,3 +117,25 @@ research/optimization/**/checkpoints/
 research/results/
 research/**/*.csv
 research/**/*.jsonl
+
+# Private exports, study checkpoints and captured browser sessions
+/data/*
+!/data/.gitkeep
+*.studies/
+*.env
+*.env.*
+!.env.example
+.envrc
+*.har
+*.db-*
+*.sqlite3-*
+*.sql
+*.dump
+*.log.*
+*.local.json
+*.private.json
+secrets.*
+cookies.txt
+Trading View Source Files/
+private_reports/
+portfolio_exports/

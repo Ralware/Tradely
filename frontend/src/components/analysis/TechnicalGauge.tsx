@@ -18,8 +18,8 @@ const SEGMENTS = [
   { from: 176, to: 150, color: tokens.colors.red, opacity: 1 },
   { from: 143, to: 112, color: tokens.colors.red, opacity: 0.58 },
   { from: 105, to: 75, color: tokens.colors.faint, opacity: 0.74 },
-  { from: 68, to: 37, color: tokens.colors.accent, opacity: 0.58 },
-  { from: 30, to: 4, color: tokens.colors.accent, opacity: 1 },
+  { from: 68, to: 37, color: tokens.colors.marketBlue, opacity: 0.58 },
+  { from: 30, to: 4, color: tokens.colors.marketBlue, opacity: 1 },
 ] as const;
 
 function polar(angleDegrees: number, radius: number): { x: number; y: number } {

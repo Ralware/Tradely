@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApi } from './useApi';
 import { portfolioService } from '../services/portfolioService';
 
@@ -20,9 +20,5 @@ export function useWatchlist() {
     { keepPreviousData: true, getCachedData: () => portfolioService.getCachedWatchlist() },
   );
 
-  const reload = useCallback(() => {
-    watchlist.reload();
-  }, [watchlist.reload]);
-
-  return { ...watchlist, reload };
+  return watchlist;
 }

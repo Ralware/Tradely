@@ -297,3 +297,15 @@ describe('previous close', () => {
     })).toBe(110);
   });
 });
+
+it('revalidates changes to cached history without leaking poll corrections into replay', () => {
+  const row = candle(BASE);
+  const input = { snapshotCandles: [row], interval: '1h' };
+  const snapshot = reconcileCandles(input);
+  expect(reconcileCandles({ ...input, polledCandles: [candle(BASE, { close: 110 })] }).candles[0].close).toBe(110);
+  expect(reconcileCandles(input)).toEqual(snapshot);
+  row.expected_close_at = new Date((BASE + 3600) * 1000).toISOString();
+  expect(reconcileCandles(input).candles[0].expected_close_at).toBe(row.expected_close_at);
+  row.low = row.high + 1;
+  expect(reconcileCandles(input).candles).toEqual([]);
+});

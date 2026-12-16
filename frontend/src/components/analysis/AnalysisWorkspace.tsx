@@ -10,13 +10,13 @@ import { snapshotStore, type PreparedSnapshot } from '../../services/snapshotSto
 import { invalidateSnapshotValidation, isCompleteSnapshot, loadAnalyticsSnapshot } from '../../services/analyticsSnapshotLoader';
 import type { PolledCandleState } from '../../services/candlePolling';
 import { subscribeLiveCandles } from '../../services/liveCandleSubscription';
-import { changeDigits, cn, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, titleCase, toneForNumber } from '../../utils/format';
+import { changeDigits, formatDate, formatDateTime, formatNumber, formatPercent, formatSignedFixed, titleCase, toneForNumber } from '../../utils/format';
 import { pricePrecisionFor, minMoveFromMetadata } from '../../utils/precision';
 import { compactTimeframe, defaultDaysFor, intervalLabel, isDefaultInterval, isIntradayInterval } from '../../utils/timeframes';
 import { instrumentPath } from '../../utils/navigation';
 import type { ChartShellControls } from '../layout/AppShell';
 import { MobileNavigationButton } from '../layout/WorkspaceHeader';
-import { SymbolSelector } from '../instruments/SymbolSelector';
+import { InstrumentHeader, SymbolSelector } from '../instruments/SymbolSelector';
 import { Button } from '../common/Button';
 import { Select } from '../common/Select';
 import { Icon } from '../common/Icon';
@@ -105,12 +105,7 @@ function ToggleChip({
       onClick={onClick}
       aria-pressed={active}
       disabled={disabled}
-      className={cn(
-        'rounded border px-1.5 py-0.5 text-2xs font-medium transition-colors',
-        active
-          ? 'border-terminal-accent/60 bg-terminal-accentSoft text-terminal-accent'
-          : 'border-terminal-border text-terminal-muted hover:text-terminal-text',
-      )}
+      className="analytics-toggle"
     >
       {children}
     </button>
@@ -378,7 +373,7 @@ export function AnalysisWorkspace({
 
   function selectInstrument(instrument: Parameters<typeof instrumentPath>[0]) {
     const target = instrumentPath(instrument, { interval, days });
-    navigate(section === 'overview' ? target : target + '&section=' + section);
+    void navigate(section === 'overview' ? target : target + '&section=' + section);
   }
 
   const quoteObservedAt = activeLiveQuote?.last != null ? activeLiveQuote.observationAt : null;
@@ -388,8 +383,7 @@ export function AnalysisWorkspace({
   const status = activePolledState?.marketStatus ?? quote?.marketStatus;
   const marketStatus = market === 'crypto' && status === '24/7' ? '24/7 market'
     : status === 'open' ? 'Market open' : status === 'closed' ? 'Market closed' : 'Session unavailable';
-  const assetLabel = binanceSpot ? 'Crypto spot'
-    : selected.instrument?.asset_label || (market === 'crypto' ? 'Crypto' : 'Equity');
+
 
   return (
     <div className="tv-technicals analytics-workspace" data-section={section}>
@@ -398,9 +392,7 @@ export function AnalysisWorkspace({
           <header className="tv-instrument-heading analytics-instrument">
             <div className="analytics-instrument-identity">
               {shell && <MobileNavigationButton {...shell} />}
-              <SymbolSelector symbol={symbol} onSelect={selectInstrument} />
-              {name && name !== symbol && <h1>{name}</h1>}
-              <span className="analytics-instrument-meta">{exchange} · {assetLabel}</span>
+              <InstrumentHeader symbol={symbol} name={name} onSelect={selectInstrument} />
             </div>
             {watchlistControl}
             <div className="analytics-instrument-quote">
@@ -447,7 +439,7 @@ export function AnalysisWorkspace({
                   changeTimeframe(id);
                 }} />
                 {selectedExtras.map(({ id }) => <button type="button" key={id}
-                  className="comparison-overlay whitespace-nowrap"
+                  className="analytics-toggle"
                   aria-label={`Remove ${intervalLabel(id)} interval`}
                   onClick={() => {
                     const next = optionalIntervals.filter((item) => item !== id);
@@ -461,7 +453,10 @@ export function AnalysisWorkspace({
                 {snapshotStale ? 'Stale' : updating ? 'Updating' : data?.history_truncated ? 'Partial history'
                   : data && snapshotError ? 'Cached' : data ? 'Ready' : manifest?.status === 'FAILED' ? 'Unavailable' : 'Preparing'}
               </span>
-              <Button size="sm" icon="refresh" onClick={() => void refreshAll()} loading={refreshing}>Refresh</Button>
+              <Button size="sm" icon="refresh" onClick={() => void refreshAll()} loading={refreshing}
+                aria-label="Refresh" className="analytics-refresh">
+                <span>Refresh</span>
+              </Button>
             </div>
 
           {snapshotError && usableSnapshot && <div role="status" className="text-xs text-terminal-muted">
@@ -471,7 +466,7 @@ export function AnalysisWorkspace({
           {visibleWarnings.map((warning: string) => <Notice key={warning} tone="warning">{warning}</Notice>)}
           </>}
         </>
-      ) : <header className="analytics-instrument-identity">
+      ) : <header className="analytics-empty-instrument analytics-instrument-identity">
         {shell && <MobileNavigationButton {...shell} />}
         <SymbolSelector onSelect={selectInstrument} />
         {watchlistControl}
@@ -628,7 +623,7 @@ export function AnalysisWorkspace({
           </section>
 
           {technicals ? (
-            <div className="tv-technical-tables grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <div className="tv-technical-tables">
               <TechnicalTable
                 title="Moving Averages"
                 rows={technicals.moving_averages}
@@ -641,7 +636,7 @@ export function AnalysisWorkspace({
               />
             </div>
           ) : !snapshotError ? (
-            <div className="tv-technical-tables grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <div className="tv-technical-tables">
               <section className="tv-technical-table" aria-label="Moving averages">
                 <h2 className="tv-technical-table-title">Moving Averages</h2>
                 <LoadingPanel label="Loading moving averages" rows={15} className="tv-technical-loading" />

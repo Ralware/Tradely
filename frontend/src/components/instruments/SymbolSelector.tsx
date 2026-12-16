@@ -7,6 +7,7 @@ import type { Instrument, Market } from '../../types/api';
 import { instrumentIdFromLegacy } from '../../utils/navigation';
 import { Dialog } from '../common/Dialog';
 import { Icon } from '../common/Icon';
+import { InstrumentOption } from './InstrumentOption';
 
 const categories: { value: Market | 'all'; label: string }[] = [
   { value: 'all', label: 'All' }, { value: 'crypto', label: 'Crypto' },
@@ -25,7 +26,7 @@ export function SymbolSelector({ symbol, onSelect, label = 'Select symbol' }: {
     queueMicrotask(() => trigger.current?.focus({ preventScroll: true }));
   }
   return <>
-    <button ref={trigger} type="button" className="workspace-symbol-trigger" aria-haspopup="dialog"
+    <button ref={trigger} type="button" className="workspace-symbol-trigger interaction-surface" aria-haspopup="dialog"
       aria-expanded={open} onClick={() => setOpen(true)}>
       {!symbol && <Icon name="search" size={14} />}
       <span>{symbol || label}</span>
@@ -108,7 +109,7 @@ function SymbolDialog({ onSelect, onClose }: { onSelect: (instrument: Instrument
     : !rows.length ? (query.trim() ? 'No matching listings.' : 'Search for a ticker or instrument name.') : null;
 
   return <Dialog title="Symbol search" className="symbol-dialog" onClose={onClose} initialFocus="[role=combobox]">
-    <input className="symbol-query" role="combobox" aria-label="Ticker or instrument name" autoComplete="off"
+    <input className="symbol-query instrument-query" role="combobox" aria-label="Ticker or instrument name" autoComplete="off"
       aria-autocomplete="list" aria-controls={listId} aria-expanded={Boolean(rows.length)}
       aria-activedescendant={activeIndex < 0 ? undefined : optionId(activeIndex)} value={query}
       placeholder="Search ticker or name" onChange={event => { abortSelection(); setQuery(event.target.value); }}
@@ -122,7 +123,7 @@ function SymbolDialog({ onSelect, onClose }: { onSelect: (instrument: Instrument
         }
       }} />
     <div className="symbol-categories" aria-label="Markets">
-      {categories.map(item => <button key={item.value} type="button" aria-pressed={item.value === category}
+      {categories.map(item => <button key={item.value} type="button" className="interaction-surface" aria-pressed={item.value === category}
         onClick={() => { abortSelection(); setCategory(item.value); }}>{item.label}</button>)}
     </div>
     {(error || search.error || (!query.trim() && watchlist.error)) && <p role="alert">{error || search.error || watchlist.error}</p>}
@@ -130,12 +131,20 @@ function SymbolDialog({ onSelect, onClose }: { onSelect: (instrument: Instrument
     <div className="symbol-results" id={listId} role="listbox" aria-label="Listings" aria-busy={resolving || search.loading}>
       {rows.map(({ row, group }, index) => <div role="presentation" key={row.instrument_id}>
         {rows[index - 1]?.group !== group && <div className="symbol-group">{group}</div>}
-        <button type="button" role="option" tabIndex={-1} id={optionId(index)} aria-selected={index === activeIndex}
-          disabled={resolving} onMouseMove={() => setActive(index)} onClick={() => void choose(row)}>
-          <span><strong>{row.symbol}</strong><small>{row.name}</small></span>
-          <small>{[row.exchange, row.market, row.currency].filter(Boolean).join(' · ')}</small>
-        </button>
+        <InstrumentOption listing={row} id={optionId(index)} active={index === activeIndex}
+          disabled={resolving} onMouseMove={() => setActive(index)} onClick={() => void choose(row)} />
       </div>)}
     </div>
   </Dialog>;
+}
+
+export function InstrumentHeader({ symbol, name, onSelect }: {
+  symbol?: string; name?: string | null; onSelect: (instrument: Instrument) => void;
+}) {
+  const expansion = name?.trim();
+  return <>
+    <SymbolSelector symbol={symbol} onSelect={onSelect} />
+    {expansion && expansion.toUpperCase() !== symbol?.trim().toUpperCase() &&
+      <h1 className="instrument-expansion">{expansion}</h1>}
+  </>;
 }

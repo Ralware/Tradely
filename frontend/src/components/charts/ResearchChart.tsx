@@ -64,14 +64,14 @@ const emptySqueeze: readonly SqueezePoint[] = [];
 const normalCrosshair = {
   mode: CrosshairMode.Normal,
   vertLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
   horzLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
 };
 const selectionCrosshair = {
   mode: CrosshairMode.Magnet,
   vertLine: { color: '#FFFFFF', style: LineStyle.Solid, width: 3 as const,
-    visible: true, labelVisible: true, labelBackgroundColor: tokens.colors.borderStrong },
+    visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
   horzLine: { visible: false, labelVisible: false },
 };
 
@@ -164,20 +164,22 @@ export function ResearchChart({
     publishAxis(axis);
   }, [publishAxis]);
 
-  const calcSmc = useMemo(() => smc.enabled
-    ? researchIndicators.superview_smc_v1.createSmc(smc, timeframe, market, {
+  const squeezeScope = useMemo(() => ({ viewKey, settings: squeeze }), [viewKey, squeeze]);
+  const smcScope = useMemo(() => ({ viewKey, settings: smc }), [viewKey, smc]);
+  const calcSmc = useMemo(() => smcScope.settings.enabled
+    ? researchIndicators.superview_smc_v1.createSmc(smcScope.settings, timeframe, market, {
       exchange, confirmedGapsOnly: true, previousSameTimeframeLevels: true, configurableZoneOpacity: true,
-    }) : null, [smc, timeframe, market, exchange, viewKey]);
-  const calcTrend = useMemo(() => smc.enabled && smc.stEnabled
+    }) : null, [smcScope, timeframe, market, exchange]);
+  const calcTrend = useMemo(() => smcScope.settings.enabled && smcScope.settings.stEnabled
     ? researchIndicators.superview_smc_v1.createTrend({
-      atrPeriod: Number(smc.stPeriod), source: String(smc.stSource), multiplier: Number(smc.stMultiplier),
-      wilder: Boolean(smc.stWilder), timeframe: String(smc.stFrame), waitForClose: Boolean(smc.stWait),
-    }, timeframe, market, exchange) : null, [smc, timeframe, market, exchange, viewKey]);
-  const calcSqueeze = useMemo(() => squeeze.enabled
+      atrPeriod: Number(smcScope.settings.stPeriod), source: String(smcScope.settings.stSource), multiplier: Number(smcScope.settings.stMultiplier),
+      wilder: Boolean(smcScope.settings.stWilder), timeframe: String(smcScope.settings.stFrame), waitForClose: Boolean(smcScope.settings.stWait),
+    }, timeframe, market, exchange) : null, [smcScope, timeframe, market, exchange]);
+  const calcSqueeze = useMemo(() => squeezeScope.settings.enabled
     ? researchIndicators.superview_squeeze_v1.create({
-      bbLength: Number(squeeze.bbLength), bbMultiplier: Number(squeeze.bbMultiplier), kcLength: Number(squeeze.kcLength),
-      kcMultiplier: Number(squeeze.kcMultiplier), trueRange: Boolean(squeeze.trueRange), compatibility: String(squeeze.compatibility),
-    }) : null, [squeeze, viewKey]);
+      bbLength: Number(squeezeScope.settings.bbLength), bbMultiplier: Number(squeezeScope.settings.bbMultiplier), kcLength: Number(squeezeScope.settings.kcLength),
+      kcMultiplier: Number(squeezeScope.settings.kcMultiplier), trueRange: Boolean(squeezeScope.settings.trueRange), compatibility: String(squeezeScope.settings.compatibility),
+    }) : null, [squeezeScope]);
   const structure = useMemo(() => calcSmc?.(candles), [calcSmc, candles]);
   const trend = useMemo(() => calcTrend?.(candles) ?? [], [calcTrend, candles]);
   const momentum = useMemo(() => calcSqueeze?.(candles) ?? emptySqueeze, [calcSqueeze, candles]);
@@ -234,12 +236,12 @@ export function ResearchChart({
     const element = container.current;
     const api = createChart(element, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: tokens.colors.bg }, textColor: tokens.colors.muted,
-        fontSize: 11, attributionLogo: true, panes: { enableResize: true, separatorColor: tokens.colors.border,
-          separatorHoverColor: tokens.colors.borderStrong } },
+      layout: { background: { type: ColorType.Solid, color: tokens.chart.background }, textColor: tokens.chart.axisText,
+        fontSize: 11, attributionLogo: true, panes: { enableResize: true, separatorColor: tokens.chart.border,
+          separatorHoverColor: tokens.chart.crosshair } },
       grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
-      rightPriceScale: { borderColor: tokens.colors.border, minimumWidth: 74, scaleMargins: { top: .10, bottom: .10 } },
-      timeScale: { borderColor: tokens.colors.border, rightOffset: 6, minBarSpacing: .25,
+      rightPriceScale: { borderColor: tokens.chart.border, minimumWidth: 74, scaleMargins: { top: .10, bottom: .10 } },
+      timeScale: { borderColor: tokens.chart.border, rightOffset: 6, minBarSpacing: .25,
         lockVisibleTimeRangeOnResize: true, shiftVisibleRangeOnNewBar: true },
       crosshair: normalCrosshair,
     });
@@ -364,7 +366,7 @@ export function ResearchChart({
       sync.current = null;
       squeezed.current = null;
     };
-  }, []);
+  }, [publishAxis, selectManual]);
 
   useLayoutEffect(() => { setHovered(undefined); }, [viewKey]);
   useLayoutEffect(() => {

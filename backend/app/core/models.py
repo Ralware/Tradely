@@ -256,7 +256,50 @@ class TradingRules(BaseModel):
     is_fallback: bool = False
 
 
+class VenueAssumptions(TradingRules):
+    """Explicit, instrument-bound assumptions, never inferred from display precision."""
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+    instrument_id: str = Field(min_length=1)
+    price_tick: float = Field(gt=0)
+    short_allowed: bool
+    quantity_step: float = Field(gt=0)
+    min_quantity: float = Field(gt=0)
+    max_quantity: float | None = Field(default=None, gt=0)
+    min_notional: float = Field(ge=0)
+    source: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_filters(self):
+        if self.is_fallback or not self.source.strip():
+            raise ValueError("Explicit trading constraints required")
+        if not self.fractional and not self.quantity_step.is_integer():
+            raise ValueError("Whole lots require an integer step")
+        if self.max_quantity is not None and self.max_quantity < self.min_quantity:
+            raise ValueError("Invalid maximum quantity")
+        return self
+
+
+class RuleWindow(BaseModel):
+    """Caller-sourced, half-open validity window. No automatic exchange certification."""
+
+    model_config = ConfigDict(extra="forbid")
+    effective_from: datetime
+    effective_until: datetime
+    rules: VenueAssumptions
+
+    @model_validator(mode="after")
+    def validate_window(self):
+        if (not self.effective_from.tzinfo or not self.effective_until.tzinfo
+                or self.effective_from >= self.effective_until):
+            raise ValueError("Expected ordered timezone-aware bounds")
+        return self
+
+
 class BacktestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rule_windows: list[RuleWindow] = Field(default_factory=list, max_length=500)
+    execution_mode: Literal["normalized", "venue"] = "normalized"
+    venue_rules: VenueAssumptions | None = None
     symbol: str = ""
     market: Market | None = None
     exchange: str | None = None
@@ -269,7 +312,7 @@ class BacktestRequest(BaseModel):
     data_quality_policy: BacktestDataQualityPolicy = "strict_verified"
     initial_capital: float = Field(default=1000, gt=0)
     risk_fraction: float = Field(default=0.005, gt=0, le=0.02)
-    cost_bps_per_side: float = Field(default=2, ge=0, le=500)
+    cost_bps_per_side: float = Field(default=0, ge=0, le=500)
     commission_bps_per_side: float | None = Field(default=None, ge=0, le=500)
     slippage_bps_per_side: float = Field(default=0, ge=0, le=500)
     max_position_fraction: float = Field(default=0.95, gt=0, le=1)
@@ -284,6 +327,8 @@ class BacktestRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_cost_assumptions(self):
+        if int(self.execution_mode == "venue") != int(bool(self.rule_windows)) + int(self.venue_rules is not None):
+            raise ValueError("Venue mode requires explicit instrument trading assumptions")
         if self.evaluation_start and self.days is not None:
             raise ValueError("Choose an evaluation start date or a history duration")
         today = datetime.now(UTC).date()

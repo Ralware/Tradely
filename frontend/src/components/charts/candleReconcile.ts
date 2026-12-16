@@ -306,6 +306,22 @@ function formingRejectionReason(
   return null;
 }
 
+// History is reused by replay, live polls and route returns. Retain only
+// successful, reference-independent validation while the original row lives.
+const historyValidation = new WeakMap<Candle, ReturnType<typeof validateCandle>>();
+
+function validateHistory(row: Candle) {
+  const cached = historyValidation.get(row);
+  const c = cached?.candle;
+  if (c && row.timestamp === c.timestamp && row.expected_close_at === c.expected_close_at
+    && row.observed_at === c.observed_at && row.provider_observation_at === c.provider_observation_at
+    && row.freshness === c.freshness && row.open === c.open && row.high === c.high
+    && row.low === c.low && row.close === c.close && row.volume === c.volume) return cached;
+  const result = validateCandle(row);
+  if (result.candle) historyValidation.set(row, result);
+  return result;
+}
+
 /**
  * Pure reconciliation of snapshot history, polled confirmed candles, the
  * provider's current forming candle and the per-chart live cache.
@@ -332,7 +348,8 @@ export function reconcileCandles(input: ReconcileCandlesInput): ReconcileResult 
   const finalized = new Map<number, FinalizedEntry>();
 
   const addFinalized = (raw: Candle, source: CandleSource, sequence: number): void => {
-    const validation = validateCandle(raw, { referencePrice: input.referencePrice });
+    const validation = source === 'snapshot' && input.referencePrice == null
+      ? validateHistory(raw) : validateCandle(raw, { referencePrice: input.referencePrice });
     if (!validation.candle) {
       reject(diagnostics, source, validation.time, validation.reasons[0] ?? 'MISSING_FIELD');
       return;

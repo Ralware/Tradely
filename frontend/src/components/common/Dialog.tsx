@@ -50,7 +50,7 @@ export function Dialog({ title, children, onClose, open = true, busy = false, cl
       backdropPress.current = false;
     }} className={cn('modal-panel dialog-motion w-[calc(100%-2rem)] max-w-md overflow-y-auto p-4', className)}>
     <h2 id={id} tabIndex={initialFocus === 'heading' ? -1 : undefined} data-dialog-heading
-      className={hiddenTitle ? 'sr-only' : cn('mb-3 text-sm font-semibold', titleClassName)}>{title}</h2>
+      className={hiddenTitle ? 'sr-only' : cn('mb-3 border-b border-terminal-border pb-2.5 text-base font-semibold tracking-tight', titleClassName)}>{title}</h2>
     {children}
   </dialog>, document.body);
 }

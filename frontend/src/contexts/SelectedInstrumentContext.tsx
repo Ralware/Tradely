@@ -714,6 +714,7 @@ export function SelectedInstrumentProvider({
       },
     }),
     [
+      selection.instrument?.instrument_id,
       capabilities,
       currency,
       days,

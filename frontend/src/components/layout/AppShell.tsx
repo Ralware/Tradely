@@ -5,6 +5,7 @@ import { Icon } from '../common/Icon';
 import { TooltipLayer } from '../common/Tooltip';
 import { Sidebar, TradelyMark, WorkspaceNavigation } from './Sidebar';
 import { readSidebarExpanded, saveSidebarExpanded } from './sidebarPreference';
+import { WorkspaceBoundary } from './WorkspaceBoundary';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { workspaces } from './workspaces';
 
@@ -71,9 +72,11 @@ export function AppShell() {
         onToggle={() => chartWorkspace ? setChartExpanded(value => !value) : setExpanded(value => !value)} />}
       <div className="workstation-content">
         <main ref={main} className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content" tabIndex={-1}>
-          <Suspense key={pathname} fallback={<WorkspaceLoading pathname={pathname} />}>
+          <WorkspaceBoundary key={pathname} route={pathname}>
+          <Suspense fallback={<WorkspaceLoading pathname={pathname} />}>
             <div className="workstation-route"><Outlet context={chartShell} /></div>
           </Suspense>
+          </WorkspaceBoundary>
         </main>
       </div>
       <Dialog open={drawerOpen} onClose={closeDrawer} title="Navigation" hiddenTitle

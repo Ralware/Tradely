@@ -56,7 +56,7 @@ export function useChartDrawings({
   const lastReplayClose = useRef<number | undefined>(undefined);
   const replayHistory = replay.id === scope.replayId ? replay.history : noRevisions;
   const records = useMemo(() => scope.replayId ? replayDrawingsAt(replayHistory.current, replayClose) : live.current,
-    [scope.replayId, replayHistory.current, replayClose, live.current]);
+    [scope.replayId, replayHistory, replayClose, live]);
   const available = useMemo(() => drawingsInScope(records, scope, replayClose), [records, scope, replayClose]);
   const displayed = show && !selecting ? available : empty;
   const chosen = available.find(item => item.id === selected);
@@ -69,7 +69,7 @@ export function useChartDrawings({
     if (updateStored.current === live.current) return;
     updateStored.current = live.current;
     setStorageError(!persistDrawings(live.current));
-  }, [live.current]);
+  }, [live]);
 
   const cancelDraft = useCallback(() => {
     const id = placement.current?.pointerId ?? drag.current?.pointerId;

@@ -228,7 +228,9 @@ class NewsService:
             )
             future = self._executor.submit(self._refresh_one, instrument)
             self._futures[instrument_id] = future
-            future.add_done_callback(lambda _done, key=instrument_id: self._forget_future(key))
+        # add_done_callback may execute synchronously for a completed request.
+        # Register outside the lock acquired by _forget_future.
+        future.add_done_callback(lambda _done, key=instrument_id: self._forget_future(key))
         return True
 
     def _forget_future(self, instrument_id: str) -> None:

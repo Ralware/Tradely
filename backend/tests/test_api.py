@@ -171,7 +171,8 @@ def test_backtest_accepts_selected_intraday_interval_and_excludes_newest_candle(
         "open": close - 0.05, "high": close + 0.2, "low": close - 0.2,
         "close": close, "volume": 1000 + np.arange(300),
     }, index=index)
-    frame.attrs.update({"adjustment_status": "adjusted", "is_adjusted": True})
+    frame.attrs.update({"adjustment_status": "adjusted", "is_adjusted": True,
+                        "adjustment_mode": "split_adjusted", "price_basis_status": "verified"})
     received = {}
     monkeypatch.setattr(app.state.market_service, "candles",
                         lambda *args, **kwargs: received.update(kwargs) or (frame.copy(), "mock"))
@@ -486,3 +487,78 @@ def test_technicals_endpoint_classifies_existing_values_without_writing_signals(
         assert -1.0 <= summary["score"] <= 1.0
     assert body["summary"]["moving_averages"]["buy"] == 7
     assert body["summary"]["moving_averages"]["sell"] == 0
+
+
+def test_global_equity_basis_and_adjusted_benchmark(monkeypatch):
+    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("D"), periods=260, freq="D")
+    frame = pd.DataFrame(dict(open=50., high=51., low=49., close=50., volume=200), index=index)
+    frame.attrs.update(last_bar_confirmed=True, adjustment_status="adjusted", price_basis_status="verified")
+    monkeypatch.setattr(app.state.market_service, "candles", lambda *a, **kw: (frame.copy(), "fixture"))
+    endpoint = "/api/backtests/trend-breakout"
+    payload = {"instrument_id": "global:NASDAQ:MSFT"}
+    for mode in ("unknown", "raw", "dividend_adjusted"):
+        frame.attrs["adjustment_mode"] = mode
+        assert client.post(endpoint, json=payload).status_code == 409
+    # Prices already represent constant split-adjusted units. Reapplying the
+    # split, reverse split or cash dividend would create a spurious return.
+    frame.attrs.update(adjustment_mode="split_adjusted", corporate_actions={
+        index[230].isoformat(): {"stock_splits": 2},
+        index[240].isoformat(): {"stock_splits": .5},
+        index[250].isoformat(): {"dividends": 1},
+    })
+    result = client.post(endpoint, json=payload).json()
+    assert result["buy_hold_return_pct"] == 0
+    assert result["corporate_action_status"] == "verified"
+    assert result["cost_bps_per_side"] == 0
+    saved = client.get("/api/backtests/experiments/" + result["experiment_id"])
+    assert saved.json() == result
+    frame.attrs["price_basis_status"] = "incomplete"
+    assert client.post(endpoint, json=payload).status_code == 409
+
+
+def test_quote_identity_deduplication_and_archive_failure_states(monkeypatch):
+    calls = []
+
+    def quotes(items, **kwargs):
+        calls.append(items)
+        return [{"price": None, "provider": "fixture"} for item in items]
+
+    monkeypatch.setattr(app.state.quote_service, "quotes_for", quotes)
+    identity = "global:NASDAQ:MSFT"
+    assert client.get("/api/market/quotes").json()["quotes"] == []
+    result = client.get("/api/market/quotes", params={"instrument_id": [identity, identity]})
+    assert len(calls[0]) == 1
+    assert result.json()["quotes"][0]["instrument_id"] == identity
+    assert result.json()["quotes"][0]["valuation_eligible"] is False
+    assert client.get("/api/backtests/experiments/" + "a"*64).status_code == 404
+    assert client.get("/api/backtests/experiments/invalid").status_code == 422
+
+
+def test_quote_stream_yields_snapshot_and_closes_producer(monkeypatch):
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.api.streaming import quote_stream
+
+    identity = "global:NASDAQ:MSFT"
+    request = SimpleNamespace(app=app, is_disconnected=AsyncMock(return_value=False))
+    monkeypatch.setattr(app.state.quote_service, "quotes_for",
+                        lambda instruments, **kwargs: [{"price": 42., "provider": "fixture"}])
+    monkeypatch.setattr(app.state.quote_service, "wait_for_update", lambda sequence, interval: sequence)
+
+    async def read():
+        response = await quote_stream(request, instrument_id=[identity, identity])
+        iterator = response.body_iterator
+        assert response.media_type == "text/event-stream"
+        assert (await anext(iterator)).startswith("retry:")
+        message = await asyncio.wait_for(anext(iterator), timeout=5)
+        assert message.startswith("event: quote")
+        quote = json.loads(message.split("data: ")[1])
+        assert quote["instrument_id"] == identity and quote["price"] == 42
+        assert await anext(iterator) == ": keep-alive\n\n"
+        await iterator.aclose()
+        assert len(asyncio.all_tasks()) == 1
+
+    asyncio.run(read())

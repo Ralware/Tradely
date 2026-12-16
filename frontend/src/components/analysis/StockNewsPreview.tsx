@@ -48,7 +48,7 @@ export function StockNewsPreview({ instrumentId, symbol }: { instrumentId: strin
 
   function viewAll() {
     const params = new URLSearchParams({ news_instrument_id: instrumentId, news_symbol: symbol });
-    navigate(`/news?${params.toString()}`);
+    void navigate(`/news?${params.toString()}`);
   }
 
   return (

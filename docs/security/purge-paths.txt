@@ -1,0 +1,20 @@
+.env
+data/tradely.sqlite3
+data/tradely.sqlite3-wal
+data/tradely.sqlite3-shm
+data/tradely.sqlite3-journal
+backups/
+backend/.pytest-tmp/
+Trading View Source Files/
+frontend.zip
+TradingView-API.zip
+TradingView-API/
+frontend/node_modules/
+research/results/
+research/optimization/checkpoints/
+research/optimization/results/
+research/optimization/100k_2h/results/
+.work/
+audit/
+Tradely Chart.png
+TradingView Chart.png

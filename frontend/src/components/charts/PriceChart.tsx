@@ -86,12 +86,11 @@ const NO_RANGE_LEVELS: RangeLevel[] = [];
 const NO_CANDLES: Candle[] = [];
 
 const CHART_COLORS = {
-  background: tokens.colors.bg,
-  surface: tokens.colors.panel,
-  border: tokens.colors.border,
+  background: tokens.chart.background,
+  border: tokens.chart.border,
   grid: tokens.chart.grid,
-  text: tokens.colors.muted,
-  accent: tokens.colors.accent,
+  text: tokens.chart.axisText,
+  priceReference: tokens.chart.seriesBlue,
   candleUp: tokens.chart.candleUp,
   candleDown: tokens.chart.candleDown,
   candleNeutral: tokens.chart.candleNeutral,
@@ -351,8 +350,10 @@ export function PriceChart({
     [confirmed, live.forming, hasSnapshot]);
   const smc = advancedIndicators?.smc;
   const mlma = advancedIndicators?.mlma;
-  const smcCalculator = useMemo(() => smc?.enabled ? createSmcCalculator(smc, timeframe, market) : null,
-    [smc, timeframe, market, chartIdentity]);
+  // Incremental calculators must start with empty state after a dataset switch.
+  const smcScope = useMemo(() => ({ chartIdentity, settings: smc }), [chartIdentity, smc]);
+  const smcCalculator = useMemo(() => smcScope.settings?.enabled
+    ? createSmcCalculator(smcScope.settings, timeframe, market) : null, [smcScope, timeframe, market]);
   const smcResult = useMemo(() => smcCalculator?.(chartCandles) ?? null, [chartCandles, smcCalculator]);
   const settingsKey = mlma?.enabled ? [mlma.window, mlma.forecast, mlma.sigma].join(':') : '';
   const [kernel, setKernel] = useState<{ key: string; values: number[] } | null>(null);
@@ -472,6 +473,8 @@ export function PriceChart({
 
     let width = Math.max(1, element.clientWidth);
     let height = Math.max(1, element.clientHeight);
+    const ranges = rangeLines.current;
+    const overlays = overlaySeriesRef.current;
     const chart: IChartApi = createChart(element, {
       width,
       height,
@@ -500,8 +503,8 @@ export function PriceChart({
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
-        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: CHART_COLORS.surface },
+        vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
+        horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
       },
     });
 
@@ -604,10 +607,10 @@ export function PriceChart({
       chartSyncRef.current = null;
       candleSeriesRef.current = null;
       marker.current = null;
-      rangeLines.current.clear();
+      ranges.clear();
       displayRef.current = null;
       appliedRange.current = null;
-      overlaySeriesRef.current.clear();
+      overlays.clear();
       rsiSeriesRef.current = null;
       macdSeriesRef.current = null;
     };
@@ -646,7 +649,7 @@ export function PriceChart({
         }
       } else {
         const line = candleSeries.createPriceLine({
-          price: level.price, title: level.title, color: CHART_COLORS.accent,
+          price: level.price, title: level.title, color: CHART_COLORS.priceReference,
           lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true,
         });
         lines.set(level.key, { line, price: level.price });
@@ -836,7 +839,7 @@ export function PriceChart({
         priceFormat: { type: 'price', precision: 3, minMove: 0.001 },
       }, index);
       const macd = chart.addSeries(LineSeries, {
-        color: CHART_COLORS.accent, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+        color: CHART_COLORS.priceReference, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
       }, index);
       const signal = chart.addSeries(LineSeries, {
         color: '#f2c76e', lineWidth: 1, priceLineVisible: false, lastValueVisible: false,

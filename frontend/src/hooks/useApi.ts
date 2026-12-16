@@ -73,6 +73,11 @@ export function useApi<T>(
   deps: readonly unknown[],
   options: UseApiOptions<T> = {},
 ): UseApiResult<T> {
+  // Track each caller dependency with React's Object.is semantics, including length changes.
+  const [previousDeps, setPreviousDeps] = useState(deps);
+  if (deps.length !== previousDeps.length || deps.some((value, i) => !Object.is(value, previousDeps[i]))) {
+    setPreviousDeps(deps);
+  }
   const enabled = options.enabled ?? true;
   const keepPreviousData = options.keepPreviousData ?? false;
   const requestKey = options.keepPreviousDataKey;
@@ -182,9 +187,8 @@ export function useApi<T>(
       controller.abort();
     };
     // The caller supplies stable dependency values; the fetcher and cache getter are read through refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    ...deps,
+    previousDeps,
     enabled,
     reloadToken,
     keepPreviousData,

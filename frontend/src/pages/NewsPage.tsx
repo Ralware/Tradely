@@ -4,10 +4,12 @@ import { useSearchParams } from 'react-router-dom';
 import { newsService, safeArticleHref } from '../services/newsService';
 import type { NewsArticle, NewsFeedResponse, NewsInstrumentCandidate } from '../services/newsService';
 import { getDefaultNewsDateRange, isCalendarDate, isValidNewsDateRange } from '../services/newsDateRange';
+import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { AnchoredPopover, revealPopoverOption } from '../components/common/AnchoredPopover';
 import { Icon } from '../components/common/Icon';
 import { PageHeader } from '../components/common/PageHeader';
+import { InstrumentOption } from '../components/instruments/InstrumentOption';
 import '../styles/workspaces.css';
 
 const PAGE_SIZE = 20;
@@ -36,7 +38,7 @@ function timeLabel(value: string | null): string {
 function ArticleRow({ article }: { article: NewsArticle }) {
   const href = safeArticleHref(article.article_url);
   return (
-    <article className="group flex gap-3 border-b border-terminal-border py-2.5 last:border-b-0">
+    <article className="news-article group">
       {article.thumbnail_url ? (
         <img
           src={article.thumbnail_url}
@@ -57,7 +59,7 @@ function ArticleRow({ article }: { article: NewsArticle }) {
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm font-semibold leading-5 text-terminal-text decoration-terminal-accent/60 underline-offset-4 group-hover:text-white group-hover:underline"
+            className="text-sm font-semibold leading-5 text-terminal-text decoration-terminal-accent/60 underline-offset-4 group-hover:underline"
           >
             {article.title}
             <span className="sr-only"> (opens in a new tab)</span>
@@ -71,12 +73,7 @@ function ArticleRow({ article }: { article: NewsArticle }) {
         {article.related_symbols.length ? (
           <div className="mt-2 flex flex-wrap gap-1">
             {article.related_symbols.slice(0, 6).map((symbol) => (
-              <span
-                key={symbol}
-                className="rounded border border-terminal-border bg-terminal-panelAlt px-1.5 py-0.5 text-2xs text-terminal-muted"
-              >
-                {symbol}
-              </span>
+              <Badge key={symbol}>{symbol}</Badge>
             ))}
           </div>
         ) : null}
@@ -253,12 +250,12 @@ export function NewsPage() {
           Refresh News
         </Button>
       } />
-      <div className="mb-3 border-b border-terminal-border pb-2" role="region" aria-label="News filters">
+      <div className="workstation-subcard mb-3 px-3 pb-1.5 pt-2.5 sm:px-4" role="region" aria-label="News filters">
         <div className="grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div className="relative">
             <label className="sr-only" htmlFor="news-instrument-search">Search supported instruments</label>
-            <div ref={searchAnchor} className="flex h-9 items-center gap-2 rounded-md border border-terminal-border bg-terminal-input px-2.5 transition-colors focus-within:border-terminal-accent focus-within:ring-1 focus-within:ring-terminal-accent">
-              <Icon name="search" size={14} className="shrink-0 text-terminal-muted" />
+            <div ref={searchAnchor} className="workstation-filter">
+              <Icon name="search" size={14} className="shrink-0" />
               <input
                 id="news-instrument-search"
                 ref={searchInput}
@@ -290,7 +287,6 @@ export function NewsPage() {
                 }}
                 placeholder="Search ticker or company"
                 autoComplete="off"
-                className="min-w-0 flex-1 bg-transparent text-xs text-terminal-text outline-none placeholder:text-terminal-muted/70"
                 role="combobox"
                 aria-autocomplete="list"
                 aria-expanded={resultsOpen}
@@ -319,26 +315,17 @@ export function NewsPage() {
                 id={resultsId}
                 role="listbox"
                 aria-label="Supported instruments"
+                className="floating-menu"
               >
                 {suggestions.map((candidate, index) => (
-                  <button
+                  <InstrumentOption
                     key={candidate.instrument_id}
                     id={`${resultsId}-${index}`}
-                    type="button"
-                    tabIndex={-1}
-                    role="option"
-                    aria-selected={index === activeIndex}
+                    listing={candidate}
+                    active={index === activeIndex}
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => selectInstrument(candidate)}
-                    className="flex w-full items-center justify-between gap-3 rounded px-2.5 py-2 text-left transition-colors hover:bg-terminal-hover aria-selected:bg-terminal-selected"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs font-semibold text-terminal-text">{candidate.name}</span>
-                      <span className="mt-0.5 block truncate text-2xs text-terminal-muted">
-                        {candidate.symbol}
-                      </span>
-                    </span>
-                  </button>
+                  />
                 ))}
               </AnchoredPopover>
           </div>
@@ -355,7 +342,7 @@ export function NewsPage() {
       </div>
 
       <section className="panel-surface" aria-label="Yahoo Finance news articles">
-        <header className="workstation-toolbar">
+        <header className="workstation-toolbar flex-wrap">
           <div className="min-w-0">
             <h2 className="truncate text-xs font-semibold text-terminal-text">
               {selectedId ? heading : 'Market feed'}

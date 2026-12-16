@@ -15,10 +15,12 @@ function toneClass(value: number | null | undefined): string {
   return tone === 'positive' ? 'text-terminal-green' : tone === 'negative' ? 'text-terminal-red' : 'text-terminal-muted';
 }
 function Metric({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
-  return <div className="min-w-0 border-l border-terminal-borderSoft pl-2 first:border-l-0 first:pl-0">
-    <p className="truncate text-2xs text-terminal-muted">{label}</p>
-    <p className={cn('num mt-0.5 truncate text-xs font-semibold', tone ?? 'text-terminal-text')}>{value}</p>
-    {hint ? <p className="mt-0.5 truncate text-2xs text-terminal-muted">{hint}</p> : null}
+  return <div>
+    <dt className="text-2xs font-semibold uppercase tracking-wide text-terminal-muted">{label}</dt>
+    <dd className={cn('num mt-0.5 text-xs font-semibold', tone ?? 'text-terminal-text')}>
+      <span>{value}</span>
+      {hint ? <span className="mt-0.5 block text-2xs font-normal text-terminal-muted">{hint}</span> : null}
+    </dd>
   </div>;
 }
 export function PositionDetailPanel({ detail, loading, refreshing, error, onReload, onClose, onClosePosition, mark }: {
@@ -60,7 +62,7 @@ export function PositionDetailPanel({ detail, loading, refreshing, error, onRelo
     </header>
     {error ? <Notice tone="warning">Showing the last available position details. {error}</Notice> : null}
 
-    <div className="grid grid-cols-2 gap-y-2 sm:grid-cols-3 xl:grid-cols-6">
+    <dl className="workstation-subcard portfolio-detail-metrics">
       <Metric label={positionLabels.size} value={formatNumber(position.absolute_quantity ?? Math.abs(position.quantity), 8)} />
       <Metric label={positionLabels.averageEntry} value={formatMoney(position.average_entry_price ?? position.average_cost, currency, 6)} />
       <Metric label={positionLabels.entryNotional} value={formatMoney(position.entry_notional ?? null, currency)} />
@@ -74,7 +76,7 @@ export function PositionDetailPanel({ detail, loading, refreshing, error, onRelo
       <Metric label={positionLabels.entryFees} value={formatMoney(position.entry_fees ?? null, currency)} />
       <Metric label={positionLabels.exitFees} value={formatMoney(position.exit_fees ?? null, currency)} />
       <Metric label={positionLabels.totalFees} value={formatMoney(position.fees_total, currency)} />
-    </div>
+    </dl>
 
     <div><p className="mb-1 text-2xs font-medium tracking-wide text-terminal-muted">Price Chart</p>
       {detail.candle_error ? <p className="mb-1 text-2xs text-terminal-amber">{detail.candle_error}</p> : null}

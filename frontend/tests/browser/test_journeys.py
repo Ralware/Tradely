@@ -236,6 +236,9 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
     expect(page.get_by_text("Backtest Comparison", exact=True)).to_be_visible()
     page.reload()
     expect(page.get_by_text("No Backtest Run", exact=True)).to_be_visible()
+    page.get_by_text("Recent experiments", exact=True).click()
+    page.get_by_role("button", name=re.compile("^AAPL 2H ")).first.click()
+    expect(page.get_by_text("No Backtest Run", exact=True)).to_have_count(0)
 
 
 def test_news_filters_secure_links_and_provider_failure(page, site):
@@ -283,20 +286,22 @@ def test_backup_create_verify_and_restore_browser_api(page, site):
     page.goto(site)
     expect(page.get_by_role("row", name="Open analysis for MSFT")).to_be_visible()
 
-def test_five_portfolio_cards_reflow_on_mobile(page, site):
+def test_portfolio_metric_groups_reflow_on_mobile(page, site):
     page.goto(site + "/portfolio")
     overview = page.get_by_role("region", name="Portfolio performance")
-    cards = overview.locator(":scope > div")
-    expect(cards).to_have_count(5)
+    groups = overview.locator(".workstation-metric-group")
+    expect(groups).to_have_count(2)
+    metrics = groups.locator(":scope > div")
+    expect(metrics).to_have_count(5)
     for index, label in enumerate(["Indian", "International", "Crypto", "Total Trades Taken", "Combined Profit Factor"]):
-        expect(cards.nth(index).get_by_text(label, exact=True)).to_be_visible()
+        expect(metrics.nth(index).get_by_text(label, exact=True)).to_be_visible()
     def boxes():
-        return [card.bounding_box() for card in cards.all()]
+        return [metric.bounding_box() for metric in metrics.all()]
     desktop = boxes()
     assert len({box["y"] for box in desktop}) == 1
     page.set_viewport_size({"width": 390, "height": 844})
     mobile = boxes()
-    assert len({box["y"] for box in mobile}) == 5
+    assert len({box["y"] for box in mobile}) == 3
     assert all(box["x"] + box["width"] <= 390 for box in mobile)
 
 @pytest.mark.parametrize("status,value,display,color", [
@@ -311,7 +316,7 @@ def test_combined_factor_presentation(page, site, status, value, display, color)
     page.route("**/api/portfolio/snapshot*", lambda route: route.fulfill(json={"positions": [], "summary": summary}))
     page.goto(site + "/portfolio")
     overview = page.get_by_role("region", name="Portfolio performance")
-    factor = overview.locator(":scope > div").filter(has_text="Combined Profit Factor").locator(".num")
+    factor = overview.locator(".workstation-metric-group > div").filter(has_text="Combined Profit Factor").locator(".num")
     expect(factor).to_have_text(display)
     expect(factor).to_have_class(re.compile(f"text-terminal-{color}"))
 
@@ -584,14 +589,9 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     assert page.locator(".tv-technicals").evaluate("""node => {
       const names = ['.tv-instrument-heading','.tv-price-chart','.open-comparison','.tv-rating-overview','.tv-technical-tables'];
       const ordered = names.map(key => node.querySelector(key).getBoundingClientRect().top);
-      const footer = document.querySelector('[aria-label="Market sync"]');
-      const news = document.querySelector('[aria-label="Stock News"]');
-      return ordered.every((value,i) => i===0 || value>ordered[i-1])
-        && footer.getBoundingClientRect().top>ordered.at(-1)
-        && (!news || footer.compareDocumentPosition(news) & Node.DOCUMENT_POSITION_PRECEDING);
+      return ordered.every((value,i) => i===0 || value>ordered[i-1]);
     }""")
     expect(panel).to_have_count(1)
-    expect(page.get_by_role("region", name="Market sync")).to_have_count(1)
     expect(page.get_by_role("tablist", name="Timeframe").get_by_role("tab")).to_have_text(["1H", "2H", "4H", "1D", "1W", "1M"])
     expect(daily.get_by_test_id("open-range-reference")).to_have_css("left", re.compile(r".+px"))
     assert daily.get_by_test_id("open-range-reference").evaluate("node => node.style.left") == "50%"
@@ -603,9 +603,9 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     expect(panel.get_by_role("article", name="Monthly").get_by_test_id("open-range-fill")).to_have_count(0)
     expect(panel.get_by_text("USDT", exact=True)).to_be_visible()
     assert not re.search(r"live|confirmed", daily.inner_text(), re.I)
-    expect(panel.locator("svg, [role=tooltip], .wave-track")).to_have_count(0)
+    expect(panel.locator("svg, [role=tooltip]")).to_have_count(0)
     expect(panel).to_have_css("border-top-width", "1px")
-    expect(panel).to_have_css("border-top-left-radius", "6px")
+    expect(panel).to_have_css("border-top-left-radius", "15px")
     expect(opening).to_have_css("border-top-width", "0px")
     expect(opening).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     track = daily.get_by_test_id("daily-range-track")
@@ -749,3 +749,28 @@ def test_comparison_endpoint_labels_flat_and_missing_observations(page, site):
     expect(panel.get_by_test_id("daily-range-track").get_by_test_id("open-range-fill")).to_have_css("transition-property", "none")
     expect(page.get_by_label("Price chart", exact=True)).to_be_visible()
     page.unroute_all(behavior="wait")
+
+
+def test_venue_rules_are_explicit_and_timeframe_drafts_are_independent(page, site):
+    page.goto(site + "/backtesting")
+    page.get_by_text("Strategy Configuration", exact=False).first.click()
+    fast = page.get_by_label("Fast SMA Period", exact=True)
+    fast.fill("35")
+    timeframe = page.get_by_role("combobox", name="Backtest Timeframe", exact=True)
+    timeframe.click()
+    page.get_by_role("option", name="4H", exact=True).click()
+    expect(fast).to_have_value("50")
+    timeframe.click()
+    page.get_by_role("option", name="1D", exact=True).click()
+    expect(fast).to_have_value("35")
+    page.get_by_label("Use venue constraints").check()
+    for label, value in [("Rule source", "fixture"), ("Quantity step (lot)", "1"), ("Price tick", "0.01"),
+                         ("Minimum quantity", "1"), ("Minimum notional", "10")]:
+        page.get_by_label(label, exact=True).fill(value)
+    with page.expect_response(lambda response: response.url.endswith("trend-breakout")) as completed:
+        page.get_by_role("button", name="Run Backtest").click()
+    assert completed.value.ok, completed.value.text()
+    result = completed.value.json()
+    assert result["execution_mode"] == "venue" and result["venue_rules"]["instrument_id"] == "crypto:BINANCE:BTCUSDT"
+    assert result["cost_bps_per_side"] == 0
+    expect(page.get_by_text("Venue assumptions from fixture")).to_be_visible()

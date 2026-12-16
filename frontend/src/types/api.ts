@@ -1,3 +1,4 @@
+import type { DatasetIdentity } from '../services/datasetPolicy';
 export type Market = 'india' | 'global' | 'crypto';
 export type AdjustmentStatus = 'adjusted' | 'unadjusted' | 'unknown';
 
@@ -238,7 +239,7 @@ export interface OpenComparison {
 export interface CandlesResponse {
   requested_coverage?: [number, number];
   server_time?: string;
-  dataset_identity?: import('../services/datasetIdentity').DatasetIdentity;
+  dataset_identity?: DatasetIdentity;
   symbol: string;
   market: Market;
   exchange: string | null;
@@ -351,7 +352,15 @@ export interface AddWatchlistRequest {
   display_name?: string | null;
 }
 
+export interface VenueRules extends TradingRules {
+  instrument_id: string;
+  price_tick: number;
+  short_allowed: boolean;
+}
+
 export interface BacktestRequest {
+  execution_mode?: 'normalized' | 'venue';
+  venue_rules?: VenueRules;
   instrument_id?: string;
   symbol?: string;
   market?: Market;
@@ -378,6 +387,12 @@ export interface StrategyConfig {
 }
 
 export interface BacktestTrade {
+  signal_close?: string;
+  initial_risk?: number;
+  intended_risk?: number;
+  r_multiple?: number;
+  gap_excess_loss?: number;
+  risk_utilization?: number;
   direction: PositionDirection;
   signal_time: string;
   entry_time: string;
@@ -397,6 +412,15 @@ export interface EquityPoint {
 }
 
 export interface BacktestResult {
+  venue_rules?: VenueRules | null;
+  dataset_revision?: string | number;
+  fingerprint?: string;
+  availability_digest?: string;
+  rejected_entries?: Array<{timestamp: string; reason: string}>;
+  experiment_id?: string;
+  adjustment_mode?: string;
+  calendar_estimated?: boolean;
+  execution_mode?: 'venue' | 'normalized';
   interval?: BacktestInterval;
   excluded_latest_candle?: boolean;
   history_bars?: number;

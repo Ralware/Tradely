@@ -17,7 +17,7 @@ import { drawingBasis } from '../components/charts/drawing/drawingStore';
 import { useChartDrawings } from '../components/charts/drawing/useChartDrawings';
 import { useChartStudies } from '../components/charts/drawing/useChartStudies';
 import { usePriceAlerts } from '../components/charts/drawing/usePriceAlerts';
-import { SymbolSelector } from '../components/instruments/SymbolSelector';
+import { InstrumentHeader } from '../components/instruments/SymbolSelector';
 import { type ChartShellControls } from '../components/layout/AppShell';
 import { MobileNavigationButton } from '../components/layout/WorkspaceHeader';
 import { Button } from '../components/common/Button';
@@ -84,11 +84,12 @@ export function SuperViewPage() {
   // Keep the newest eligible candle hidden during selection so replay always
   // starts with at least one future bar available.
   const selectionBars = useMemo(() => selectingTimeline?.prefix(selectingTimeline.count - 2) ?? empty, [selectingTimeline]);
-  const source = useMemo<ResearchSource>(() => replayRouting ? { mode: 'replay', candles: empty } : session
+  const replayActive = Boolean(session);
+  const source = useMemo<ResearchSource>(() => replayRouting ? { mode: 'replay', candles: empty } : replayActive
     ? { mode: 'replay', candles: revealed }
     : selecting ? { mode: 'replay', candles: selectionBars }
       : { mode: 'live', candles: liveBars, forming: live.forming, clockOffset: live.clockOffset, marketStatus: live.marketStatus },
-  [Boolean(session), replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.clockOffset, live.marketStatus]);
+  [replayActive, replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.clockOffset, live.marketStatus]);
   const catalog = useIndicatorCatalog();
   const comparison = useIndicatorComparison(catalog, {
     instrumentId, currency: instrument?.price_currency ?? instrument?.currency, interval, days: historyDays, mode: source.mode, candles: source.candles,
@@ -153,6 +154,7 @@ export function SuperViewPage() {
     }, 1000 / session.speed);
     return () => window.clearInterval(timer);
   }, [session?.phase, session?.speed, switching]);
+  const { focused, setFocused } = shell;
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       const target = event.target;
@@ -161,7 +163,7 @@ export function SuperViewPage() {
         || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
         if (selecting) exitReplay();
-        else if (shell.focused && !document.fullscreenElement) shell.setFocused(false);
+        else if (focused && !document.fullscreenElement) setFocused(false);
         return;
       }
       if (!session || switching) return;
@@ -176,7 +178,7 @@ export function SuperViewPage() {
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [session, selecting, shell.focused, shell.setFocused, switching]);
+  }, [session, selecting, focused, setFocused, switching]);
 
   useEffect(() => {
     if (live.loading || session || selecting) return;
@@ -199,7 +201,7 @@ export function SuperViewPage() {
       return;
     }
     setMessage(undefined);
-    navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
+    void navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
   }
 
   function exitReplay() {
@@ -268,7 +270,7 @@ export function SuperViewPage() {
         if (switchRequest.current === controller && !pendingFrame.current) setSwitching(false);
       }
     }
-    navigate(instrumentPath(instrument, { workspace: '/superview', interval: next }));
+    void navigate(instrumentPath(instrument, { workspace: '/superview', interval: next }));
   }
 
   function expandHistory() {
@@ -323,12 +325,12 @@ export function SuperViewPage() {
   return <section className="superview" aria-label="SuperView">
     <header className="research-toolbar">
       {!shell.focused && <MobileNavigationButton {...shell} />}
-      <SymbolSelector symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
+      <InstrumentHeader name={selected.name} symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
       <div className="research-divider" />
       <Select aria-label="Timeframe" wrapperClassName="research-timeframe" value={interval} disabled={!supported || switching}
         options={selected.timeframes.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))}
         onChange={event => void chooseInterval(event.target.value)} />
-      <Select aria-label="Chart type" wrapperClassName="research-chart-type" value={chartType ?? 'candlestick'}
+      <Select aria-label="Chart type" wrapperClassName="research-chart-type" menuMinWidth={130} value={chartType ?? 'candlestick'}
         options={CHART_DISPLAY_TYPES.map(({ id, label }) => ({ value: id, label }))}
         onChange={event => chartPreference({ chartType: event.target.value as ChartDisplayType })} />
       <Tool label="Indicators" icon="chart" onClick={() => {
@@ -337,14 +339,15 @@ export function SuperViewPage() {
       }} />
       <Tool label="Replay" active={Boolean(selecting || session)} icon="replay" disabled={!session && !selecting && live.replayGate.kind !== 'ready'}
         onClick={() => session || selecting ? exitReplay() : chooseReplay()} />
-      <span className="research-spacer" />
-      <Tool label="Drawings" icon="trendingUp" active={drawing.open} onClick={() => {
-        if (drawing.open) drawing.choose('crosshair');
-        drawing.setOpen(!drawing.open);
-      }} />
-      <Tool label="Chart settings" icon="settings" onClick={() => setModal('chart')} />
-      <Tool label={shell.focused ? 'Exit focus mode' : 'Focus mode'} icon="sidebar" active={shell.focused}
-        onClick={() => shell.setFocused(!shell.focused)} />
+      <div className="research-actions">
+        <Tool label="Drawings" icon="trendingUp" active={drawing.open} onClick={() => {
+          if (drawing.open) drawing.choose('crosshair');
+          drawing.setOpen(!drawing.open);
+        }} />
+        <Tool label="Chart settings" icon="settings" onClick={() => setModal('chart')} />
+        <Tool label={shell.focused ? 'Exit focus mode' : 'Focus mode'} icon="sidebar" active={shell.focused}
+          onClick={() => shell.setFocused(!shell.focused)} />
+      </div>
     </header>
     <div className="research-main" data-drawing-tools={drawing.open || undefined}>
       <DrawingRail model={drawing} />
@@ -362,12 +365,23 @@ export function SuperViewPage() {
           dispatch({ type: 'start', index });
         }} />
       {!source.candles.length && <div className="research-empty">
-        <strong>{selected.loading || live.loading ? 'Loading chart…' : selected.symbol ? 'Chart unavailable' : 'Choose a symbol to open SuperView'}</strong>
-        {(selected.error || live.error || (instrument && !supported)) &&
-          <span>{selected.error ?? live.error ?? 'This listing has no supported historical candle feed.'}</span>}
-        {live.error && <Button onClick={live.retry}>Retry</Button>}
+        <div className="research-empty-panel">
+          {selected.loading || live.loading ? <strong role="status">Loading chart…</strong>
+            : <strong>{selected.symbol ? 'Chart unavailable' : 'Choose a symbol to open SuperView'}</strong>}
+          {selected.error || live.error ? <p role="alert">{selected.error ?? live.error}</p>
+            : instrument && !supported && <p>This listing has no supported historical candle feed.</p>}
+          {live.error && <Button onClick={live.retry}>Retry</Button>}
+        </div>
       </div>}
       <DrawingPanels model={drawing} replay={Boolean(session)} />
+      {((message && modal !== 'date') || alerts.notice) && <div className="research-messages">
+        {message && modal !== 'date' && <div className="research-message" role="status">
+          {message}<button type="button" aria-label="Dismiss" onClick={() => setMessage(undefined)}>×</button>
+        </div>}
+        {alerts.notice && <div className="research-message" role="status">{alerts.notice}
+          <button type="button" aria-label="Dismiss price alert" onClick={alerts.dismiss}>×</button>
+        </div>}
+      </div>}
     </div>
     <footer className="research-footer">
       {selecting ? <div className="research-replay" aria-label="Select replay start">
@@ -406,12 +420,6 @@ export function SuperViewPage() {
         </span>}
       </div>
     </footer>
-    {message && modal !== 'date' && <div className="research-message" role="status">
-      {message}<button type="button" aria-label="Dismiss" onClick={() => setMessage(undefined)}>×</button>
-    </div>}
-    {alerts.notice && <div className="research-message" role="status">{alerts.notice}
-      <button type="button" aria-label="Dismiss price alert" onClick={alerts.dismiss}>×</button>
-    </div>}
     {modal === 'indicators' && <ResearchIndicatorSettings model={research} catalog={catalog} onClose={() => setModal(null)} />}
     {modal === 'studies' && <StudySettings studies={studies} showProfile={showProfile} showSessions={showSessions}
       onFixedRange={drawing.canEdit ? () => {
@@ -455,7 +463,7 @@ export function SuperViewPage() {
           const id = confirmSymbol;
           setConfirmSymbol(undefined);
           exitReplay();
-          navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
+          void navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
         }}>Exit and switch</Button>
       </div>
     </Dialog>}

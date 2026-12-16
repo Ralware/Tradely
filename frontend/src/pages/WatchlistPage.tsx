@@ -116,7 +116,7 @@ export function WatchlistPage() {
 
   function handleRowClick(item: WatchlistItem, workspace: '/analysis' | '/superview' = '/analysis') {
     const id = item.instrument_id ?? instrumentIdFromLegacy(item.symbol, item.market, item.exchange);
-    navigate(instrumentPath({ instrument_id: id, market: item.market }, { workspace }));
+    void navigate(instrumentPath({ instrument_id: id, market: item.market }, { workspace }));
   }
 
   function handleRefreshAll() {
@@ -134,7 +134,6 @@ export function WatchlistPage() {
             <Button
               onClick={handleRefreshAll}
               aria-label="Refresh watchlist data"
-              data-tooltip="Refresh watchlist data"
               className="w-7 px-0"
               icon="refresh"
               loading={watchlist.refreshing}
@@ -161,14 +160,14 @@ export function WatchlistPage() {
         </Notice>
       ) : null}
 
-      <section className="panel-surface" aria-label="Tracked instruments">
+      <section className="panel-surface watchlist-panel" aria-label="Tracked instruments">
         <div className="workstation-toolbar">
           <label className="workstation-filter">
             <Icon name="search" size={14} aria-hidden="true" />
             <span className="sr-only">Filter watchlist</span>
             <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" />
           </label>
-          <span className="num text-xs text-terminal-muted" role="status">
+          <span className="num text-right text-2xs text-terminal-muted" role="status">
             {watchlist.refreshing ? 'Refreshing quotes and watchlist…' :
               watchlist.data ? `${displayedItems.length} of ${watchlistItems.length} instruments` : 'Tracked instruments'}
           </span>

@@ -34,7 +34,7 @@ export function ProvisionalRating({ instrumentId, interval }: { instrumentId: st
       }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 10_000);
+    const timer = window.setInterval(() => void refresh(), 10_000);
     return () => {
       controller.abort();
       window.clearInterval(timer);

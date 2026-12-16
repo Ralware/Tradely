@@ -103,7 +103,7 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
   }
 
   return <div className={cn('min-w-0', wrapperClassName)}>
-    {label ? <label htmlFor={controlId} className="mb-1 block text-2xs font-medium text-terminal-muted">{label}</label> : null}
+    {label ? <label htmlFor={controlId} className="field-label">{label}</label> : null}
     {name ? <input type="hidden" name={name} value={value} /> : null}
     <button ref={trigger} id={controlId} type="button" role="combobox" aria-expanded={open}
       aria-controls={open ? listId : undefined} aria-haspopup="listbox"
@@ -123,7 +123,7 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
         {option.group && options[index - 1]?.group !== option.group && <div aria-hidden="true" className="px-2 pt-1 text-2xs text-terminal-muted">{option.group}</div>}
         <div id={`${listId}-${index}`} role="option" aria-selected={option.value === value} aria-disabled={option.disabled}
           onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }} onClick={() => choose(index)}
-          className={cn('flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-sm px-2 py-1.5',
+          className={cn('flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-control px-2 py-1.5',
             index === active && 'bg-terminal-hover', option.value === value && 'text-terminal-accent', option.disabled && 'cursor-not-allowed opacity-50')}>
           {option.label}{option.hint ? <span className="text-2xs text-terminal-muted">{option.hint}</span> : null}
           {option.value === value ? <Icon name="check" size={12} /> : null}

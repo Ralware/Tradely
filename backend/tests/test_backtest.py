@@ -174,7 +174,7 @@ def test_long_short_backtest_opens_and_accounts_for_short_exposure(monkeypatch):
     assert short_only["trade_count"] == 1
     assert short_only["trades"][0]["direction"] == "SHORT"
 
-    indicators.loc[index[222], ["open", "high", "low"]] = [105.0, 106.0, 104.0]
+    frame.loc[index[222], ["open", "high", "low", "close"]] = [105.0, 106.0, 104.0, 105.0]
     stopped = run_trend_breakout_backtest(
         frame,
         initial_capital=10_000,
@@ -325,3 +325,163 @@ def test_flat_no_trade_benchmark_charges_both_sides_and_short_sample_has_no_cagr
     assert result["effective_bars"] == 21
     with pytest.raises(ValueError, match="chronological"):
         run_trend_breakout_backtest(frame.iloc[::-1])
+
+
+@pytest.mark.parametrize("interval", ["1h", "2h", "4h"])
+def test_shortened_entry_stop_and_missing_observations(monkeypatch, interval):
+    frame = _bullish_flat_fixture(monkeypatch, 245)
+    missing, partial = frame.index[220:222]
+    frame.attrs.update(incomplete_times=[missing.isoformat()], partial_times=[partial.isoformat()])
+    frame.loc[partial, "low"] = 90
+    result = run_trend_breakout_backtest(frame, interval=interval, market="india", exchange="NSE",
+                                         cost_bps_per_side=10, slippage_bps_per_side=2)
+    trade = result["trades"][0]
+    assert result["signal_bars"] == 243
+    assert result["execution_bars"] == 244
+    assert trade["entry_time"] == partial.isoformat()
+    assert trade["exit_reason"] == "same_bar_protective_stop"
+    assert trade["exit_price"] == 98
+    assert trade["quantity"] == 2.27479526
+    assert trade["initial_risk"] <= 5
+    assert trade["r_multiple"] == pytest.approx(-1)
+    assert trade["slippage"] == pytest.approx(0.0396 * trade["quantity"])
+    assert trade["taker_fees"] == pytest.approx(0.1584 * trade["quantity"])
+
+
+def test_shortened_prices_have_no_indicator_influence():
+    index = pd.date_range("2024", periods=300, freq="h", tz="UTC")
+    price = 100 + np.arange(300) * .1 + np.sin(np.arange(300))
+    frame = pd.DataFrame(dict(open=price, high=price+1, low=price-1, close=price, volume=100), index=index)
+    frame.attrs["partial_times"] = [index[-2].isoformat()]
+    without = run_trend_breakout_backtest(frame.drop(index[-2]), interval="1h")
+    frame.loc[index[-2]] = [400, 500, 10, 400, 100000]
+    with_partial = run_trend_breakout_backtest(frame, interval="1h")
+    assert with_partial["strategy_indicators"] == without["strategy_indicators"]
+
+
+def test_explicit_lots_and_rejections(monkeypatch):
+    from app.core.models import VenueAssumptions
+
+    rules = VenueAssumptions(quantity_step=1, min_quantity=1, min_notional=10, fractional=False,
+                             source="fixture", instrument_id="test", price_tick=.05, short_allowed=False)
+    frame = _bullish_flat_fixture(monkeypatch)
+    result = run_trend_breakout_backtest(frame, venue_rules=rules)
+    assert result["trades"][0]["quantity"] == 2
+    assert result["trades"][0]["initial_risk"] == 4
+    assert result["total_fees"] == 0
+    small = run_trend_breakout_backtest(frame, venue_rules=rules, initial_capital=100)
+    assert small["trade_count"] == 0
+    assert "minimum" in small["rejected_entries"][0]["reason"]
+
+
+def test_short_session_does_not_ratchet_or_create_breakdown_exit(monkeypatch):
+    frame = _bullish_flat_fixture(monkeypatch)
+    frame.attrs["partial_times"] = [frame.index[221].isoformat()]
+    frame.loc[frame.index[221], ["high", "close"]] = [151, 150]
+    # A trailing stop computed on this outlier would exit at the next open.
+    trade, = run_trend_breakout_backtest(frame, interval="4h")["trades"]
+    assert trade["exit_reason"] == "end_of_test"
+    assert trade["initial_stop"] == 98
+    assert trade["holding_hours"] == (frame.index[-1] - frame.index[220]).total_seconds() / 3600 + 4
+    frame.loc[frame.index[221], ["open", "high", "low", "close"]] = [100, 101, 98.25, 98.5]
+    trade, = run_trend_breakout_backtest(frame, interval="4h")["trades"]
+    assert trade["exit_reason"] == "end_of_test"
+
+
+def test_configured_breakdown_exits_on_short_session_open(monkeypatch):
+    frame = _bullish_flat_fixture(monkeypatch)
+    frame.loc[frame.index[221], ["low", "close"]] = [98.25, 98.5]
+    frame.attrs["partial_times"] = [frame.index[222].isoformat()]
+    frame.loc[frame.index[222], ["open", "high", "low", "close"]] = [99, 100, 98, 99]
+    from app.services import backtest
+
+    indicators = backtest.compute_indicators(frame)
+    indicators.loc[frame.index[221], ["low", "close"]] = [98.25, 98.5]
+    monkeypatch.setattr(backtest, "compute_indicators", lambda data, **kw: indicators.loc[data.index])
+    result = run_trend_breakout_backtest(frame, interval="4h", strategy_config=StrategyConfig(donchian_exit_period=7))
+    trade = result["trades"][0]
+    assert trade["exit_reason"] == "donchian_7_exit"
+    assert trade["exit_price"] == 99 and trade["exit_time"] == frame.index[222].isoformat()
+
+
+def test_gap_loss_and_drawdown_exceed_planned_initial_risk(monkeypatch):
+    frame = _bullish_flat_fixture(monkeypatch)
+    frame.loc[frame.index[221], ["open", "high", "low", "close"]] = [90, 91, 89, 90]
+    frame.attrs["partial_times"] = [frame.index[221].isoformat()]
+    result = run_trend_breakout_backtest(frame, interval="2h")
+    trade = result["trades"][0]
+    assert trade["quantity"] == 2.5
+    assert trade["initial_risk"] == 5
+    assert trade["gap_excess_loss"] == 20
+    assert trade["realized_loss"] == 25
+    assert trade["r_multiple"] == -5
+    assert result["max_drawdown_pct"] == pytest.approx(-2.5)
+    assert result["recovery_factor"] == -1
+    assert result["profit_factor"] == 0
+
+
+def test_dated_constraints(monkeypatch):
+    from app.core.models import BacktestRequest, RuleWindow, VenueAssumptions
+
+    frame = _bullish_flat_fixture(monkeypatch)
+    rules = VenueAssumptions(quantity_step=1, min_quantity=1, min_notional=10, fractional=False,
+                             source="fixture", instrument_id="test", price_tick=.05, short_allowed=False)
+    left, right = frame.index[0], frame.index[-1] + pd.Timedelta(days=1)
+
+    def window(start, end, **changes):
+        return RuleWindow(effective_from=start, effective_until=end, rules=rules.model_copy(update=changes))
+
+    def simulate(*windows):
+        return run_trend_breakout_backtest(frame, rule_windows=windows)
+
+    change = frame.index[205]
+    first = window(left, change, quantity_step=10)
+    second = window(change, right)
+    result = simulate(first, second)
+    assert result["rule_basis"] == "dated_assumptions" and result["trades"][0]["quantity"] == 2
+    assert result["rule_windows"][1]["rules"]["source"] == "fixture"
+    with pytest.raises(ValueError, match="position"):
+        simulate(window(left, frame.index[-1]), window(frame.index[-1], right, quantity_step=3))
+    with pytest.raises(ValueError, match="Missing"):
+        simulate(window(left, right - pd.Timedelta(hours=1)))
+    with pytest.raises(ValueError, match="Overlapping"):
+        simulate(window(left, right), second)
+    with pytest.raises(ValueError, match="single instrument"):
+        simulate(first, window(change, right, instrument_id="other"))
+    with pytest.raises(ValueError):
+        window(right, left)
+    with pytest.raises(ValueError):
+        BacktestRequest(execution_mode="venue", rule_windows=[first], venue_rules=rules)
+    with pytest.raises(ValueError):
+        BacktestRequest(execution_mode="historical")
+    assert BacktestRequest(execution_mode="venue", rule_windows=[first]).rule_windows == [first]
+
+
+@pytest.mark.parametrize("options", [
+    {"strategy_id": "absent"}, {"interval": "5y"}, {"risk_fraction": 0},
+    {"initial_capital": np.inf}, {"cost_bps_per_side": -1}, {"direction_mode": "invalid"},
+    {"evaluation_start": pd.Timestamp("2030", tz="UTC")},
+])
+def test_reject_invalid_experiments(monkeypatch, options):
+    with pytest.raises(ValueError):
+        run_trend_breakout_backtest(_bullish_flat_fixture(monkeypatch), **options)
+
+
+@pytest.mark.parametrize("high", [np.nan, 90])
+def test_bad_execution_price(monkeypatch, high):
+    frame = _bullish_flat_fixture(monkeypatch)
+    frame.loc[frame.index[-1], "high"] = high
+    with pytest.raises(ValueError, match="OHLC"):
+        run_trend_breakout_backtest(frame)
+
+
+def test_coarse_returns_and_unknown_calendar():
+    from app.services.backtest import _risk_returns
+
+    equity = pd.Series([100, 110, 99], index=pd.date_range("2025", periods=3, freq="MS", tz="UTC"))
+    returns, factor, label = _risk_returns(equity, "crypto", None, "1mo")
+    assert returns.tolist() == pytest.approx([.1, -.1])
+    assert (factor, label) == (12, "monthly")
+    for interval in ["1h", "1d"]:
+        missing, factor, _ = _risk_returns(equity, "global", "UNKNOWN", interval)
+        assert missing.empty and factor is None

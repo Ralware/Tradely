@@ -69,9 +69,16 @@ jobs:
           git diff --exit-code -- requirements.txt
       - name: Lint
         run: uv run --no-sync ruff check backend scripts
+      - name: Check unsafe Python operations
+        run: uv run --no-sync ruff check backend/app --select S102,S307,S506,S602,S605,S113,S324
+      - name: Measure research workloads
+        if: runner.os == 'Linux'
+        run: uv run --no-sync python scripts/benchmark_research.py
+      - name: Check research and execution types
+        run: uv run --no-sync mypy backend/app/services/execution.py backend/app/services/observations.py backend/app/research
       - name: Tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: uv run --no-sync pytest --basetemp=.pytest-ci-backend --cov --cov-report=term --cov-report=xml
+        run: uv run --no-sync pytest --basetemp=.pytest-ci-backend --cov --cov-branch --cov-fail-under=75 --cov-report=term --cov-report=xml
       - name: Publish coverage report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -104,6 +111,8 @@ jobs:
       - name: Install
         id: install
         run: npm ci
+      - name: Lint TypeScript and React
+        run: npm run lint -- --max-warnings=0
       - name: Typecheck
         run: npm run typecheck
       - name: Tests
