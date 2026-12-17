@@ -1,3 +1,4 @@
+import { lowerBound } from '../../utils/timeIndex';
 import { IndicatorPrimitive } from '../../indicators/primitive';
 import { createSmcCalculator, supportsGapTimeframe } from '../../indicators/smc';
 import { createMlmaCalculator } from '../../indicators/mlma';
@@ -22,6 +23,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Candle, IndicatorSeriesRow, Market } from '../../types/api';
+import { pricePrecisionFor } from '../../utils/precision';
 import { indexIndicators, numeric } from './indicatorSeries';
 import { reconcileCandles, type LiveCandleEntry } from './candleReconcile';
 import { getCachedLiveCandles, liveEntry, setCachedLiveCandles } from './liveCandleStore';
@@ -136,16 +138,6 @@ const overlayGroups: Array<{
     ],
   },
 ];
-
-function fallbackPrecision(value: number | null | undefined): number {
-  if (value === null || value === undefined || !Number.isFinite(value)) return 2;
-  const magnitude = Math.abs(value);
-  if (magnitude >= 1000) return 2;
-  if (magnitude >= 1) return 4;
-  if (magnitude >= 0.01) return 6;
-  if (magnitude >= 0.0001) return 8;
-  return 10;
-}
 
 const LOCAL_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
@@ -420,9 +412,7 @@ export function PriceChart({
   const digits =
     typeof pricePrecision === 'number' && Number.isFinite(pricePrecision)
       ? Math.max(0, Math.min(12, Math.trunc(pricePrecision)))
-      : fallbackPrecision(
-        chartCandles.length ? chartCandles[chartCandles.length - 1].close : null,
-      );
+      : pricePrecisionFor(chartCandles.at(-1)?.close, null);
   const minMove =
     typeof priceMinMove === 'number' && Number.isFinite(priceMinMove) && priceMinMove > 0
       ? priceMinMove
@@ -723,7 +713,7 @@ export function PriceChart({
     if (rangeDays === 'all') { axis.fitContent(); return; }
     const last = rows.length - 1;
     const start = rows[last].time - rangeDays * 86_400;
-    const first = rows.findIndex(row => row.time >= start);
+    const first = lowerBound(rows, start);
     axis.setVisibleLogicalRange({ from: Math.min(first, Math.max(0, last - 1)), to: last + 3 });
   }, [chartIdentity, rangeDays, chartCandles]);
 

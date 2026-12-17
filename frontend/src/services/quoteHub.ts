@@ -344,6 +344,14 @@ class QuoteHub {
   }
 
   private teardown(): void {
+    if (this.visibilityBound) {
+      document.removeEventListener('visibilitychange', this.handleVisibility);
+      this.visibilityBound = false;
+    }
+    if (this.animationFrame !== null) {
+      window.cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = null;
+    }
     this.closeStream();
     this.stopPolling();
     this.restController?.abort();

@@ -517,3 +517,76 @@ def test_backup_http_boundaries(monkeypatch, tmp_path):
         assert send(method, path=str(damaged), confirm=True).status_code == 409
     app.state.backup_manager = None
     assert client.get("/api/backup/status").status_code == 503
+
+
+def test_secondary_backup_write_is_atomic_and_cleans_failed_temp_files(tmp_path, monkeypatch):
+    from app.backup import portable
+
+    target = tmp_path / "secondary" / "backup.gz"
+    envelope = build_envelope({}, schema_version=SCHEMA_VERSION)
+    assert portable.write_backup_file(target, envelope) == target.stat().st_size
+    saved = target.read_bytes()
+    assert portable.read_envelope(target) == envelope
+
+    def fail(*args):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(portable.os, "replace", fail)
+    with pytest.raises(OSError, match="replace failed"):
+        portable.write_backup_bytes(target, b"new")
+    assert target.read_bytes() == saved
+    assert list(target.parent.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("key,value,message", [
+    ("format", "other", "format"), ("format_version", -1, "version"),
+    ("created_at", "", "missing"), ("created_at", "yesterday", "ISO-8601"),
+    ("created_at", "2025-01-01", "timezone"), ("application_version", None, "application_version"),
+    ("schema_version", -1, "schema_version"), ("checksum", None, "checksum"),
+])
+def test_invalid_backup_metadata_fails_before_restore(key, value, message):
+    envelope = build_envelope({}, schema_version=SCHEMA_VERSION)
+    envelope[key] = value
+    with pytest.raises(BackupValidationError, match=message):
+        validate_envelope(envelope, current_schema_version=SCHEMA_VERSION)
+
+
+def test_maintenance_respects_dry_run_space_limits_and_preserves_user_data(tmp_path):
+    from app.services.database_maintenance import checkpoint, optimize_database
+
+    db = Database(tmp_path / "maintenance.sqlite3")
+    _seed(db)
+    before = db.ledger_snapshot()
+    dry = optimize_database(db, dry_run=True, vacuum_enabled=True, report_duplicates=True)
+    assert "duplicate_candles" in dry and dry["checkpoint"] is None and not dry["vacuumed"] and "vacuum" not in dry
+    limited = optimize_database(db, vacuum_enabled=True, min_free_bytes=10**20)
+    assert any("VACUUM skipped" in warning for warning in limited["warnings"])
+    assert not limited["vacuumed"]
+    rebuilt = optimize_database(db, vacuum_enabled=True)
+    assert rebuilt["vacuumed"] and rebuilt["checkpoint_after_vacuum"]["busy"] == 0
+    assert db.ledger_snapshot() == before
+    with pytest.raises(ValueError, match="Unsupported"):
+        checkpoint(db, "unknown")
+
+
+@pytest.mark.parametrize("table,rows,message", [
+    ("watchlist", {}, "not a list"),
+    ("unrecognized", [], "Unknown backup table"),
+    ("watchlist", [None], "not an object"),
+    ("watchlist", [{}], "missing required column"),
+])
+def test_checksummed_backup_rejects_malformed_tables(table, rows, message):
+    envelope = build_envelope({table: rows}, schema_version=SCHEMA_VERSION)
+    with pytest.raises(BackupValidationError, match=message):
+        validate_envelope(envelope, current_schema_version=SCHEMA_VERSION, require_all=False)
+
+
+@pytest.mark.parametrize("quantity,message", [
+    (1.5, "decimal string"), ("bad", "not a decimal"), ("NaN", "not finite"), ("Infinity", "not finite"),
+])
+def test_checksummed_backup_rejects_invalid_financial_values(quantity, message):
+    row = dict(symbol="ABC", market="global", side="BUY", quantity=quantity, price="20",
+               trade_time=NOW, currency="USD")
+    envelope = build_envelope({"holding_transactions": [row]}, schema_version=SCHEMA_VERSION)
+    with pytest.raises(BackupValidationError, match=message):
+        validate_envelope(envelope, current_schema_version=SCHEMA_VERSION, require_all=False)

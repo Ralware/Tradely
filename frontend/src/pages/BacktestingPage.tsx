@@ -92,7 +92,7 @@ export function BacktestingPage() {
     return errors;
   }, [strategyConfig]);
 
-  const [result, setResult] = useState<BacktestResult | null>(() => comparisons[comparisons.length - 1] ?? null);
+  const result = comparisons.at(-1) ?? null;
   const [loading, setLoading] = useState(false);
   const [runningLabel, setRunningLabel] = useState('');
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
@@ -170,48 +170,47 @@ export function BacktestingPage() {
       strategy_config: strategyConfig,
     };
 
-    const controller = new AbortController();
-    pending.current = controller;
-    setRunningLabel(`${instrument.symbol} Â· ${interval.toUpperCase()}`);
-    setLoading(true);
-    try {
-      const completed = await backtestService.run(payload, controller.signal);
-      if (controller.signal.aborted) return;
-      if (completed.experiment_id) {
+    await loadExperiment(
+      `${instrument.symbol} · ${interval.toUpperCase()}`,
+      'Backtest failed',
+      signal => backtestService.run(payload, signal),
+      completed => {
+        if (!completed.experiment_id) return;
         const saved = [{ id: completed.experiment_id,
           label: [completed.symbol, interval.toUpperCase(), completed.executed_at, completed.experiment_id.slice(0, 8)].join(' ') },
           ...recent].slice(0, 30);
         setRecent(saved);
         persist('experiments', saved);
-      }
-      setResult(completed);
-      const next = [...comparisons.slice(-1), completed];
-      setComparisons(next);
-    } catch (caught) {
-      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Backtest failed');
-    } finally {
-      pending.current = null;
-      setLoading(false);
-    }
+      },
+    );
   }
 
-  async function reopen(id: string) {
+  function reopen(id: string) {
+    return loadExperiment('saved experiment', 'Unable to reopen experiment', signal => backtestService.reopen(id, signal));
+  }
+
+  async function loadExperiment(
+    label: string,
+    fallback: string,
+    load: (signal: AbortSignal) => Promise<BacktestResult>,
+    remember?: (completed: BacktestResult) => void,
+  ) {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     setError(null);
     setLoading(true);
-    setRunningLabel('saved experiment');
+    setRunningLabel(label);
     try {
-      const saved = await backtestService.reopen(id, controller.signal);
+      const completed = await load(controller.signal);
       if (controller.signal.aborted) return;
-      setResult(saved);
-      setComparisons(items => [...items.slice(-1), saved]);
+      remember?.(completed);
+      setComparisons(items => [...items.slice(-1), completed]);
     } catch (caught) {
-      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Unable to reopen experiment');
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : fallback);
     } finally {
       pending.current = null;
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 

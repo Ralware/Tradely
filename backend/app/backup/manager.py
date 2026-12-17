@@ -400,7 +400,7 @@ class BackupManager:
             try:
                 shutil.move(str(item.path), str(destination))
                 logger.warning(
-                    "[BACKUP] quarantined invalid Git backup %s -> %s",
+                    "[BACKUP] quarantined invalid secondary backup %s -> %s",
                     item.path,
                     destination,
                 )
@@ -494,7 +494,7 @@ class BackupManager:
             )
         if size > self.limits.max_total_bytes:
             raise BackupLimitExceeded(
-                f"Portable backup is {size} bytes; total Git limit is "
+                f"Portable backup is {size} bytes; secondary storage limit is "
                 f"{self.limits.max_total_bytes} bytes"
             )
 

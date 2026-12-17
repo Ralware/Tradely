@@ -194,6 +194,31 @@ export function SelectedInstrumentProvider({
   useEffect(() => {
     const requestId = ++selectionRequestRef.current;
     const controller = new AbortController();
+    function acceptResolved(instrument: Instrument) {
+      const canonicalId = instrument.instrument_id;
+      lastResolvedRef.current = instrument;
+      if (rawInstrument !== canonicalId || hasLegacyParams) {
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            next.delete("symbol");
+            next.delete("market");
+            next.delete("exchange");
+            next.set("instrument", canonicalId);
+            return next;
+          },
+          { replace: true },
+        );
+      }
+      setSelection({
+        instrument,
+        status: "resolved",
+        message: null,
+        loading: false,
+        error: null,
+      });
+    }
+
     const isCanonical =
       Boolean(canonicalParts) ||
       Boolean(rawInstrument && rawInstrument.includes(":"));
@@ -358,28 +383,7 @@ export function SelectedInstrumentProvider({
           )
             return;
           if (res.status === "resolved" && res.instrument) {
-            const canonicalId = res.instrument.instrument_id;
-            lastResolvedRef.current = res.instrument;
-            if (rawInstrument !== canonicalId || hasLegacyParams) {
-              setParams(
-                (current) => {
-                  const next = new URLSearchParams(current);
-                  next.delete("symbol");
-                  next.delete("market");
-                  next.delete("exchange");
-                  next.set("instrument", canonicalId);
-                  return next;
-                },
-                { replace: true },
-              );
-            }
-            setSelection({
-              instrument: res.instrument,
-              status: "resolved",
-              message: null,
-              loading: false,
-              error: null,
-            });
+            acceptResolved(res.instrument);
             return;
           }
           if (res.status === "ambiguous") {
@@ -486,28 +490,7 @@ export function SelectedInstrumentProvider({
       .get(requestedInstrumentId, controller.signal)
       .then((instrument) => {
         if (controller.signal.aborted || requestId !== selectionRequestRef.current) return;
-        const canonicalId = instrument.instrument_id;
-        lastResolvedRef.current = instrument;
-        if (rawInstrument !== canonicalId || hasLegacyParams) {
-          setParams(
-            (current) => {
-              const next = new URLSearchParams(current);
-              next.delete("symbol");
-              next.delete("market");
-              next.delete("exchange");
-              next.set("instrument", canonicalId);
-              return next;
-            },
-            { replace: true },
-          );
-        }
-        setSelection({
-          instrument,
-          status: "resolved",
-          message: null,
-          loading: false,
-          error: null,
-        });
+        acceptResolved(instrument);
       })
       .catch((caught: unknown) => {
         if (controller.signal.aborted || requestId !== selectionRequestRef.current) return;

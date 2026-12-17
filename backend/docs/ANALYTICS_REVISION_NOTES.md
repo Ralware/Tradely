@@ -40,8 +40,8 @@ The supplied ZIPs did not include the raw Pine files `TechnicalRating-v3.pine` o
 - `app/services/pine_ta.py` — corrected Pine-compatible EMA initialization; retained SMA-seeded RMA.
 - `app/services/tv_technical_rating.py` — made the source-version and dependency provenance explicit.
 - `tests/test_pine_ta.py` — added EMA first-valid-value and missing-value regression coverage; retained RMA seed coverage.
-- `docs/TECHNICAL_RATING_SOURCE_AUDIT.md` — independent TradingView version/source audit and known discrepancies.
-- `docs/ANALYTICS_REVISION_NOTES.md` — this implementation note.
+- `backend/docs/TECHNICAL_RATING_SOURCE_AUDIT.md` — independent TradingView version/source audit and known discrepancies.
+- `backend/docs/ANALYTICS_REVISION_NOTES.md` — this implementation note.
 
 ### Frontend
 

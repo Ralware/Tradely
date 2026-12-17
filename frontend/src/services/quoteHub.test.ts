@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Quote } from '../types/api';
-import { resolveQuoteUpdate } from './quoteHub';
+import { quoteHub, resolveQuoteUpdate } from './quoteHub';
 
 function quote(overrides: Partial<Quote> = {}): Quote {
   return {
@@ -91,4 +91,26 @@ describe('resolveQuoteUpdate', () => {
   it('rejects a quote without instrument identity', () => {
     expect(resolveQuoteUpdate(undefined, quote({ instrument_id: '' }))).toBeNull();
   });
+});
+
+it('releases the visibility handler only after the last quote consumer leaves', () => {
+  const addEventListener = vi.fn();
+  const removeEventListener = vi.fn();
+  vi.stubGlobal('document', { addEventListener, removeEventListener });
+  try {
+    const instrument = { instrument_id: 'crypto:BINANCE:BTCUSDT', symbol: 'BTCUSDT',
+      market: 'crypto' as const, exchange: 'BINANCE' };
+    const first = quoteHub.retain([instrument]);
+    const last = quoteHub.retain([instrument]);
+    expect(addEventListener).toHaveBeenCalledTimes(1);
+    first();
+    expect(removeEventListener).not.toHaveBeenCalled();
+    last();
+    expect(removeEventListener).toHaveBeenCalledWith('visibilitychange', addEventListener.mock.calls[0][1]);
+    quoteHub.retain([instrument])();
+    expect(addEventListener).toHaveBeenCalledTimes(2);
+    expect(removeEventListener).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

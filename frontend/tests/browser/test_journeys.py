@@ -176,11 +176,18 @@ def test_portfolio_short_records_and_covers(page, site):
 
 def test_portfolio_recovers_after_losing_commit_response_and_reloading(page, site):
     page.goto(site + "/portfolio")
-    search = page.locator("form").get_by_role("combobox", name="Instrument Search")
+    form = page.locator("form")
+    search = form.get_by_role("combobox", name="Instrument Search")
     search.fill("ETHUSDT")
     expect(page.get_by_role("option").first).to_contain_text("ETHUSDT")
     search.press("Enter")
-    page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
+    # Quote eligibility and the signed preview arrive independently of selection.
+    expect(form.get_by_text("Live", exact=True)).to_be_visible()
+    with page.expect_response(lambda r: r.url.endswith("/transactions/preview") and r.request.method == "POST") as preview:
+        page.get_by_role("textbox", name="Position Notional in USDT").fill("500")
+    assert preview.value.ok
+    payload = preview.value.json()
+    assert payload["valid"] and payload["preview_id"], payload.get("error")
     buy = page.get_by_role("button", name="Open Long", exact=True)
     expect(buy).to_be_enabled(timeout=15000)
     recorded = []

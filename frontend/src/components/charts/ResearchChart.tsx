@@ -1,3 +1,4 @@
+import { exactTimeIndex, lowerBound } from '../../utils/timeIndex';
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart,
@@ -81,7 +82,7 @@ function storedViewport(key: string, candles: readonly ReconciledCandle[]): Logi
       range: LogicalRange; anchor: number; index: number;
     } | null;
     if (!value || !Number.isFinite(value.range?.from) || !Number.isFinite(value.range?.to) || !Number.isFinite(value.index)) return null;
-    const index = candles.findIndex(row => row.time === value.anchor);
+    const index = exactTimeIndex(candles, value.anchor);
     if (index < 0) return null;
     const offset = index - value.index;
     return { from: value.range.from + offset, to: value.range.to + offset };
@@ -209,8 +210,7 @@ export function ResearchChart({
       const scale = chart.current?.timeScale();
       const rows = sync.current?.candles;
       if (!scale || !rows?.length || time < rows[0].time || time > ((Date.parse(rows.at(-1)?.expected_close_at ?? '') || rows.at(-1)!.time * 1000) / 1000)) return false;
-      let index = rows.findIndex(row => row.time >= time);
-      if (index < 0) index = rows.length - 1;
+      const index = Math.min(lowerBound(rows, time), rows.length - 1);
       const current = scale.getVisibleLogicalRange();
       const span = current ? current.to - current.from : 90;
       selectManual();
@@ -226,7 +226,7 @@ export function ResearchChart({
         applyRange(scale, logicalRange(Math.max(0, rows.length - 10), rows.length + 2));
         return;
       }
-      const index = Math.max(0, rows.findIndex(row => row.time >= since));
+      const index = lowerBound(rows, since);
       applyRange(scale, logicalRange(index, rows.length + 2));
     },
   }), [applyRange, publishAxis, selectManual, setViewport]);
@@ -545,7 +545,7 @@ function rebaseRange(
 ): LogicalRange {
   const index = Math.max(0, Math.min(previous.length - 1, Math.round(range.from)));
   const anchor = previous[index]?.time;
-  const nextIndex = anchor === undefined ? -1 : candles.findIndex(row => row.time === anchor);
+  const nextIndex = anchor === undefined ? -1 : exactTimeIndex(candles, anchor);
   if (nextIndex < 0) return range;
   const offset = nextIndex - index;
   return offset === 0 ? range : { from: range.from + offset, to: range.to + offset };

@@ -12,6 +12,19 @@ from app.services.analytics_pages import Section, snapshot_page
 router = APIRouter()
 
 
+def _configured_intervals(instrument: dict[str, Any]) -> list[str]:
+    """Both stored JSON and hydrated rows must describe a list of interval IDs."""
+    values = instrument.get("supported_intervals")
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except ValueError:
+            return []
+    if not isinstance(values, list):
+        return []
+    return [value for value in values if isinstance(value, str) and value.strip()]
+
+
 @router.get("/analytics/precomputed/index")
 def precomputed_index(
     request: Request,
@@ -47,12 +60,7 @@ def precomputed_snapshot(request: Request, instrument_id: str, interval: str) ->
         instrument = request.app.state.db.instrument_for_id(instrument_id)
         if instrument is None:
             raise HTTPException(status_code=404, detail="Unknown instrument")
-        configured = instrument.get("supported_intervals") or []
-        if isinstance(configured, str):
-            try:
-                configured = json.loads(configured)
-            except ValueError:
-                configured = []
+        configured = _configured_intervals(instrument)
         snapshots = {}
         for timeframe in configured:
             payload = request.app.state.analytics_precompute.get_snapshot(instrument_id, timeframe)
@@ -104,13 +112,8 @@ def precompute_refresh(request: Request, instrument_id: str, interval: str | Non
     instrument = request.app.state.db.instrument_for_id(instrument_id)
     if instrument is None:
         raise HTTPException(status_code=404, detail="Unknown instrument")
-    configured = instrument.get("supported_intervals") or []
-    if isinstance(configured, str):
-        try:
-            configured = json.loads(configured)
-        except ValueError:
-            configured = []
-    intervals = [interval] if interval else list(configured)
+    configured = _configured_intervals(instrument)
+    intervals = [interval] if interval else configured
     if not intervals or any(value not in configured for value in intervals):
         raise HTTPException(status_code=422, detail="Unsupported timeframe")
     jobs = [engine.enqueue(instrument_id, value, priority=100, job_type="FULL_REFRESH") for value in intervals]

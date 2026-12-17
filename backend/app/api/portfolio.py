@@ -19,6 +19,7 @@ from app.core.models import (
     AmountTransactionRequest,
     HoldingTransaction,
     PositionDirection,
+    TradingRules,
     WatchlistItem,
     position_key,
 )
@@ -112,10 +113,17 @@ def cancel_portfolio_transaction_submission(
 @router.post("/portfolio/transactions")
 def add_portfolio_transaction(request: Request, transaction: AmountTransactionRequest) -> dict[str, Any]:
     db = request.app.state.db
-    existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key or "")
-    if existing is not None:
+
+    def committed_retry() -> dict[str, Any] | None:
+        # A concurrent submission can commit while either quote is being fetched.
+        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key)
+        if existing is None:
+            return None
         _check_saved_request(transaction, existing)
         return _transaction_saved_response(request, existing, duplicate=True)
+
+    if (saved_response := committed_retry()) is not None:
+        return saved_response
     if db.transaction_outcome(transaction.idempotency_key)[0] == "cancelled":
         raise HTTPException(status_code=409, detail={
             "code": "transaction_cancelled", "message": "This transaction submission was cancelled.",
@@ -129,21 +137,17 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
 
     revision = db.portfolio_revision()
     try:
-        instrument, quote, rules, calculation = _prepare_amount_transaction(request, transaction)
+        instrument, _, _, _ = _prepare_amount_transaction(request, transaction)
     except HTTPException:
-        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key or "")
-        if existing:
-            _check_saved_request(transaction, existing)
-            return _transaction_saved_response(request, existing, duplicate=True)
+        if (saved_response := committed_retry()) is not None:
+            return saved_response
         if transaction.preview_id and revision != db.portfolio_revision():
             raise _preview_conflict("preview_changed")
         raise
-    problem = preview_problem(transaction, instrument["currency"], revision, quote, calculation)
+    problem = preview_problem(transaction, instrument["currency"], revision)
     if problem:
-        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key or "")
-        if existing:
-            _check_saved_request(transaction, existing)
-            return _transaction_saved_response(request, existing, duplicate=True)
+        if (saved_response := committed_retry()) is not None:
+            return saved_response
         raise _preview_conflict(problem)
 
     # Recalculate against a final verified observation immediately before the
@@ -153,20 +157,16 @@ def add_portfolio_transaction(request: Request, transaction: AmountTransactionRe
             request, transaction, fresh_quote=True
         )
     except HTTPException:
-        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key)
-        if existing:
-            _check_saved_request(transaction, existing)
-            return _transaction_saved_response(request, existing, duplicate=True)
+        if (saved_response := committed_retry()) is not None:
+            return saved_response
         raise
     current_revision = db.portfolio_revision()
     problem = preview_problem(
-        transaction, instrument["currency"], current_revision, quote, calculation
+        transaction, instrument["currency"], current_revision
     )
     if problem:
-        existing = db.get_transaction_by_idempotency_key(transaction.idempotency_key)
-        if existing:
-            _check_saved_request(transaction, existing)
-            return _transaction_saved_response(request, existing, duplicate=True)
+        if (saved_response := committed_retry()) is not None:
+            return saved_response
         raise _preview_conflict(problem)
     if current_revision != revision:
         raise _preview_conflict("preview_changed")
@@ -243,7 +243,7 @@ def _usable_transaction_quote(
 
 def _prepare_amount_transaction(
     request: Request, payload: AmountTransactionFields, *, fresh_quote: bool = True,
-) -> tuple[dict[str, Any], dict[str, Any], Any, dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], TradingRules, dict[str, Any]]:
     db = request.app.state.db
     instrument = db.instrument_for_id(payload.instrument_id)
     if instrument is None:
@@ -453,7 +453,7 @@ def preview_amount_transaction(
     issued = int(datetime.now(UTC).timestamp())
     created = datetime.fromtimestamp(issued, UTC)
     return {
-        "preview_id": preview_identity(transaction, instrument["currency"], revision, issued, quote, calculation),
+        "preview_id": preview_identity(transaction, instrument["currency"], revision, issued),
         "ledger_revision": revision, "created_at": created.isoformat(),
         "expires_at": (created + timedelta(seconds=PREVIEW_LIFETIME_SECONDS)).isoformat(),
         "instrument_id": instrument["instrument_id"], "currency": instrument["currency"],

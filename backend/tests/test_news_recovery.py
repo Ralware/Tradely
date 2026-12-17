@@ -110,3 +110,35 @@ def test_exchange_aware_headline_lookup():
     for invalid in [{}, dict(symbol="ABC", market="india"), dict(symbol="ETHBTC", market="crypto")]:
         with pytest.raises(ValueError):
             yahoo_symbol_for(invalid)
+
+
+def test_news_candidate_mapping_requires_verified_listing_and_name(tmp_path):
+    india = dict(symbol="TEST", exchange="NSE", market="india", name="Test")
+    crypto = dict(symbol="BTCUSDT", exchange="BINANCE", market="crypto", name="Bitcoin")
+
+    def missing(value):
+        raise ValueError("unknown listing")
+
+    def resolve(symbol, **kwargs):
+        instrument = {"TEST": india, "BTCUSDT": crypto}.get(symbol)
+        return {"status": "resolved" if instrument else "missing", "instrument": instrument}
+
+    def search(value):
+        if value == "offline":
+            raise YahooNewsError("offline")
+        return [{"yahoo_symbol": "BTC-USD", "name": "Bitcoin USD"}]
+
+    resolver = SimpleNamespace(resolve_or_raise=missing, resolve=resolve)
+    provider = SimpleNamespace(search_instruments=search, close=lambda: None)
+    service = NewsService(Database(tmp_path / "mapping.sqlite3"), resolver, SimpleNamespace(), provider)
+    try:
+        assert service.resolve_instrument("TEST.NS") == india
+        assert service.resolve_instrument("BTC-USD") == crypto
+        for query in ("OTHER", "offline"):
+            with pytest.raises(ValueError, match="unknown listing"):
+                service.resolve_instrument(query)
+        for symbol, expected in (("TEST.NS", india), ("BTC-USD", crypto)):
+            assert service._map_yahoo_candidate({"yahoo_symbol": symbol, "name": expected["name"]}) == expected
+            assert service._map_yahoo_candidate({"yahoo_symbol": symbol, "name": "Other"}) is None
+    finally:
+        service.close()

@@ -283,15 +283,15 @@ def _instrument_payload(instrument: Instrument | dict[str, Any]) -> dict[str, An
             provider_symbol=instrument.get("provider_symbol"),
         )
         return resolved.model_dump()
-    exchange = instrument.get("exchange") or ""
-    symbol = instrument.get("symbol") or instrument_id.split(":")[-1]
-    market = instrument.get("market") or instrument_id.split(":")[0]
-    exchange = exchange or instrument_id.split(":")[1]
+    parts = instrument_id.split(":")
+    symbol = instrument.get("symbol") or parts[-1]
+    market = instrument.get("market") or parts[0]
+    exchange = instrument.get("exchange") or parts[1]
     return {
         "instrument_id": instrument_id,
         "symbol": symbol,
         "name": instrument.get("name") or instrument.get("instrument_name") or symbol,
-        "market": instrument.get("market") or instrument_id.split(":")[0],
+        "market": market,
         "exchange": exchange,
         "currency": instrument.get("currency") or instrument.get("instrument_currency") or "",
         "asset_type": instrument.get("asset_type") or (

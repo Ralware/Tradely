@@ -215,11 +215,13 @@ export async function loadAnalyticsSnapshot(
     cacheEvent('dedupe', { kind: 'snapshot', key });
   } else {
     cacheEvent('request', { kind: 'snapshot', key, force: Boolean(options.forceRefresh) });
-    // The network request deliberately does not receive the caller's abort
-    // signal: a component unmount must not discard a response that other
-    // consumers (or the next navigation) can reuse from the shared cache.
-    let request: Promise<PreparedSnapshot>;
-    request = (options.refreshLatest
+    // Shared default intervals outlive their caller. Optional requests release
+    // their slot immediately on abort, even before the network settles.
+    function release() {
+      optionalSignal?.removeEventListener('abort', release);
+      if (inFlight.get(requestKey) === request) inFlight.delete(requestKey);
+    }
+    const request: Promise<PreparedSnapshot> = (options.refreshLatest
       ? dependencies.request(instrumentId, interval, optionalSignal, true)
       : dependencies.request(instrumentId, interval, optionalSignal))
       .then(async (remote) => {
@@ -244,13 +246,9 @@ export async function loadAnalyticsSnapshot(
         cacheEvent('store', { kind: 'snapshot', key });
         return remote;
       })
-      .finally(() => {
-        if (inFlight.get(requestKey) === request) inFlight.delete(requestKey);
-      });
+      .finally(release);
     inFlight.set(requestKey, request);
-    optionalSignal?.addEventListener('abort', () => {
-      if (inFlight.get(requestKey) === request) inFlight.delete(requestKey);
-    }, { once: true });
+    optionalSignal?.addEventListener('abort', release, { once: true });
     pending = request;
   }
 

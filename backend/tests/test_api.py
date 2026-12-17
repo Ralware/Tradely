@@ -562,3 +562,54 @@ def test_quote_stream_yields_snapshot_and_closes_producer(monkeypatch):
         assert len(asyncio.all_tasks()) == 1
 
     asyncio.run(read())
+
+
+def test_precomputed_bundle_and_refresh_validate_the_same_intervals(monkeypatch):
+    engine = app.state.analytics_precompute
+    row = {"supported_intervals": '["1h", "1d"]'}
+    jobs = []
+    monkeypatch.setattr(app.state.db, "instrument_for_id", lambda _: row)
+    monkeypatch.setattr(app.state.db, "get_watchlist", lambda: [{"instrument_id": "x"}])
+    monkeypatch.setattr(engine, "get_snapshot", lambda _, interval: {"ok": True} if interval == "1h" else None)
+
+    def enqueue(identity, interval, **options):
+        jobs.append((identity, interval, options))
+        return len(jobs)
+
+    monkeypatch.setattr(engine, "enqueue", enqueue)
+    bundle = "/api/analytics/precomputed/x/bundle"
+    refresh = "/api/analytics/precompute/refresh?instrument_id=x"
+    assert client.get(bundle).json()["snapshots"] == {"1h": {"ok": True}}
+    assert client.post(refresh).json() == {"status": "QUEUED", "job_ids": [1, 2], "watchlisted": True}
+    assert jobs == [("x", interval, {"priority": 100, "job_type": "FULL_REFRESH"}) for interval in ("1h", "1d")]
+    assert client.post(refresh + "&interval=1w").status_code == 422
+    for malformed in ('"1h"', 'null', '{', '{}', [None, 1, {}, " "]):
+        row["supported_intervals"] = malformed
+        assert client.get(bundle).json()["snapshots"] == {}
+        assert client.post(refresh).status_code == 422
+    assert len(jobs) == 2
+    monkeypatch.setattr(app.state.db, "instrument_for_id", lambda _: None)
+    assert client.get(bundle).status_code == 404
+    assert client.post(refresh).status_code == 404
+
+
+def test_spot_statistics_reject_missing_time_and_cache_valid_observation(monkeypatch):
+    from app.api import market_intelligence_routes as routes
+    from app.services.technical_rating_cache import SnapshotCalculationCache
+
+    monkeypatch.setattr(routes, "spots", SnapshotCalculationCache(max_entries=2))
+    calls = []
+
+    def ticker(symbol):
+        calls.append(symbol)
+        return {} if len(calls) == 1 else {"closeTime": 1735689600000, "highPrice": "101.5"}
+
+    monkeypatch.setattr(app.state.market_service.binance, "rolling_ticker", ticker)
+    url = "/api/market/spot-statistics?instrument_id="
+    assert client.get(url + "global:NASDAQ:MSFT").status_code == 422
+    btc = url + "crypto:BINANCE:BTCUSDT"
+    assert client.get(btc).status_code == 502
+    stats = client.get(btc).json()
+    assert stats["high"] == 101.5 and stats["low"] is None
+    assert client.get(btc).json() == stats
+    assert calls == ["BTCUSDT", "BTCUSDT"]

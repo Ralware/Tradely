@@ -1,3 +1,4 @@
+import { lowerBound } from '../utils/timeIndex';
 import type {
   IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, UTCTimestamp,
 } from 'lightweight-charts';
@@ -134,15 +135,4 @@ export class SqueezeMarkers extends SeriesCanvas {
       }
     });
   }
-}
-
-function lowerBound(points: readonly { time: number }[], time: number): number {
-  let lo = 0;
-  let hi = points.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (points[mid].time < time) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
 }

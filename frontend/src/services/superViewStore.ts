@@ -5,7 +5,18 @@ const key = 'tradely.superview.v1';
 
 export function readSuperView(): WorkspaceView {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? '{}') as WorkspaceView;
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const stored = value as Record<string, unknown>;
+    const view: WorkspaceView = {};
+    if (typeof stored.instrumentId === 'string') view.instrumentId = stored.instrumentId;
+    if (typeof stored.interval === 'string') view.interval = stored.interval;
+    if (typeof stored.paneHeight === 'number' && Number.isFinite(stored.paneHeight)) view.paneHeight = stored.paneHeight;
+    if (typeof stored.grid === 'boolean') view.grid = stored.grid;
+    if (stored.timezone === 'exchange' || stored.timezone === 'utc') view.timezone = stored.timezone;
+    // The lazy chart page validates this ID against its display registry.
+    if (typeof stored.chartType === 'string') view.chartType = stored.chartType as ChartDisplayType;
+    return view;
   } catch {
     return {};
   }

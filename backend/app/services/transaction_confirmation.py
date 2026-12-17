@@ -81,8 +81,7 @@ def matches_saved_request(request: AmountTransactionRequest, row: dict[str, Any]
     return actual == request_fingerprint(legacy, row["currency"])
 
 
-def preview_identity(request: AmountTransactionFields, currency: str, revision: int,
-                     issued: int, quote: dict[str, Any], calculation: dict[str, Any]) -> str:
+def preview_identity(request: AmountTransactionFields, currency: str, revision: int, issued: int) -> str:
     # The preview authorizes the user's intent and ledger revision. The actual
     # execution reference is fetched afresh when the mutation is committed.
     fields = [request_fingerprint(request, currency), revision, issued]
@@ -90,8 +89,7 @@ def preview_identity(request: AmountTransactionFields, currency: str, revision: 
     return f"{issued}.{digest}"
 
 
-def preview_problem(request: AmountTransactionRequest, currency: str, revision: int,
-                    quote: dict[str, Any], calculation: dict[str, Any]) -> str | None:
+def preview_problem(request: AmountTransactionRequest, currency: str, revision: int) -> str | None:
     if request.preview_id is None:
         return None
     stamp, _, _digest = request.preview_id.partition(".")
@@ -100,7 +98,7 @@ def preview_problem(request: AmountTransactionRequest, currency: str, revision: 
     issued = int(stamp)
     if not 0 <= time.time() - issued < PREVIEW_LIFETIME_SECONDS:
         return "preview_expired"
-    expected = preview_identity(request, currency, revision, issued, quote, calculation)
+    expected = preview_identity(request, currency, revision, issued)
     if not hmac.compare_digest(request.preview_id.encode(), expected.encode()):
         return "preview_changed"
     return None

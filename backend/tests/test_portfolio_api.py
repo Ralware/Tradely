@@ -495,3 +495,95 @@ def test_manual_recorded_price_uses_signed_preview_and_never_requests_a_quote(ap
     retried = api.client.post("/api/portfolio/transactions", json=signed)
     assert success(retried)["duplicate"] is True
     assert len(api.db.list_transactions()) == 1
+
+
+@pytest.mark.parametrize(("fields", "error"), [
+    ({"currency": "USD"}, "Currency is fixed"),
+    ({"intent": "SELL", "close_all": True}, "open position is required"),
+    ({"intent": "SELL", "close_all": True, "close_quantity": 1}, "not both"),
+    ({"intent": "SELL", "lifecycle_id": 999}, "position has changed"),
+])
+def test_invalid_preview_does_not_authorize_or_write(api, fields, error):
+    resolve_btc(api.client)
+    revision = api.db.portfolio_revision()
+    payload = transaction_payload(**fields)
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
+    assert preview["valid"] is False and error in preview["error"]
+    assert "preview_id" not in preview
+    assert api.db.portfolio_revision() == revision
+    assert not api.db.list_transactions()
+
+
+def test_delete_transaction_rebuilds_positions_and_missing_delete_is_read_only(api):
+    resolve_btc(api.client)
+    saved = success(trade(api.client))["transaction"]
+    url = f"/api/portfolio/transactions/{saved['id']}"
+    result = success(api.client.delete(url))
+    assert result["removed"]["id"] == saved["id"]
+    assert result["positions"] == result["transactions"] == []
+    assert result["summary"]["total_trades_taken"] == 0
+    revision = api.db.portfolio_revision()
+    assert api.client.delete(url).status_code == 404
+    assert api.db.portfolio_revision() == revision
+
+
+@pytest.mark.parametrize("token, code", [("bad.signature", "preview_changed"), ("1.expired", "preview_expired")])
+def test_malformed_or_expired_confirmation_cannot_commit(api, token, code):
+    resolve_btc(api.client)
+    payload = transaction_payload(preview_id=token)
+    response = api.client.post("/api/portfolio/transactions", json=payload)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == code
+    assert not api.db.list_transactions()
+
+
+@pytest.mark.parametrize("failure,status", [
+    ("LedgerRevisionChanged", 409), ("TransactionCancelled", 409), ("ValueError", 422),
+])
+def test_atomic_write_failure_does_not_record_a_trade(api, monkeypatch, failure, status):
+    from app.core.database import LedgerRevisionChanged, TransactionCancelled
+
+    resolve_btc(api.client)
+    body = transaction_payload()
+    url = "/api/portfolio/transactions"
+    body["preview_id"] = success(api.client.post(url + "/preview", json=body))["preview_id"]
+    errors = {cls.__name__: cls for cls in (LedgerRevisionChanged, TransactionCancelled, ValueError)}
+
+    def reject(*args, **kwargs):
+        raise errors[failure]("rejected")
+
+    monkeypatch.setattr(api.db, "add_transaction_once", reject)
+    assert api.client.post(url, json=body).status_code == status
+    assert success(api.client.get(url))["transactions"] == []
+
+
+@pytest.mark.parametrize("during_final_check", [True, False])
+def test_provider_loss_after_preview_rejects_commit(api, monkeypatch, during_final_check):
+    resolve_btc(api.client)
+    url = "/api/portfolio/transactions"
+    body = transaction_payload()
+    body["preview_id"] = success(api.client.post(url + "/preview", json=body))["preview_id"]
+    original = api.quotes.quote_for
+
+    calls = []
+
+    def unreliable(instrument, *, force=False, active=False):
+        calls.append(force)
+        if len(calls) == (2 if during_final_check else 1):
+            raise RuntimeError("provider offline")
+        return original(instrument, force=force, active=active)
+
+    monkeypatch.setattr(api.quotes, "quote_for", unreliable)
+    response = api.client.post(url, json=body)
+    assert response.status_code == 422
+    assert "provider offline" in response.json()["detail"]
+    assert calls == ([True, True] if during_final_check else [True])
+    assert success(api.client.get(url))["transactions"] == []
+
+
+def test_transaction_list_includes_accounting_identity(api):
+    resolve_btc(api.client)
+    trade(api.client)
+    row, = success(api.client.get("/api/portfolio/transactions"))["transactions"]
+    assert (row["direction"], row["action"]) == ("LONG", "OPEN")
+    assert row["position_id"] and row["lifecycle_id"]

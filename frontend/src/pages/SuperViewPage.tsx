@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useSelectedInstrument } from '../contexts/SelectedInstrumentContext';
 import { useChartCandles } from '../hooks/useChartCandles';
@@ -124,6 +124,14 @@ export function SuperViewPage() {
     console.debug('[Tradely replay]', report);
   }, [instrumentId, interval, live.replayIdentity, live.replayDiagnostics, live.replayGate.kind, replay.phase, cursor]);
 
+  const resetReplay = useCallback(() => {
+    switchRequest.current?.abort();
+    pendingFrame.current = null;
+    setSwitching(false);
+    frozenFrames.current.clear();
+    dispatch({ type: 'exit' });
+  }, []);
+
   useLayoutEffect(() => {
     const pending = pendingFrame.current;
     if (pending && pending.interval === interval && replayScope === instrumentId) {
@@ -134,13 +142,9 @@ export function SuperViewPage() {
       return;
     }
     if (replay.phase !== 'LIVE' && (replayScope !== instrumentId || sessionInterval !== interval)) {
-      switchRequest.current?.abort();
-      pendingFrame.current = null;
-      setSwitching(false);
-      frozenFrames.current.clear();
-      dispatch({ type: 'exit' });
+      resetReplay();
     }
-  }, [instrumentId, interval, replay.phase, replayScope, sessionInterval]);
+  }, [instrumentId, interval, replay.phase, replayScope, sessionInterval, resetReplay]);
   useEffect(() => () => switchRequest.current?.abort(), []);
   useEffect(() => {
     const observe = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -154,6 +158,12 @@ export function SuperViewPage() {
     }, 1000 / session.speed);
     return () => window.clearInterval(timer);
   }, [session?.phase, session?.speed, switching]);
+  const exitReplay = useCallback(() => {
+    resetReplay();
+    setReplayDrawingId(undefined);
+    setMessage(undefined);
+  }, [resetReplay]);
+
   const { focused, setFocused } = shell;
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
@@ -178,7 +188,7 @@ export function SuperViewPage() {
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [session, selecting, focused, setFocused, switching]);
+  }, [session, selecting, focused, setFocused, switching, exitReplay]);
 
   useEffect(() => {
     if (live.loading || session || selecting) return;
@@ -202,16 +212,6 @@ export function SuperViewPage() {
     }
     setMessage(undefined);
     void navigate(instrumentPath({ instrument_id: id, market }, { workspace: '/superview', interval }));
-  }
-
-  function exitReplay() {
-    switchRequest.current?.abort();
-    pendingFrame.current = null;
-    setSwitching(false);
-    frozenFrames.current.clear();
-    dispatch({ type: 'exit' });
-    setReplayDrawingId(undefined);
-    setMessage(undefined);
   }
 
   function chooseReplay() {

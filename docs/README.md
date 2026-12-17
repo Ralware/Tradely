@@ -4,6 +4,8 @@ This index points to current user and engineering guidance. The source code, tes
 
 ## Current implementation
 
+- [Main cleanup checkpoint](verification/CODE_CLEANUP_REPORT.md) and [file inventory](verification/CODE_CLEANUP_FILE_INVENTORY.csv)
+
 - [API and persistence boundaries](architecture/README.md)
 - [Reproducible research](research/README.md)
 - [Local data protection and historical findings](security/README.md)

@@ -1,3 +1,4 @@
+import { exactTimeIndex, lowerBound } from '../../utils/timeIndex';
 import { describe, expect, it, vi } from 'vitest';
 import type { CandleStatus, ReconciledCandle } from './candleReconcile';
 import {
@@ -165,4 +166,15 @@ describe('chart series synchronization', () => {
     expect(candleSeries.pop).toHaveBeenCalledTimes(1);
     expect(candleSeries.setData).toHaveBeenCalledTimes(2);
   });
+});
+
+it('distinguishes viewport anchors from insertion points across gaps and duplicate times', () => {
+  const rows = [5, 10, 10, 20].map(time => ({ time }));
+  for (let time = 0; time <= 25; time++) {
+    const first = rows.findIndex(row => row.time >= time);
+    expect(lowerBound(rows, time)).toBe(first < 0 ? rows.length : first);
+    expect(exactTimeIndex(rows, time)).toBe(rows.findIndex(row => row.time === time));
+  }
+  expect(lowerBound([], 1)).toBe(0);
+  expect(exactTimeIndex([], 1)).toBe(-1);
 });

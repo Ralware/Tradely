@@ -136,11 +136,11 @@ export function AnalysisWorkspace({
   const [chartType, setChartType] = useState<ChartDisplayType>('candlestick');
   const [showVolume, setShowVolume] = useState(true);
   const [optionalIntervals, setOptionalIntervals] = useState(savedOptionalIntervals);
+  const enabledExtras = new Set([...optionalIntervals, interval]);
   const defaults = selected.timeframes.filter(({ id }) => isDefaultInterval(id));
-  const selectedExtras = selected.timeframes.filter(({ id }) => !isDefaultInterval(id)
-    && (optionalIntervals.includes(id) || interval === id));
-  const availableExtras = selected.timeframes.filter(({ id }) => !isDefaultInterval(id)
-    && !selectedExtras.some((extra) => extra.id === id));
+  const extras = selected.timeframes.filter(({ id }) => !isDefaultInterval(id));
+  const selectedExtras = extras.filter(({ id }) => enabledExtras.has(id));
+  const availableExtras = extras.filter(({ id }) => !enabledExtras.has(id));
 
   const indicator = useIndicatorPreferences();
   const [settings, setSettings] = useState<{ kind: 'smc' | 'mlma'; open: boolean } | null>(null);

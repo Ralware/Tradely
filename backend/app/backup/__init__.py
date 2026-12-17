@@ -1,9 +1,8 @@
-"""Portable, Git-tracked user-data backups for Tradely.
+"""Portable, private user-data backups for Tradely.
 
-Only essential, non-regenerable user data is exported.  Market candles,
-analytics snapshots, news and quote caches stay local and are rebuilt by the
-application, which keeps the tracked backup footprint far below the 100 MB
-repository budget.
+Only essential user data is exported. Keep both backup locations outside
+version control. The legacy git_dir setting names a secondary local directory.
+Market candles, analytics snapshots, news and quote caches are rebuilt locally.
 """
 
 from app.backup.classification import (

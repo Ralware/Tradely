@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -78,6 +78,7 @@ class AnalyticsPrecompute:
             self.worker_id if index == 0 else f"{self.worker_id}-{index}"
             for index in range(self.worker_concurrency)
         ]
+        self.live_view_required: Callable[[str, str], bool] = lambda _instrument, _interval: False
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         # Retained for callers/tests that only need the primary worker handle.
@@ -397,6 +398,17 @@ class AnalyticsPrecompute:
         threading.Thread(target=beat, daemon=True, name="analytics-lease").start()
         return stop
 
+    def _job_required(self, job_type: str, instrument_id: str, interval: str) -> bool:
+        if job_type in WATCHLIST_JOB_TYPES:
+            watched = next(
+                (item for item in self.db.get_watchlist() if item.get("instrument_id") == instrument_id),
+                None,
+            )
+            return bool(watched and interval in persistent_intervals(watched.get("supported_intervals")))
+        if job_type == "LIVE_REFRESH":
+            return self.live_view_required(instrument_id, interval)
+        return True
+
     def run_one(self, worker_id: str | None = None, *, crypto_only: bool | None = None) -> bool:
         worker_id = worker_id or self.worker_id
         job = self._claim(worker_id, crypto_only=crypto_only)
@@ -409,18 +421,8 @@ class AnalyticsPrecompute:
         heartbeat = self._lease_heartbeat(job_id, worker_id)
         started = time.perf_counter()
         try:
-            if job_type in WATCHLIST_JOB_TYPES:
-                watched = next((item for item in self.db.get_watchlist() if item.get("instrument_id") == job["instrument_id"]), None)
-                if not watched or job["interval"] not in persistent_intervals(watched.get("supported_intervals")):
-                    with closing(self.db.connect()) as conn, conn:
-                        conn.execute(
-                            "UPDATE analytics_jobs SET status='CANCELLED',lease_until=NULL,updated_at=? WHERE job_id=?",
-                            (_now(), job_id),
-                        )
-                    self._record("cancelled")
-                    return True
             identity = (str(job["instrument_id"]), str(job["interval"]))
-            if job_type == "LIVE_REFRESH" and not getattr(self, "live_view_required", lambda *_: False)(*identity):
+            if not self._job_required(job_type, *identity):
                 with closing(self.db.connect()) as conn, conn:
                     conn.execute("UPDATE analytics_jobs SET status='CANCELLED',lease_until=NULL,updated_at=? WHERE job_id=?",
                                  (_now(), job_id))
@@ -430,7 +432,7 @@ class AnalyticsPrecompute:
                 persistent = hasattr(self.market_service, "repository")
                 existing = self.get_snapshot(*identity) if not persistent else None
                 if (not persistent
-                        and job_type in {"INITIAL_COMPUTATION", "WATCHLIST_PREFETCH", "WATCHLIST_REFRESH"}
+                        and job_type in WATCHLIST_JOB_TYPES
                         and existing is not None and not self._snapshot_is_stale(existing)):
                     logger.info("[PREFETCH] skipped valid dataset instrument=%s interval=%s", *identity)
                 else:
@@ -984,7 +986,7 @@ class AnalyticsPrecompute:
         }
 
     def start(self, *, poll_seconds: float | None = None) -> None:
-        if any(thread.is_alive() for thread in self._threads):
+        if self.scheduler_running:
             return
         self._stop.clear()
         poll = max(
@@ -1021,7 +1023,7 @@ class AnalyticsPrecompute:
         self._stop.set()
         for thread in self._threads:
             thread.join(timeout)
-        if any(thread.is_alive() for thread in self._threads):
+        if self.scheduler_running:
             raise TimeoutError("Analytics workers did not stop before the deadline")
         self._threads.clear()
         self._thread = None

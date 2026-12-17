@@ -327,10 +327,21 @@ def test_live_cache_miss_racing_watchlist_worker_uses_one_calculation(tmp_path):
     assert market.calls == 1
 
 
-def test_watchlist_promotion_reuses_valid_data_and_restart_reconciles_only_missing_work(tmp_path):
+def test_watchlist_promotion_reuses_valid_data_and_restart_reconciles_only_missing_work(tmp_path, monkeypatch):
+    from functools import partial
+
+    from app.services import analytics_precompute
+    from app.services.freshness import is_candle_stale
+
+    # Compare every synthetic interval against the same open-session clock.
+    latest = pd.Timestamp("2025-01-15T15:00Z")
+    monkeypatch.setattr(analytics_precompute, "is_candle_stale",
+                        partial(is_candle_stale, now=latest + pd.Timedelta(1, unit="min")))
     db = Database(tmp_path / "promotion.sqlite3")
     instrument = db.resolve_instrument("MSFT", "global", exchange="NASDAQ")
-    market = FrameMarket(_valid_frame())
+    frame = _valid_frame()
+    frame.index = pd.date_range(end=latest, periods=len(frame), freq="D")
+    market = FrameMarket(frame)
     engine = AnalyticsPrecompute(db, market)
     engine._compute_and_publish(instrument.instrument_id, "1d")
     db.add_watchlist(WatchlistItem(instrument_id=instrument.instrument_id))
@@ -353,6 +364,10 @@ def test_watchlist_promotion_reuses_valid_data_and_restart_reconciles_only_missi
     restarted = AnalyticsPrecompute(db, market)
     assert restarted.enqueue_watchlist() == 0
     assert market.calls == len(jobs) + 1
+
+    monkeypatch.setattr(analytics_precompute, "is_candle_stale",
+                        partial(is_candle_stale, now=latest + pd.Timedelta(5, unit="h")))
+    assert 0 < restarted.enqueue_watchlist() < len(jobs)
 
 
 def test_removing_watchlist_cancels_queued_prefetch_but_retains_snapshot(tmp_path):

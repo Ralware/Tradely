@@ -1,4 +1,77 @@
-# Main branch cleanup checkpoint, 17 December 2026
+# Main branch cleanup and local verification, 17 December 2026
+
+Local main and origin/main point to d58a253ac14b9d2e7c1e0ee8d7c693e1397ddf60. Changes remain uncommitted. Branch configuration, history and visibility remain unchanged.
+
+## File review and disposition
+
+The [inventory](CODE_CLEANUP_FILE_INVENTORY.csv) accounts for 508 present files and 33 cumulative removals. The original 526 records remain. Thirteen new bundle slots reflect the final fingerprinted filenames and two new source paths cover time indexing and storage tests. The inventory contains zero pending and zero partial rows. The 332 pending and 44 previously targeted entries each have a file-specific review note and verification scope. The two records for this report and the ledger were reconciled as part of that pass.
+
+Review combined source inspection with programmatic analysis. Python checks traversed function definitions, call sites and exception handling, with coverage recorded separately. Frontend checks examined the import graph, effects, cleanup paths, conditions and tests. Documentation checks included local references, version context and current commands. Inspection depth varied by risk. The review used automated source analysis and targeted reading. It does not certify that every line was manually inspected. Archived captures are retained for integrity and historical context only.
+
+| Disposition | Entries |
+|---|---:|
+| Reviewed without code changes | 359 |
+| Cleaned | 45 |
+| Refactored | 47 |
+| Regenerated | 23 |
+| Retained intentionally | 34 |
+| Safely removed | 33 |
+
+## Local checks
+
+| Check | Result |
+|---|---|
+| Backend on Python 3.12.13 | 493 passed with 29 warnings |
+| Combined line and branch coverage | 85.89% across 9,766 statements and 2,960 branches, up from 82.72% |
+| Portfolio API, conventional technical summary, indicators | 90.50%, 95.93%, 97.07% combined |
+| Frontend | 229 Vitest cases passed, typecheck and zero-warning ESLint passed |
+| Browser journeys | 71 passed, 7 skipped and 4 warnings with motion capture enabled |
+| Python verification | Configured mypy passed on 85 files, Ruff and selected security rules passed |
+| Production output | Two builds and a separate output directory agreed on 23 filenames and SHA256 hashes |
+| Launcher | Python 3.12 Windows batch fresh install, missing RECORD recovery and repeat launch passed with an unchanged disposable ledger sentinel. Bash syntax checks passed for run.sh and the pre-commit hook |
+
+The seven unexecuted cases need TRADELY_REAL_URL and a running populated market database. They cover BTC analytics, the indicator catalog, SuperView drawings, three browser engines and ALGO IndexedDB recovery. No populated endpoint was configured. TRADELY_MOTION_CAPTURE used an ignored directory for video, frames and screenshots. Hosted CI and the other operating systems have no new result for this unpublished tree. The hosted mypy command now uses the same configured scope as local verification.
+
+## Browser investigation
+
+[Run 49996665835](https://github.com/Ralware/Tradely/actions/runs/49996665835) had 11 successful jobs and a failed Browser journeys job. Its public annotations did not identify focus. In local Chromium the second page load reached document.readyState complete before the skip link mounted. The active element was BODY before Tab and BODY with an empty class afterward. The test now waits for the skip link and visible mobile trigger before real keyboard input and reports active tag, ID and class on failure. The failure preceded dialog opening. Existing native dialog focus, close, trigger restoration and resize expectations remain.
+
+The earlier Open Long timeout did not recur locally. The recovery test now checks Live eligibility and the signed preview response separately before checking the enabled button and lost-response recovery. The historical cause remains unconfirmed. No rate limit or fixture isolation changes. A separate watchlist restart failure came from midnight test candles aging during market hours. The test now uses fixed fresh and stale reference times with the production freshness function.
+
+## Implementation and security
+
+- Consolidated job eligibility and cancellation, FIFO transaction reads, committed retry recovery and contiguous history window merging. Preserved rate limits, fixture isolation, API route separation and instrument repository boundaries.
+- Validated persisted interval collections before bundle reads and refresh scheduling. Added provider loss, duplicate and rejected write, malformed backup, vacuum safety, discovery filtering, exact news mapping and completed 45-minute aggregation tests.
+- Shared RSI and comparison calculations. Shared chart lookup uses exact timestamps for anchors and insertion points for ranges. Removed redundant result state from Backtesting and unified run and reopen cancellation. Consolidated SuperView replay reset, guarded corrupt preferences and simplified optional timeframe selection and canonical instrument acceptance.
+- Detached optional snapshot listeners after settlement and quote visibility handlers and queued frames on last release. Removed six unused SVGs and the unreferenced QuoteBadge wrapper. The older analysis service still has regression test consumers. PreparedSnapshot retains an open payload type with runtime validation. News candidate fallback still catches broad resolver failures.
+- Pin generated CSS to LF after identifying a checkout-only mismatch in three files. Verified byte equality against the separate build after normalization. No dependency changes.
+- Keep backup directories private despite the historical git target name. Checked ignore behavior for credentials, virtual environments, secondary backups, nested research outputs, databases and spreadsheet exports. No tracked path matched current ignores. Secret and backup guards passed. Strict hashed pip-audit and npm audit found no known vulnerabilities. Historical exposure and credential rotation guidance below remains applicable.
+
+## Financial and performance evidence
+
+Financial hash comparisons matched the original schema, indicator output, backtest and long/short finalization fixtures. Sorted complete backtest results matched in every pair. On the same Windows interpreter and dependencies, two persistent processes alternated AB and BA with two warmup pairs and 12 measured pairs per size. Compared 35f3e55 with d58a253 and then with the working tree. Used hourly UTC crypto bars from 2019 with open and close 100 + sin(i/10) + i/1000, high and low one unit either side, volume 1000 + i mod 123, default trend breakout and zero cost. Indicator computation was timed separately.
+
+The conventional technical summary also matched d58a253 in 3,000 seeded comparisons covering missing and malformed inputs, equal thresholds and directional readings. The table reports backtest medians in milliseconds for separate runs. Each comparison uses its own original worker.
+
+| Bars | Original to d58 | Original to initial local | Original to final local | Final SD original / local |
+|---:|---:|---:|---:|---:|
+| 10,000 | 177.57 to 167.44 | 241.83 to 242.71 | 178.29 to 169.48 | 31.75 / 31.87 |
+| 20,000 | 279.97 to 290.28 | 276.62 to 305.53 | 307.42 to 360.20 | 86.79 / 146.12 |
+| 50,000 | 809.98 to 848.84 | 624.74 to 611.84 | 1030.01 to 969.38 | 746.24 / 608.86 |
+
+The reported 22.67% slowdown at 10,000 bars did not recur. The final median decreased 4.94%. The 20,000-bar result was slower in all three comparisons in the table and has substantial variance. The initial local run overlapped a build. The final 20,000-bar indicator-only median decreased from 117.47 to 114.18 ms. Do not infer a stable speedup or assign the variance to an individual code change.
+
+A fourth alternating run recorded process CPU time alongside elapsed time. At 10,000 bars median CPU time was 218.75 ms for both, with elapsed medians of 223.45 and 211.66 ms. At 20,000 bars CPU medians were 500.00 and 437.50 ms and elapsed medians were 517.50 and 444.12 ms. This reversed the earlier 20,000-bar difference. The backtest loop diff from the original is limited to a trailing-distance null guard, local naming and explicit time units. These data do not establish a repeatable regression.
+
+The final Chromium fixture with 10,000 bars measured 659 ms cold, 334 ms cached navigation and 11,727 ms for playback. Heap was 22.3 MiB before, 72.2 before collection and 24.4 at the end. The median of 30 local health requests was 3.32 ms. Import to first in-process health response took 4.05, 2.39 and 2.34 seconds in fresh processes with market workers disabled. Launcher installation and external provider latency are excluded.
+
+The final 200-step chart benchmark at 10,000 bars measured 62.3 ms initial ingest, 87.8 ms initial paint and 77.4 ms cached paint. Median and p95 replay step times were 0.2 and 0.4 ms. At 50,000 bars those step times were 1.2 and 1.7 ms. Both runs began and ended with seven canvases.
+
+---
+
+# Historical checkpoint at d58a253
+
+The following sections preserve the previous audit. Counts, pending work and publication notes describe that revision only.
 
 ## Executive summary
 

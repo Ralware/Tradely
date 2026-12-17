@@ -41,6 +41,17 @@ from app.providers.yahoo_finance import YahooFinanceProvider
 from app.services.aggregation import AGGREGATION_VERSION, aggregate_candles
 
 
+def _merge_windows(windows: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Coalesce touching refresh and repair windows before requesting provider data."""
+    merged_windows: list[tuple[int, int]] = []
+    for start, stop in sorted(windows):
+        if merged_windows and start <= merged_windows[-1][1]:
+            merged_windows[-1] = (merged_windows[-1][0], max(stop, merged_windows[-1][1]))
+        else:
+            merged_windows.append((start, stop))
+    return merged_windows
+
+
 class MarketService:
     """Share one persistent source across chart, analytics and historical replay."""
 
@@ -368,12 +379,7 @@ class MarketService:
             due = self.repository.due_repairs(series["id"], available if capability.history_days else 0, right, epoch(now),
                                               available if capability.history_days else None) if refresh_latest else []
             windows.extend((gap["start"], gap["end"]) for gap in due)
-            merged_windows: list[tuple[int, int]] = []
-            for start, stop in sorted(windows):
-                if merged_windows and start <= merged_windows[-1][1]:
-                    merged_windows[-1] = (merged_windows[-1][0], max(stop, merged_windows[-1][1]))
-                else:
-                    merged_windows.append((start, stop))
+            merged_windows = _merge_windows(windows)
             error = series["last_error"] if recent_failure else None
             for start, stop in ([] if recent_failure and not bypass_cache else merged_windows):
                 repairs = [gap for gap in due if start <= gap["start"] and gap["end"] <= stop]

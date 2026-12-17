@@ -3,7 +3,7 @@
 The backup subsystem deliberately separates three classes of data:
 
 * Essential user data (``ESSENTIAL_TABLES``) is exported to a versioned,
-  compressed JSON document and is the only data that enters Git.
+  compressed JSON document that must stay outside version control.
 * Regenerable application data (market bars, analytics snapshots, news and API
   caches) is never exported; it is rebuilt by the existing providers and
   pipelines.

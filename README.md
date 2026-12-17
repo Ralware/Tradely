@@ -439,7 +439,7 @@ From the repository root:
 
 ```bash
 uv run --no-sync ruff check backend scripts
-uv run --no-sync mypy backend/app/services/execution.py backend/app/services/observations.py backend/app/research
+uv run --no-sync mypy
 uv run --no-sync pytest --basetemp=.pytest-backend --cov --cov-branch --cov-fail-under=75
 cd frontend
 npm run lint

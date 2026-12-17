@@ -19,14 +19,12 @@ import pandas as pd
 Action = Literal["Buy", "Sell", "Neutral"]
 
 # Thresholds are conventional oscillator levels, not Tradely strategy rules.
-RSI_OVERBOUGHT = 70.0
-RSI_OVERSOLD = 30.0
-STOCH_OVERBOUGHT = 80.0
-STOCH_OVERSOLD = 20.0
-CCI_OVERBOUGHT = 100.0
-CCI_OVERSOLD = -100.0
-MFI_OVERBOUGHT = 80.0
-MFI_OVERSOLD = 20.0
+_OSCILLATOR_BOUNDS = {
+    "rsi_14": (30.0, 70.0),
+    "stoch_rsi_14": (20.0, 80.0),
+    "cci_20": (-100.0, 100.0),
+    "mfi_14": (20.0, 80.0),
+}
 
 
 def _number(value: Any) -> float | None:
@@ -41,52 +39,25 @@ def _number(value: Any) -> float | None:
     return number
 
 
-def _oscillator_action(field: str, value: float | None, close: float | None) -> Action:
-    """Return the conventional action for one oscillator value."""
-    if field == "adx":
-        # ADX measures trend strength, not direction, so it has no buy/sell side.
-        return "Neutral"
+def _oscillator_action(field: str, value: float | None) -> Action:
     if value is None:
         return "Neutral"
-    if field == "rsi_14":
-        if value > RSI_OVERBOUGHT:
-            return "Sell"
-        if value < RSI_OVERSOLD:
-            return "Buy"
-        return "Neutral"
-    if field == "stoch_rsi_14":
-        if value > STOCH_OVERBOUGHT:
-            return "Sell"
-        if value < STOCH_OVERSOLD:
-            return "Buy"
-        return "Neutral"
-    if field == "cci_20":
-        if value > CCI_OVERBOUGHT:
-            return "Sell"
-        if value < CCI_OVERSOLD:
-            return "Buy"
-        return "Neutral"
-    if field == "mfi_14":
-        if value > MFI_OVERBOUGHT:
-            return "Sell"
-        if value < MFI_OVERSOLD:
-            return "Buy"
-        return "Neutral"
     if field == "cmf_20":
-        if value > 0:
-            return "Buy"
-        if value < 0:
-            return "Sell"
-        return "Neutral"
+        return _comparison_action(value, 0.0)
+    lower, upper = _OSCILLATOR_BOUNDS[field]
+    if value > upper:
+        return "Sell"
+    if value < lower:
+        return "Buy"
     return "Neutral"
 
 
-def _macd_action(macd_value: float | None, signal_value: float | None) -> Action:
-    if macd_value is None or signal_value is None:
+def _comparison_action(value: float | None, reference: float | None) -> Action:
+    if value is None or reference is None:
         return "Neutral"
-    if macd_value > signal_value:
+    if value > reference:
         return "Buy"
-    if macd_value < signal_value:
+    if value < reference:
         return "Sell"
     return "Neutral"
 
@@ -103,16 +74,6 @@ def _band_action(
         return "Sell"
     if close < lower:
         return "Buy"
-    return "Neutral"
-
-
-def _ma_action(close: float | None, average: float | None) -> Action:
-    if close is None or average is None:
-        return "Neutral"
-    if close > average:
-        return "Buy"
-    if close < average:
-        return "Sell"
     return "Neutral"
 
 
@@ -168,18 +129,18 @@ def build_technical_summary(latest: pd.Series, close: float) -> dict[str, Any]:
     vwap = value("vwap_session")
 
     oscillators = [
-        _row("Relative Strength Index (14)", "rsi_14", rsi, _oscillator_action("rsi_14", rsi, close)),
+        _row("Relative Strength Index (14)", "rsi_14", rsi, _oscillator_action("rsi_14", rsi)),
         _row(
             "Stochastic RSI (14)",
             "stoch_rsi_14",
             stoch_rsi,
-            _oscillator_action("stoch_rsi_14", stoch_rsi, close),
+            _oscillator_action("stoch_rsi_14", stoch_rsi),
         ),
-        _row("Commodity Channel Index (20)", "cci_20", cci, _oscillator_action("cci_20", cci, close)),
+        _row("Commodity Channel Index (20)", "cci_20", cci, _oscillator_action("cci_20", cci)),
         _row("Average Directional Index (14)", "adx", adx, "Neutral"),
-        _row("MACD Level (12, 26)", "macd", macd_value, _macd_action(macd_value, macd_signal)),
-        _row("Money Flow Index (14)", "mfi_14", mfi, _oscillator_action("mfi_14", mfi, close)),
-        _row("Chaikin Money Flow (20)", "cmf_20", cmf, _oscillator_action("cmf_20", cmf, close)),
+        _row("MACD Level (12, 26)", "macd", macd_value, _comparison_action(macd_value, macd_signal)),
+        _row("Money Flow Index (14)", "mfi_14", mfi, _oscillator_action("mfi_14", mfi)),
+        _row("Chaikin Money Flow (20)", "cmf_20", cmf, _oscillator_action("cmf_20", cmf)),
         _row(
             "Bollinger Bands (20, 2)",
             "bollinger",
@@ -188,52 +149,20 @@ def build_technical_summary(latest: pd.Series, close: float) -> dict[str, Any]:
         ),
     ]
     if vwap is not None:
-        oscillators.append(_row("VWAP (Session)", "vwap_session", vwap, _ma_action(close, vwap)))
+        oscillators.append(_row("VWAP (Session)", "vwap_session", vwap, _comparison_action(close, vwap)))
 
-    moving_averages = [
-        _row(
-            "Exponential Moving Average (9)",
-            "ema_9",
-            value("ema_9"),
-            _ma_action(close, value("ema_9")),
-        ),
-        _row(
-            "Simple Moving Average (20)",
-            "sma_20",
-            value("sma_20"),
-            _ma_action(close, value("sma_20")),
-        ),
-        _row(
-            "Exponential Moving Average (20)",
-            "ema_20",
-            value("ema_20"),
-            _ma_action(close, value("ema_20")),
-        ),
-        _row(
-            "Simple Moving Average (50)",
-            "sma_50",
-            value("sma_50"),
-            _ma_action(close, value("sma_50")),
-        ),
-        _row(
-            "Exponential Moving Average (50)",
-            "ema_50",
-            value("ema_50"),
-            _ma_action(close, value("ema_50")),
-        ),
-        _row(
-            "Simple Moving Average (200)",
-            "sma_200",
-            value("sma_200"),
-            _ma_action(close, value("sma_200")),
-        ),
-        _row(
-            "Exponential Moving Average (200)",
-            "ema_200",
-            value("ema_200"),
-            _ma_action(close, value("ema_200")),
-        ),
-    ]
+    moving_averages = []
+    for field, name in (
+        ("ema_9", "Exponential Moving Average (9)"),
+        ("sma_20", "Simple Moving Average (20)"),
+        ("ema_20", "Exponential Moving Average (20)"),
+        ("sma_50", "Simple Moving Average (50)"),
+        ("ema_50", "Exponential Moving Average (50)"),
+        ("sma_200", "Simple Moving Average (200)"),
+        ("ema_200", "Exponential Moving Average (200)"),
+    ):
+        average = value(field)
+        moving_averages.append(_row(name, field, average, _comparison_action(close, average)))
 
     return {
         "close": close,

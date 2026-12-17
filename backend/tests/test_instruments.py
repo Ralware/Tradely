@@ -494,3 +494,41 @@ def test_migration_is_additive_and_repeatable(tmp_path):
     assert len(reopened.list_transactions()) == len(first_rows) == 3
     assert len(list((tmp_path / "backups").glob("*.sqlite3"))) == 1
     assert reopened.get_transaction(first_rows[0]["id"])["quantity"] == first_rows[0]["quantity"]
+
+
+def test_catalogue_discovery_filters_remote_listings_and_refreshes_snapshot(resolver):
+    from app.providers.base import ProviderError
+
+    calls = []
+
+    def search(query, limit):
+        calls.append((query, limit))
+        return [
+            {"exchange": "NASDAQ", "symbol": "ZXTEST", "description": "Fixture"},
+            {"exchange": "UNKNOWN", "symbol": "ZXTEST"},
+            {"exchange": "NASDAQ", "symbol": ""},
+            {"exchange": "NASDAQ", "symbol": "bad symbol!"},
+            {"exchange": "NSE", "symbol": "ZXOTHER"},
+        ]
+
+    def symbol_info(pair):
+        if pair == "NONEUSDT":
+            raise ProviderError("offline")
+        return {"symbol": pair}
+
+    resolver.market_service = SimpleNamespace(
+        yahoo=SimpleNamespace(search=search), binance=SimpleNamespace(symbol_info=symbol_info)
+    )
+    assert not resolver._live_search("ZXTEST")
+    resolver.settings = resolver.settings.model_copy(update={"market_discovery_enabled": True})
+    before = resolver.snapshot()
+    assert resolver._live_search("ZXTEST", market="global", limit=100)
+    assert calls == [("ZXTEST", 25)]
+    assert resolver.snapshot() is not before
+    assert resolver.get("global:NASDAQ:ZXTEST")["name"] == "Fixture"
+    assert resolver.db.get_instrument("india:NSE:ZXOTHER") is None
+    assert resolver._live_search("ZX/USDT", market="crypto")
+    assert resolver.get("crypto:BINANCE:ZXUSDT")["currency"] == "USDT"
+    assert not resolver._live_search("NONEUSDT", market="crypto")
+    assert len(calls) == 1
+    assert resolver.db.catalogue_version() == CATALOGUE_VERSION

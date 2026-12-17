@@ -56,4 +56,4 @@ Never commit `.env`, local databases, private backup files, personal IDE configu
 
 ## Incremental verification
 
-Run `npm run lint` in frontend before type checking, tests and the production build. From the repository root, run `uv run --no-sync mypy backend/app/services/execution.py backend/app/services/observations.py backend/app/research` after installing the dev extra. CI uses branch-aware pytest coverage with a combined project floor of 75 percent. The deterministic CPU benchmark is `uv run --no-sync python scripts/benchmark_research.py`. It reports milliseconds and does not enforce an absolute cross-machine speed threshold.
+Run `npm run lint` in frontend before type checking, tests and the production build. From the repository root, run `uv run --no-sync mypy` after installing the dev extra. CI uses branch-aware pytest coverage with a combined project floor of 75 percent. The deterministic CPU benchmark is `uv run --no-sync python scripts/benchmark_research.py`. It reports milliseconds and does not enforce an absolute cross-machine speed threshold.

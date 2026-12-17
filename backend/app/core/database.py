@@ -701,9 +701,7 @@ class Database(InstrumentRepository, NewsRepository, QuoteRepository):
                 revision = connection.execute("SELECT revision FROM portfolio_revision").fetchone()[0]
                 if self._ledger_cache is not None and self._ledger_cache[0] == revision:
                     return self._ledger_cache
-                rows = [dict(row) for row in connection.execute(
-                    "SELECT * FROM holding_transactions ORDER BY trade_time, id"
-                )]
+                rows = self._transaction_rows(connection)
             self._ledger_cache = revision, build_ledger(rows), rows
             return self._ledger_cache
 
@@ -820,15 +818,21 @@ class Database(InstrumentRepository, NewsRepository, QuoteRepository):
         return dict(row), False
 
     def list_transactions(self, instrument_id: str | None = None) -> list[dict[str, Any]]:
+        with closing(self.connect()) as connection, connection:
+            return self._transaction_rows(connection, instrument_id)
+
+    @staticmethod
+    def _transaction_rows(
+        connection: sqlite3.Connection, instrument_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Keep FIFO ordering on the caller's connection, including WAL snapshot reads."""
         sql = "SELECT * FROM holding_transactions"
         parameters: list[Any] = []
         if instrument_id:
             sql += " WHERE instrument_id=?"
             parameters.append(instrument_id)
         sql += " ORDER BY trade_time, id"
-        with closing(self.connect()) as connection, connection:
-            rows = connection.execute(sql, parameters).fetchall()
-        return [dict(row) for row in rows]
+        return [dict(row) for row in connection.execute(sql, parameters)]
 
     def get_transaction(self, transaction_id: int) -> dict[str, Any] | None:
         with closing(self.connect()) as connection, connection:

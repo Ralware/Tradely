@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from app.services.strategy_config import StrategyConfig
+
 REQUIRED_COLUMNS = {"open", "high", "low", "close", "volume"}
 
 
@@ -210,20 +212,24 @@ def cci(frame: pd.DataFrame, period: int = 20) -> pd.Series:
 
 
 def stochastic_rsi(close: pd.Series, rsi_period: int = 14, stoch_period: int = 14) -> pd.Series:
-    rsi_values = rsi(close, rsi_period)
+    return _stochastic_from_rsi(rsi(close, rsi_period), stoch_period)
+
+
+def _stochastic_from_rsi(rsi_values: pd.Series, stoch_period: int) -> pd.Series:
     lowest = rsi_values.rolling(stoch_period, min_periods=stoch_period).min()
     highest = rsi_values.rolling(stoch_period, min_periods=stoch_period).max()
     return 100 * (rsi_values - lowest) / (highest - lowest).replace(0, np.nan)
 
 
-def compute_indicators(frame: pd.DataFrame, *, strategy_config=None) -> pd.DataFrame:
+def compute_indicators(frame: pd.DataFrame, *, strategy_config: StrategyConfig | None = None) -> pd.DataFrame:
     data = validate_ohlcv(frame)
     result = data.copy()
     for period in (20, 50, 100, 200):
         result[f"sma_{period}"] = sma(data["close"], period)
     for period in (9, 20, 50, 100, 200):
         result[f"ema_{period}"] = ema(data["close"], period)
-    result["rsi_14"] = rsi(data["close"], strategy_config.rsi_period if strategy_config else 14)
+    rsi_period = strategy_config.rsi_period if strategy_config else 14
+    result["rsi_14"] = rsi(data["close"], rsi_period)
     result = result.join(macd(data["close"]))
     result["atr_14"] = atr(data, strategy_config.atr_period if strategy_config else 14)
     result = result.join(adx(data, strategy_config.adx_period if strategy_config else 14))
@@ -254,5 +260,7 @@ def compute_indicators(frame: pd.DataFrame, *, strategy_config=None) -> pd.DataF
     result["mfi_14"] = mfi(data, 14)
     result["cmf_20"] = cmf(data, 20)
     result["cci_20"] = cci(data, 20)
-    result["stoch_rsi_14"] = stochastic_rsi(data["close"])
+    # The stochastic oscillator always uses RSI(14), even with a custom strategy RSI.
+    standard_rsi = result["rsi_14"] if rsi_period == 14 else rsi(data["close"], 14)
+    result["stoch_rsi_14"] = _stochastic_from_rsi(standard_rsi, 14)
     return result

@@ -1,5 +1,8 @@
 # Python environments, caches and package metadata
 .venv/
+.venv-broken*/
+/venv/
+/backend/venv/
 .venv-backup*/
 .venv-recovery*/
 __pycache__/
@@ -87,6 +90,28 @@ portfolio_exports/
 *.sl3*
 *.sql
 *.dump
+
+# Local research inputs, optimization runs and financial exports
+/research/data/
+/research/results/
+/research/optimization/**/checkpoints/
+/research/optimization/**/results/
+/research/**/*.csv
+/research/**/*.jsonl
+/research/**/*.parquet
+/exports/
+*transaction*.csv
+*transaction*.xlsx
+*transaction*.tsv
+*portfolio*.csv
+*portfolio*.xlsx
+*portfolio*.tsv
+*holding*.csv
+*holding*.xlsx
+*holding*.tsv
+*ledger*.csv
+*ledger*.xlsx
+*ledger*.tsv
 
 # Temporary files, archives and installers
 *.bak

@@ -543,3 +543,38 @@ def test_explicit_history_extension_persists_one_target_without_downloading_in_t
     assert market.repository.requested_history(series["id"]) == 91
     assert not requests
     market.close()
+
+
+def test_refresh_windows_merge_overlaps_and_touching_repairs_without_bridging_gaps():
+    from app.services.market import _merge_windows
+
+    windows = [(40, 45), (5, 10), (8, 15), (10, 12), (15, 20), (40, 45)]
+    assert _merge_windows(windows) == [(5, 20), (40, 45)]
+    assert _merge_windows([]) == []
+
+
+def test_stream_45m_requires_three_closed_source_bars(tmp_path):
+    service = MarketService(Settings(database_path=str(tmp_path / "aggregate.sqlite3"), _env_file=None))
+    try:
+        stream = MarketStream(service.repository.db, service, None)
+        stream.retain_view("chart", {"symbol": "BTCUSDT"}, "45m")
+        key = service.key("BTCUSDT", "crypto", "BINANCE", "45m")
+        series = service.repository.series(key)
+        bucket = pd.Timestamp("2025-01-01T00:00:00Z")
+        for index in range(3):
+            opened = bucket + pd.Timedelta(15 * index, unit="min")
+            closed = opened + pd.Timedelta(15, unit="min")
+            bar = {"s": "BTCUSDT", "i": "15m", "t": epoch(opened), "T": epoch(closed) - 1,
+                   "o": "100", "h": "109", "l": "96", "c": str(100 + index), "v": "10"}
+            for final in (False, True):
+                event = {"s": "BTCUSDT", "E": epoch(closed if final else opened), "k": {**bar, "x": final}}
+                assert stream.ingest("BTCUSDT", "15m", event)
+                stored = service.repository.read(series["id"], 0, 2**62)
+                if not final or index < 2:
+                    assert stored.empty
+                else:
+                    assert list(stored.index) == [bucket]
+                    assert stored.iloc[0]["volume"] == 30 and stored.iloc[0]["close"] == 102
+                    assert service.forming(key) is None
+    finally:
+        service.close()

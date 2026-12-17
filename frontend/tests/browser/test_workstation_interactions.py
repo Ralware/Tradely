@@ -43,8 +43,18 @@ def test_mobile_navigation_focus_and_resize_during_close(page, site):
     page.goto(site)
     skip = page.get_by_role("link", name="Skip to main content")
     trigger = page.get_by_role("button", name="Open navigation")
+    # The load event can precede React's initial commit. Do not move focus manually.
+    expect(skip).to_be_attached()
+    expect(trigger).to_be_visible()
     page.keyboard.press("Tab")
-    expect(skip).to_be_focused()
+    try:
+        expect(skip).to_be_focused()
+    except AssertionError as exc:
+        focused = page.evaluate("""() => {
+            const {tagName, id, className} = document.activeElement;
+            return {tagName, id, className};
+        }""")
+        raise AssertionError(f"First Tab focused {focused} instead of the skip link") from exc
     page.keyboard.press("Tab")
     expect(trigger).to_be_focused()
     expect(trigger).to_have_css("outline-color", "rgb(138, 138, 138)")

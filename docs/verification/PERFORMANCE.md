@@ -1,7 +1,9 @@
 # Performance verification
 
-This cleanup pass did not run a new performance benchmark, so it makes no new latency, throughput, or memory claims. Existing benchmark notes in this repository are historical measurements tied to their documented machine, fixtures and code revision; they should not be treated as current production guarantees.
+See the [main branch cleanup measurements](CODE_CLEANUP_REPORT.md#performance) for observed times and limitations. Use disposable data throughout.
 
-For a reproducible local comparison, use the synthetic-data scripts under `backend/benchmarks/` and the frontend benchmark utilities under `frontend/` where applicable. Record the commit, Python/Node versions, machine, warm/cold state, input size, repetitions, and whether provider/network latency is included. Compare like-for-like runs and distinguish local processing from third-party response time.
+- Run `uv run --no-sync python scripts/benchmark_research.py` from the project root after installing locked dependencies. Set `TRADELY_BENCH_RUNS` to control repetitions. Compare revisions with the same interpreter, dependencies, synthetic frames and strategy parameters. Alternate the order to limit warmup and load bias.
+- With Vite running locally and the browser extra installed, run `uv run --no-sync python scripts/benchmark_chart_engine.py --channel chromium` to measure chart paints, replay steps and canvas cleanup.
+- After building the frontend, run `uv run --no-sync pytest -s frontend/tests/browser/test_superview.py -k ten_thousand_bars` to measure navigation, playback and heap use against the disposable server. The test also checks that returning from News does not refetch history.
 
-Performance-sensitive changes should retain the existing profiling and replay tests. Do not run benchmarks against a user's live database or account data unless the fixture and side effects have been reviewed.
+Record the revision, machine, runtime versions, number of repetitions and any competing workloads. Synthetic fixtures exclude upstream provider latency.
