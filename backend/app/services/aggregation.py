@@ -11,8 +11,8 @@ AGGREGATION_VERSION = "session-v1"
 
 def aggregate_candles(frame: pd.DataFrame, market: str, exchange: str, source_interval: str,
                       interval: str) -> pd.DataFrame:
-    width = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
-    source_width = pd.Timedelta(seconds=INTERVAL_SECONDS[source_interval])
+    width = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
+    source_width = pd.Timedelta(INTERVAL_SECONDS[source_interval], unit="s")
     if frame.empty:
         return frame.copy()
     index = frame.index
@@ -23,8 +23,8 @@ def aggregate_candles(frame: pd.DataFrame, market: str, exchange: str, source_in
         if schedule is None:
             raise ValueError(f"No regular trading calendar for {exchange}")
         segments = []
-        for session in schedule.loc[(index[0] - pd.Timedelta(days=1)).date():
-                                    (index[-1] + pd.Timedelta(days=1)).date()].itertuples():
+        for session in schedule.loc[(index[0] - pd.Timedelta(1, unit="D")).date():
+                                    (index[-1] + pd.Timedelta(1, unit="D")).date()].itertuples():
             if pd.isna(session.break_start):
                 segments.append((session.open, session.close))
             else:

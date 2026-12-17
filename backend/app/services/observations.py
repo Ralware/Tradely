@@ -12,7 +12,7 @@ def observations(frame: pd.DataFrame, interval: str, market: str):
     execution = frame.loc[valid] if not valid.all() else frame
     index = execution.index
     full = np.ones(len(index), dtype=bool)
-    width = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+    width = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
     epochs = frame.attrs.get("closed_epochs")
     times = frame.attrs.get("close_times")
     if "expected_close_at" in execution:
@@ -27,7 +27,7 @@ def observations(frame: pd.DataFrame, interval: str, market: str):
         ends = index + width
     if ends.hasnans or (ends <= index).any() or (ends[:-1] > index[1:]).any():
         raise ValueError("Missing or overlapping candle close timestamps")
-    if width < pd.Timedelta(days=1):
+    if width < pd.Timedelta(1, unit="D"):
         full &= ~index.isin(pd.to_datetime(frame.attrs.get("partial_times", []), utc=True))
         if "is_partial_duration" in execution:
             full &= execution.is_partial_duration.eq(False).fillna(False).to_numpy(dtype=bool)

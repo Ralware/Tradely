@@ -22,9 +22,9 @@ def change_from_open(opened: float | None, low: float | None, high: float | None
     change = price - opened if price is not None and opened else None
     span = high - low if high is not None and low is not None else None
     return {
-        "absolute_change_from_open": change, "percent_change_from_open": change * 100 / opened if change is not None else None,
-        "open_position": (opened - low) / span if opened is not None and span else None,
-        "current_position": (price - low) / span if price is not None and span else None,
+        "absolute_change_from_open": change, "percent_change_from_open": change * 100 / opened if opened and change is not None else None,
+        "open_position": (opened - low) / span if opened is not None and low is not None and span else None,
+        "current_position": (price - low) / span if price is not None and low is not None and span else None,
         "direction": "unavailable" if change is None else "above" if change > 0 else "below" if change < 0 else "equal",
     }
 
@@ -272,7 +272,7 @@ class PriceRanges:
             includes_today = left <= today <= right and current_session
             includes = includes_today and present_forming
             awaiting = bool(includes_today and not current_confirmed and not finalized_due
-                            and (now >= closing or (not present_forming and now < opening + delay)))
+                            and (now >= closing or (not present_forming and opening is not None and now < opening + delay)))
             if includes_today and not current_confirmed and (finalized_due or (not awaiting and not present_forming)):
                 item["missing_sessions"] += 1
             if includes:

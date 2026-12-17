@@ -39,7 +39,7 @@ def walk_forward(universe: dict[str, pd.DataFrame], plan: Plan, cancel: Event,
         raise ValueError("Invalid research windows or empty universe")
     if not 0 < plan.alpha < 1 or not 1 <= plan.trial_budget <= 10000:
         raise ValueError("Invalid trial budget or family error rate")
-    folds = 1 + int(np.ceil((plan.holdout - plan.train_end) / pd.Timedelta(days=plan.step_days)))
+    folds = 1 + int(np.ceil((plan.holdout - plan.train_end) / pd.Timedelta(plan.step_days, unit="D")))
     trials = folds * len(universe) * len(plan.variants)
     if trials > plan.trial_budget:
         raise ValueError("Preregistered trial budget exceeded")
@@ -57,7 +57,7 @@ def walk_forward(universe: dict[str, pd.DataFrame], plan: Plan, cancel: Event,
             if cancel.is_set():
                 return
             final = boundary == plan.holdout
-            end = closes.iloc[-1] if final else min(plan.holdout, boundary + pd.Timedelta(days=plan.step_days))
+            end = closes.iloc[-1] if final else min(plan.holdout, boundary + pd.Timedelta(plan.step_days, unit="D"))
             info = dict(instrument_id=identity, fold=fold, boundary=boundary.isoformat(),
                         corrected_alpha=plan.alpha / trials, seed=plan.seed)
             scores = []

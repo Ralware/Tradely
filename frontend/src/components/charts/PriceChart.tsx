@@ -22,7 +22,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Candle, IndicatorSeriesRow, Market } from '../../types/api';
-import { parseTimestampToEpochSeconds } from './liveCandleUtils';
+import { indexIndicators, numeric } from './indicatorSeries';
 import { reconcileCandles, type LiveCandleEntry } from './candleReconcile';
 import { getCachedLiveCandles, liveEntry, setCachedLiveCandles } from './liveCandleStore';
 import {
@@ -94,7 +94,6 @@ const CHART_COLORS = {
   candleUp: tokens.chart.candleUp,
   candleDown: tokens.chart.candleDown,
   candleNeutral: tokens.chart.candleNeutral,
-  sell: tokens.colors.red,
 } as const;
 
 const CHART_POINT_COLORS: CandlePointColors = {
@@ -137,26 +136,6 @@ const overlayGroups: Array<{
     ],
   },
 ];
-
-function toSeconds(timestamp: string): UTCTimestamp | null {
-  const seconds = parseTimestampToEpochSeconds(timestamp);
-  return seconds === null ? null : (seconds as UTCTimestamp);
-}
-
-function numeric(value: number | string | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function seriesPoints(
-  series: IndicatorSeriesRow[],
-  field: string,
-): Array<{ time: UTCTimestamp; value: number }> {
-  return series.flatMap((row) => {
-    const time = toSeconds(row.timestamp);
-    const value = numeric(row[field]);
-    return time === null || value === null ? [] : [{ time, value }];
-  });
-}
 
 function fallbackPrecision(value: number | null | undefined): number {
   if (value === null || value === undefined || !Number.isFinite(value)) return 2;
@@ -379,15 +358,7 @@ export function PriceChart({
     ? createMlmaCalculator({ window: mlmaWindow, source: mlmaSource, factor: mlmaFactor }, kernel.values)
     : null, [settingsKey, kernel, mlmaWindow, mlmaSource, mlmaFactor]);
   const mlmaPoints = useMemo(() => calculate?.(chartCandles) ?? [], [calculate, chartCandles]);
-  const indicatorsByTime = useMemo(() => {
-    const rows = new Map<number, IndicatorSeriesRow>();
-    for (const row of series ?? []) {
-      const time = toSeconds(row.timestamp);
-      if (time !== null) rows.set(time, row);
-    }
-    return rows;
-  }, [series]);
-
+  const indicators = useMemo(() => indexIndicators(series), [series]);
 
   // Persist only the live tail. The next mount restores the forming bar until
   // the first poll/snapshot arrives; finalized history always comes from data.
@@ -789,10 +760,10 @@ export function PriceChart({
         lines.set(line.field, entry);
       }
       if (entry.source === series) continue;
-      entry.line.setData(series ? seriesPoints(series, line.field) : []);
+      entry.line.setData(indicators.points(line.field));
       entry.source = series;
     }
-  }, [sma, ema, bollinger, series]);
+  }, [sma, ema, bollinger, series, indicators]);
 
   useLayoutEffect(() => {
     const chart = chartRef.current;
@@ -818,8 +789,8 @@ export function PriceChart({
       if (macdSeriesRef.current) chart.swapPanes(1, rsi.getPane().paneIndex());
       rsiSeriesRef.current = rsi;
     }
-    rsiSeriesRef.current?.setData(series ? seriesPoints(series, 'rsi_14') : []);
-  }, [series, showRsi]);
+    rsiSeriesRef.current?.setData(indicators.points('rsi_14'));
+  }, [series, showRsi, indicators]);
 
   useLayoutEffect(() => {
     const chart = chartRef.current;
@@ -849,12 +820,12 @@ export function PriceChart({
     }
     const active = macdSeriesRef.current;
     if (!active) return;
-    active.histogram.setData(series ? seriesPoints(series, 'macd_hist').map((point) => ({
+    active.histogram.setData(indicators.points('macd_hist').map((point) => ({
       ...point, color: point.value >= 0 ? 'rgba(38, 139, 255, 0.5)' : 'rgba(240, 68, 68, 0.5)',
-    })) : []);
-    active.macd.setData(series ? seriesPoints(series, 'macd') : []);
-    active.signal.setData(series ? seriesPoints(series, 'macd_signal') : []);
-  }, [series, showMacd]);
+    })));
+    active.macd.setData(indicators.points('macd'));
+    active.signal.setData(indicators.points('macd_signal'));
+  }, [series, showMacd, indicators]);
 
   useLayoutEffect(() => {
     marker.current?.set({
@@ -872,7 +843,7 @@ export function PriceChart({
       { field: 'macd_hist', title: 'Histogram' },
     ] : []),
   ];
-  const indicatorRow = displayCandle ? indicatorsByTime.get(displayCandle.time) : undefined;
+  const indicatorRow = displayCandle ? indicators.byTime.get(displayCandle.time) : undefined;
   const indicatorValues = activeIndicatorLines.flatMap(({ field, title }) => {
     const value = numeric(indicatorRow?.[field]);
     return value === null ? [] : [{ field, title, value, digits: indicatorDigits(field, digits) }];

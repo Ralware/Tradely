@@ -206,7 +206,7 @@ class BinanceProvider(MarketDataProvider):
             "provider": self.name, "provider_exchange": exchange, "currency": info["quoteAsset"],
             "price": float(price), "price_decimal": str(price), "quote_time": observed.isoformat(),
             "previous_close": None, "day_change": float(change) if change is not None else None,
-            "day_change_pct": float(100 * change / opening) if change is not None else None,
+            "day_change_pct": float(100 * change / opening) if opening and change is not None else None,
             "volume": float(ticker["volume"]) if ticker.get("volume") else None,
             "quote_type": "real_time", "transport": "exchange_rest", "delay_status": "exchange_timestamp",
             "provider_session": "market", "is_tradable": True, "adjustment_status": "unadjusted",

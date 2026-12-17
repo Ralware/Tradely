@@ -10,6 +10,7 @@ from threading import Event
 import numpy as np
 import pandas as pd
 
+from app.core.timeframes import INTERVAL_SECONDS
 from app.research.experiments import source_digest
 from app.research.registry import TREND
 from app.research.validation import Plan, walk_forward
@@ -38,12 +39,13 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
     if len(set(names)) != len(names) or len(set(variants)) != len(variants):
         raise ValueError("Duplicate name or variant")
     frames = {key: universe[key].copy(deep=True) for key in sorted(universe)}
+    width = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
     for frame in frames.values():
         if frame.empty or "expected_close_at" not in frame or frame.index.tz is None:
             raise ValueError("Missing dated input")
         closes = pd.to_datetime(frame.expected_close_at, utc=True)
         duration = closes - frame.index
-        if (duration.max() > pd.Timedelta(interval) or (market == "crypto" and not duration.eq(pd.Timedelta(interval)).all())
+        if (duration.max() > width or (market == "crypto" and not duration.eq(width).all())
                 or not (frame.index >= plan.holdout).any() or not (closes <= plan.train_end).any()):
             raise ValueError("Timeframe mismatch or empty training/holdout window")
     manifest = dict(strategy=TREND.id, version=TREND.version, engine=source_digest(),

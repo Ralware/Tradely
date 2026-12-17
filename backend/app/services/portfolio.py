@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation, getcontext
-from typing import Any
+from typing import Any, TypedDict
 
-from app.core.models import HOLDING_QUANTITY_TOLERANCE, POSITION_OPERATIONS, position_key
+from app.core.models import HOLDING_QUANTITY_TOLERANCE, position_key, position_operation
 from app.services.quotes import valuation_quote_price
 
 getcontext().prec = 28
@@ -148,7 +148,19 @@ class Ledger:
     transactions: list[dict[str, Any]]
 
 
-def _instrument_fields(row: dict[str, Any]) -> dict[str, str]:
+class InstrumentFields(TypedDict):
+    instrument_id: str
+    symbol: str
+    name: str
+    market: str
+    exchange: str
+    currency: str
+    asset_type: str
+    provider: str
+    provider_symbol: str
+
+
+def _instrument_fields(row: dict[str, Any]) -> InstrumentFields:
     symbol = (row.get("symbol") or "").upper()
     market = row.get("market") or ""
     exchange = (row.get("exchange") or "").upper()
@@ -187,7 +199,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
     for row in ordered:
         fields = _instrument_fields(row)
         side = str(row.get("intent") or row.get("side") or "").upper()
-        legacy_operation = POSITION_OPERATIONS.get(side)
+        legacy_operation = position_operation(side)
         direction = row.get("direction") or (legacy_operation[0] if legacy_operation else None)
         action = row.get("action") or (legacy_operation[1] if legacy_operation else None)
         if direction not in {"LONG", "SHORT"} or action not in {"OPEN", "CLOSE"}:
@@ -207,8 +219,9 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
         stored_actual_amount = _row_decimal(row, "actual_amount")
         amount = stored_amount if stored_amount > _ZERO else quantity * price
         actual_amount = stored_actual_amount if stored_actual_amount > _ZERO else quantity * price
+        transaction_id = int(row.get("id") or 0)
         output = {
-            "id": int(row.get("id") or 0),
+            "id": transaction_id,
             **fields,
             "side": "BUY" if side in {"BUY", "BUY_TO_COVER"} else "SELL",
             "intent": side,
@@ -241,7 +254,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             unit_cost = price + fee_per_unit
             account.long_lots.append(
                 Lot(
-                    transaction_id=output["id"],
+                    transaction_id=transaction_id,
                     acquired_at=str(row.get("trade_time") or ""),
                     original_quantity=quantity,
                     quantity=quantity,
@@ -294,7 +307,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             net_proceeds_per_unit = price - (fees / quantity)
             account.short_lots.append(
                 Lot(
-                    transaction_id=output["id"],
+                    transaction_id=transaction_id,
                     acquired_at=str(row.get("trade_time") or ""),
                     original_quantity=quantity,
                     quantity=quantity,
@@ -350,7 +363,7 @@ def build_ledger(transactions: list[dict[str, Any]]) -> Ledger:
             output["activity"] = "INCREASE" if was_open else "OPEN"
             if not was_open:
                 trades += 1
-                account.lifecycle_id = output["id"]
+                account.lifecycle_id = transaction_id
                 account.lifecycle_notional = _ZERO
                 account.realised_at_open = account.realised_pnl
             gross = quantity * price

@@ -43,9 +43,13 @@ def test_restricts_peer_host_and_exact_browser_origin():
         assert remote.get("/api/echo").status_code == 400
     with client_for(app) as client:
         assert client.get("/api/echo", headers={"Host": "example.org"}).status_code == 400
-        assert client.get("/api/echo", headers={"Origin": "http://localhost:9000"}).status_code == 403
+        assert (
+            client.get("/api/echo", headers={"Origin": "http://localhost:9000"}).status_code == 403
+        )
         assert client.get("/api/echo", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-        write = client.post("/api/echo", json={"ok": True}, headers={"Origin": "http://localhost:5173"})
+        write = client.post(
+            "/api/echo", json={"ok": True}, headers={"Origin": "http://localhost:5173"}
+        )
         assert write.json() == {"ok": True}
         assert write.headers["cross-origin-resource-policy"] == "same-origin"
 
@@ -54,10 +58,14 @@ def test_bounds_fixed_and_streamed_bodies_and_recovers_after_write_rate_limit():
     now = [100.0]
     with client_for(local_app(lambda: now[0])) as client:
         assert client.post("/api/echo", content=b"x" * (MAX_REQUEST_BYTES + 1)).status_code == 413
-        assert client.post(
-            "/api/echo", content=iter([b"x" * MAX_REQUEST_BYTES, b"x"]),
-            headers={"Content-Type": "application/json"},
-        ).status_code == 413
+        assert (
+            client.post(
+                "/api/echo",
+                content=iter([b"x" * MAX_REQUEST_BYTES, b"x"]),
+                headers={"Content-Type": "application/json"},
+            ).status_code
+            == 413
+        )
         assert client.post("/api/echo", content="x").status_code == 415
         for _ in range(117):
             assert client.post("/api/echo", json={}).status_code == 200
@@ -85,9 +93,18 @@ def test_stream_pressure_does_not_starve_rest_and_cancellation_releases_slots():
             async def send(message):
                 messages.append(message)
 
-            await middleware({"type": "http", "method": "GET", "scheme": "http", "path": path,
-                              "client": ("127.0.0.1", 5010), "headers": [(b"host", b"localhost")]},
-                             blocked.wait, send)
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "GET",
+                    "scheme": "http",
+                    "path": path,
+                    "client": ("127.0.0.1", 5010),
+                    "headers": [(b"host", b"localhost")],
+                },
+                blocked.wait,
+                send,
+            )
             return messages[0]["status"]
 
         path = "/api/market/quotes/stream"
@@ -102,5 +119,29 @@ def test_stream_pressure_does_not_starve_rest_and_cancellation_releases_slots():
         blocked.set()
         assert await get(path) == 200
         assert not any(middleware._in_flight.values())
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_writes_share_one_budget_per_application():
+    import asyncio
+
+    from app.main import create_http_app
+    from httpx import ASGITransport, AsyncClient
+
+    async def scenario():
+        for _ in range(2):
+            transport = ASGITransport(app=create_http_app(), client=("127.0.0.1", 50000))
+            async with AsyncClient(transport=transport, base_url="http://localhost") as client:
+                # A missing route consumes the write budget without touching any services.
+                for _ in range(6):
+                    responses = await asyncio.gather(
+                        *(client.post("/api/missing") for _ in range(20))
+                    )
+                    assert all(response.status_code == 404 for response in responses)
+                rejected = await client.post("/api/missing")
+                assert rejected.status_code == 429
+                assert rejected.json()["detail"] == "Too many API write requests"
+                assert (await client.get("/api/missing")).status_code == 404
 
     asyncio.run(scenario())

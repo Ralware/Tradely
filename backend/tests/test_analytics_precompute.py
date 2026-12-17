@@ -6,7 +6,8 @@ import pytest
 from app.core.config import Settings
 from app.core.database import Database
 from app.core.models import WatchlistItem
-from app.services.analytics_precompute import AnalyticsPrecompute, _decode, _encode
+from app.services.analytics_precompute import AnalyticsPrecompute
+from app.services.snapshot_codec import decode_snapshot, encode_snapshot
 
 
 class NoMarketCalls:
@@ -68,6 +69,38 @@ def test_explicit_refresh_promotes_an_active_prefetch_without_duplicating_it(tmp
         assert connection.execute("SELECT COUNT(*) FROM analytics_jobs").fetchone()[0] == 1
     assert row["job_type"] == "FULL_REFRESH"
     assert row["priority"] == 100
+
+
+def test_explicit_refresh_returns_existing_full_refresh_after_promotion_conflict(tmp_path):
+    engine = AnalyticsPrecompute(Database(tmp_path / "promotion-conflict.sqlite3"), NoMarketCalls())
+    ordinary_id = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="WATCHLIST_PREFETCH")
+    full_refresh_id = "existing-full-refresh"
+    with engine.db.connect() as connection:
+        connection.execute(
+            "UPDATE analytics_jobs SET created_at=? WHERE job_id=?",
+            ("2000-01-01T00:00:00+00:00", ordinary_id),
+        )
+        connection.execute(
+            """INSERT INTO analytics_jobs
+               (job_id,instrument_id,interval,job_type,priority,status,
+                scheduled_at,created_at,updated_at)
+               VALUES(?,?,?,'FULL_REFRESH',0,'QUEUED',?,?,?)""",
+            (full_refresh_id, "global:NASDAQ:MSFT", "1d", "2001-01-01", "2001-01-01", "2001-01-01"),
+        )
+
+    returned_id = engine.enqueue(
+        "global:NASDAQ:MSFT", "1d", priority=100, job_type="FULL_REFRESH"
+    )
+
+    assert returned_id == full_refresh_id
+    with engine.db.connect() as connection:
+        rows = connection.execute(
+            "SELECT job_id,job_type FROM analytics_jobs ORDER BY created_at"
+        ).fetchall()
+    assert [(row["job_id"], row["job_type"]) for row in rows] == [
+        (ordinary_id, "WATCHLIST_PREFETCH"),
+        (full_refresh_id, "FULL_REFRESH"),
+    ]
 
 
 def test_explicit_refresh_still_runs_when_an_ordinary_job_is_already_running(tmp_path):
@@ -132,10 +165,10 @@ def test_expired_worker_lease_is_reclaimed(tmp_path):
 
 def test_compressed_snapshot_round_trip_and_checksum_rejection():
     source = {"schema_version": 1, "candles": [{"close": 12.5}], "nested": {"ready": True}}
-    payload, checksum = _encode(source)
-    assert _decode(payload, checksum) == source
+    payload, checksum = encode_snapshot(source)
+    assert decode_snapshot(payload, checksum) == source
     with pytest.raises(ValueError, match="checksum"):
-        _decode(payload, "invalid")
+        decode_snapshot(payload, "invalid")
 
 
 def test_worker_publishes_coherent_market_indicators_and_ratings(tmp_path):
@@ -353,7 +386,7 @@ def test_incomplete_snapshot_is_not_ready_and_failed_refresh_preserves_last_good
     with db.connect() as connection:
         incomplete = dict(good)
         incomplete["indicator_series"] = {**good["indicator_series"], "fingerprint": "other-series"}
-        blob, checksum = _encode(incomplete)
+        blob, checksum = encode_snapshot(incomplete)
         connection.execute("UPDATE market_analytics_snapshots SET payload=?,payload_checksum=?", (blob, checksum))
     assert engine.get_snapshot(instrument.instrument_id, "1d") is None
     engine._compute_and_publish(instrument.instrument_id, "1d")

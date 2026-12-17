@@ -76,4 +76,4 @@ def interval_seconds(interval: str) -> int | None:
 def crypto_close(opened: pd.Timestamp, interval: str) -> pd.Timestamp:
     if interval == "1mo":
         return opened + pd.offsets.MonthBegin(1)
-    return opened + pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+    return opened + pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")

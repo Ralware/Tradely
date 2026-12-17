@@ -13,13 +13,14 @@ def session_close_times(index: pd.DatetimeIndex, market: str, exchange: str | No
     schedule = regular_session_schedule(market, exchange)
     if schedule is None:
         return {}, []
-    closes, partial = {}, []
+    closes: dict[str, str] = {}
+    partial: list[str] = []
     if interval in {"1d", "1wk", "1mo"}:
         for stamp in index:
             day = stamp.tz_localize(None).normalize()
             last = day
             if interval == "1wk":
-                last = day + pd.Timedelta(days=6 - day.weekday())
+                last = day + pd.Timedelta(6 - day.weekday(), unit="D")
             elif interval == "1mo":
                 last = day + pd.offsets.MonthEnd(0)
             sessions = schedule.loc[day:last]
@@ -29,8 +30,8 @@ def session_close_times(index: pd.DatetimeIndex, market: str, exchange: str | No
     seconds = interval_seconds(interval)
     if not seconds or not len(index):
         return closes, partial
-    window = pd.Timedelta(seconds=seconds)
-    for session in schedule.loc[(index[0] - pd.Timedelta(days=1)).date():(index[-1] + pd.Timedelta(days=1)).date()].itertuples():
+    window = pd.Timedelta(seconds, unit="s")
+    for session in schedule.loc[(index[0] - pd.Timedelta(1, unit="D")).date():(index[-1] + pd.Timedelta(1, unit="D")).date()].itertuples():
         segments = [(session.open, session.close)]
         if pd.notna(session.break_start):
             segments = [(session.open, session.break_start), (session.break_end, session.close)]
@@ -60,7 +61,7 @@ def final_bar_is_forming(
         return end is None or now < pd.Timestamp(end)
     if interval == "1mo":
         return now < last + pd.offsets.MonthBegin(1)
-    return now < last + pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+    return now < last + pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
 
 
 def drop_incomplete_final_bar(

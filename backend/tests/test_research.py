@@ -30,7 +30,7 @@ def test_registry_and_bootstrap():
 
 def test_blind_holdout_uses_only_closed_training_rows_and_all_trials():
     index = pd.date_range("2024", periods=8, tz="UTC")
-    frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(days=1)}, index=index)
+    frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="D")}, index=index)
     plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[3], index[6], 2, 6, 42)
 
     def run(data, strategy_config, evaluation_start=None):
@@ -131,7 +131,7 @@ def test_session_boundaries(exchange, interval, opening, closing, partial):
     execution, signals, times = observations(frame, interval, market)
     assert len(execution) == 1 and len(signals) == int(not partial)
     assert times[0] == end
-    assert final_bar_is_forming(frame, interval, market, exchange=exchange, now=end-pd.Timedelta(seconds=1))
+    assert final_bar_is_forming(frame, interval, market, exchange=exchange, now=end-pd.Timedelta(1, unit="s"))
     assert not final_bar_is_forming(frame, interval, market, exchange=exchange, now=end)
 
 
@@ -141,19 +141,19 @@ def test_continuous_and_invalid_close_times():
 
     index = pd.date_range("2025-07-04", periods=2, freq="h", tz="UTC")
     assert session_close_times(index[:1], "global", "NYSE", "1d") == ({}, [])
-    frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(hours=1)}, index=index)
+    frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="h")}, index=index)
     assert len(observations(frame, "1h", "crypto")[1]) == 2
     frame["is_partial_duration"] = [False, True]
     with pytest.raises(ValueError, match="Shortened"):
         observations(frame, "1h", "crypto")
-    frame.loc[index[0], "expected_close_at"] = index[1] + pd.Timedelta(minutes=1)
+    frame.loc[index[0], "expected_close_at"] = index[1] + pd.Timedelta(1, unit="min")
     with pytest.raises(ValueError, match="overlapping"):
         observations(frame, "1h", "global")
 
 
 def test_invalid_research_plans_and_failed_trials_are_reported():
     index = pd.date_range("2025", periods=5, tz="UTC")
-    frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(days=1)}, index=index)
+    frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="D")}, index=index)
     plan = Plan((StrategyConfig(),), index[2], index[3], 1, 2, 123)
     failed = list(walk_forward({"asset": frame}, plan, Event()))
     assert len(failed) == 2 and all("candles are required" in r["error"] for r in failed)
@@ -174,7 +174,7 @@ def test_checkpoint_recovery_and_isolation(interval, tmp_path, monkeypatch):
 
     index = pd.date_range("2021", periods=270, freq=interval, tz="UTC")
     frame = pd.DataFrame(dict(open=100., high=102., low=98., close=100., volume=1000.,
-                              expected_close_at=index + pd.Timedelta(interval)), index=index)
+                              expected_close_at=index + (index[1] - index[0])), index=index)
     plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[242], index[254], 20, 8, 42)
     cancel = Event()
     universe = {"A": frame, "B": frame.copy()}

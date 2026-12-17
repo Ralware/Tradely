@@ -762,13 +762,13 @@ class BackupManager:
                 results = self._create_locked(
                     force=True, targets=("local",), reason="pre_restore_safety"
                 )
-                for result in results:
-                    if result.error:
+                for snapshot in results:
+                    if snapshot.error:
                         raise BackupError(
-                            f"Safety snapshot failed; restore aborted: {result.error}"
+                            f"Safety snapshot failed; restore aborted: {snapshot.error}"
                         )
-                    if result.path is not None:
-                        safety = result.path
+                    if snapshot.path is not None:
+                        safety = snapshot.path
             result = restore_backup(
                 self.db,
                 envelope,

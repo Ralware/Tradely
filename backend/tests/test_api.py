@@ -432,7 +432,7 @@ def test_completed_weekly_and_monthly_bars_use_interval_aware_freshness():
     from datetime import timedelta
 
     import pandas as pd
-    from app.api.routes import _is_stale
+    from app.api.shared import _is_stale
 
     now = pd.Timestamp.now(tz="UTC")
     weekly = pd.DataFrame({"close": [1.0]}, index=pd.DatetimeIndex([now - timedelta(days=7)]))

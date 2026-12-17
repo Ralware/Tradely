@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError } from "../services/api";
 
 export interface ApiState<T> {
   data: T | null;
@@ -50,9 +49,6 @@ interface InternalApiState<T> extends ApiState<T> {
 }
 
 function toMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.message;
-  }
   if (error instanceof Error) {
     return error.message;
   }

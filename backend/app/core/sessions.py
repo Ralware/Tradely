@@ -63,8 +63,8 @@ def regular_session_windows(market: str, exchange: str, start: int, end: int) ->
     left, right = (pd.Timestamp(value, unit="s", tz="UTC").tz_convert(timezone) for value in (start, end))
     first, last = (value.normalize().tz_localize(None) for value in (left, right))
     schedule = calendar.schedule.loc[first:last]
-    status = ("partial" if first < calendar.first_session - pd.Timedelta(days=3)
-              or last > calendar.last_session + pd.Timedelta(days=3) else "available")
+    status = ("partial" if first < calendar.first_session - pd.Timedelta(3, unit="D")
+              or last > calendar.last_session + pd.Timedelta(3, unit="D") else "available")
     windows = []
     for _, row in schedule.iterrows():
         bounds = ((row["open"], row["break_start"]), (row["break_end"], row["close"])) if pd.notna(row["break_start"]) else (
@@ -87,7 +87,7 @@ def has_regular_session(market: str, exchange: str | None, start: pd.Timestamp, 
     calendar = _calendar(name)
     left = start.tz_convert(calendar.tz).tz_localize(None).normalize()
     right = end.tz_convert(calendar.tz).tz_localize(None).normalize()
-    if left < calendar.first_session.normalize() - pd.Timedelta(days=7) or right > calendar.last_session + pd.Timedelta(days=7):
+    if left < calendar.first_session.normalize() - pd.Timedelta(7, unit="D") or right > calendar.last_session + pd.Timedelta(7, unit="D"):
         return True
     window = calendar.schedule.loc[left:right]
     active = window[(window.open < end) & (window.close > start)]

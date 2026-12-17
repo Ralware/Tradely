@@ -54,7 +54,7 @@ group("smc", "Smart Money Concepts", [
     ("candles", "Color Candles", False),
 ])
 for scope, label, size in (("internal", "Internal", "Tiny"), ("swing", "Swing", "Small")):
-    fields = [
+    fields: list[tuple[object, ...]] = [
         (scope, "Show " + label + " Structure", True),
         (scope + "Bull", "Bullish Structure", "All", filters),
         (scope + "BullColor", "Bullish Structure Color", "#089981ff"),
@@ -161,7 +161,7 @@ def merge_settings(kind, changes, old, *, strict):
     for key, value in changes.items():
         field = fields.get(key)
         value_type = field["type"] if field else ""
-        valid = (
+        valid = field is not None and (
             (value_type == "boolean" and type(value) is bool)
             or (value_type == "select" and value in field["options"])
             or (value_type == "color" and isinstance(value, str) and re.fullmatch(r"#[a-fA-F0-9]{8}", value))

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 from collections import Counter, OrderedDict
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.core.instruments import (
     provider_symbol_for,
     resolve_exchange,
 )
+from app.core.models import Market
 from app.core.sessions import (
     exchange_timezone,
     has_regular_session,
@@ -48,7 +50,7 @@ class MarketService:
         self.repository = CandleRepository(db or Database(settings.database_file))
         self.binance = binance or BinanceProvider(concurrency=settings.market_provider_max_concurrency)
         self.yahoo = yahoo or YahooFinanceProvider(concurrency=2)
-        self.providers = {"binance": self.binance, "yahoo_finance": self.yahoo}
+        self.providers: dict[str, BinanceProvider | YahooFinanceProvider] = {"binance": self.binance, "yahoo_finance": self.yahoo}
         self._guard = threading.Lock()
         self._locks = [threading.RLock() for _ in range(127)]
         self._forming: OrderedDict[SeriesKey, dict] = OrderedDict()
@@ -66,7 +68,7 @@ class MarketService:
             metrics.update(memory_bytes=self._frame_bytes, forming_series=len(self._forming))
         return {"candles": metrics, "providers": {key: adapter.metrics() for key, adapter in self.providers.items()}}
 
-    def key(self, symbol: str, market: str, exchange: str | None, interval: str,
+    def key(self, symbol: str, market: Market, exchange: str | None, interval: str,
             provider: str = "auto", adjustment_mode: str | None = None) -> SeriesKey:
         exchange = resolve_exchange(market, exchange)
         symbol = normalize_symbol(symbol, market)
@@ -85,6 +87,19 @@ class MarketService:
             instrument_id_for(symbol, market, exchange), selected, provider_symbol_for(symbol, market, exchange),
             interval, mode, "utc" if market == "crypto" else f"regular:{exchange}",
             AGGREGATION_VERSION if table[interval].kind == "DERIVED" else "native",
+        )
+
+    def _fetch_window(
+        self, key: SeriesKey, market: Market, exchange: str, start: int, stop: int,
+    ) -> pd.DataFrame:
+        if market == "crypto":
+            return self.binance.fetch_candles(
+                key.provider_symbol, market=market, exchange=exchange, interval=key.timeframe,
+                start=stamp(start), end=stamp(stop),
+            )
+        return self.yahoo.fetch_candles(
+            key.provider_symbol, market=market, exchange=exchange, interval=key.timeframe,
+            start=stamp(start), end=stamp(stop), adjustment_mode=key.adjustment_mode,
         )
 
     def series_state(self, key: SeriesKey) -> tuple[dict, tuple[int, str, str | None]]:
@@ -121,7 +136,7 @@ class MarketService:
                     return
                 if (previous["source"] == "websocket" and item["source"] != "websocket"
                         and previous["timestamp"] == item["timestamp"]
-                        and pd.Timestamp(item["observed_at"]) - pd.Timestamp(previous["observed_at"]) < pd.Timedelta(seconds=15)):
+                        and pd.Timestamp(item["observed_at"]) - pd.Timestamp(previous["observed_at"]) < pd.Timedelta(15, unit="s")):
                     return
             self._forming[key] = item
             self._forming.move_to_end(key)
@@ -146,7 +161,7 @@ class MarketService:
         final, provisional = [], []
         # Allow Yahoo an explicit publication buffer, and require a later observation for same-session
         # intraday bars unless a subsequent refresh occurs beyond the publication buffer.
-        lag = pd.Timedelta(minutes=20) if key.provider_id == "yahoo_finance" else pd.Timedelta(0)
+        lag = pd.Timedelta(20, unit="min") if key.provider_id == "yahoo_finance" else pd.Timedelta(0)
         for ts in frame.index:
             label = ts.isoformat()
             end = closes.get(label)
@@ -210,7 +225,7 @@ class MarketService:
             issues.append((left, right, "invalid_observations", int(invalid)))
         if final.empty and (first_verified is None or observed is None):
             return tuple(issues)
-        width = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+        width = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
         anchor = stamp(first_verified) if first_verified is not None else final.index[0]
         first = max(stamp(left), min(anchor, final.index[0])) if len(final) else max(stamp(left), anchor)
         last = final.index[-1] if len(final) else first - width
@@ -243,12 +258,12 @@ class MarketService:
                                    int((block_end - block_start) // width)))
         elif market != "crypto" and (interval == "1d" or INTERVAL_SECONDS[interval] < 86_400):
             schedule = regular_session_schedule(market, exchange)
-            lag_cutoff = observed - pd.Timedelta(minutes=20) if observed is not None else settled
+            lag_cutoff = observed - pd.Timedelta(20, unit="min") if observed is not None else settled
             cutoff = min(stop, lag_cutoff)
             if schedule is not None:
-                for session in schedule.loc[(first - pd.Timedelta(days=1)).date():settled.date()].itertuples():
+                for session in schedule.loc[(first - pd.Timedelta(1, unit="D")).date():settled.date()].itertuples():
                     if interval == "1d":
-                        buckets = [(pd.Timestamp(session.Index).tz_localize("UTC"), session.close)]
+                        buckets: Iterable[tuple[pd.Timestamp, pd.Timestamp]] = [(pd.Timestamp(session.Index).tz_localize("UTC"), session.close)]
                     else:
                         segments = [(session.open, session.close)] if pd.isna(session.break_start) else [
                             (session.open, session.break_start), (session.break_end, session.close),
@@ -263,7 +278,7 @@ class MarketService:
         return tuple(issues)
 
     def candles(
-        self, symbol: str, *, market: str, exchange: str | None = None, interval: str = "1d",
+        self, symbol: str, *, market: Market, exchange: str | None = None, interval: str = "1d",
         days: int = 365, provider: str = "auto", full_history: bool = True, bypass_cache: bool = False,
         refresh_latest: bool = False, adjustment_mode: str | None = None, end_at: pd.Timestamp | None = None,
     ) -> tuple[pd.DataFrame, str]:
@@ -277,13 +292,13 @@ class MarketService:
         capability = table[interval]
         now = pd.Timestamp.now(tz="UTC")
         end = min(end_at, now) if end_at is not None else now
-        left = end.normalize() - pd.Timedelta(days=HISTORY_DAYS[interval] if full_history else days)
+        left = end.normalize() - pd.Timedelta(HISTORY_DAYS[interval] if full_history else days, unit="D")
         if interval == "1mo":
             left = left.replace(day=1)
         elif interval == "1wk":
-            left -= pd.Timedelta(days=left.weekday())
+            left -= pd.Timedelta(left.weekday(), unit="D")
         wanted = epoch(left)
-        available = epoch(now.normalize() - pd.Timedelta(days=capability.history_days) + pd.Timedelta(days=1)) if capability.history_days else wanted
+        available = epoch(now.normalize() - pd.Timedelta(capability.history_days, unit="D") + pd.Timedelta(1, unit="D")) if capability.history_days else wanted
         obtainable = max(wanted, available)
         # Derived and native series for an instrument share one reentrant lock. A derivation can
         # request its source without lock inversion, while different instruments can progress.
@@ -333,7 +348,7 @@ class MarketService:
                     source_key = self.key(symbol, market, exchange, capability.upstream, provider, key.adjustment_mode)
                     source_series = self.repository.series(source_key)
                     changed_start, changed_end = self.repository.changed_source_range(series["id"], source_series["id"], obtainable)
-                    if changed_start is not None and changed_start < min(right, latest_scan):
+                    if changed_start is not None and changed_end is not None and changed_start < min(right, latest_scan):
                         padding = INTERVAL_SECONDS[interval] * 1000
                         windows.append((max(obtainable, changed_start - padding), min(right, changed_end + padding)))
                 if bypass_cache:
@@ -353,7 +368,7 @@ class MarketService:
             due = self.repository.due_repairs(series["id"], available if capability.history_days else 0, right, epoch(now),
                                               available if capability.history_days else None) if refresh_latest else []
             windows.extend((gap["start"], gap["end"]) for gap in due)
-            merged_windows = []
+            merged_windows: list[tuple[int, int]] = []
             for start, stop in sorted(windows):
                 if merged_windows and start <= merged_windows[-1][1]:
                     merged_windows[-1] = (merged_windows[-1][0], max(stop, merged_windows[-1][1]))
@@ -418,11 +433,7 @@ class MarketService:
                             raise ProviderError(source_error)
                         observed = pd.Timestamp(source.attrs.get("retrieval_clock") or now)
                     else:
-                        kwargs = {"adjustment_mode": key.adjustment_mode} if market != "crypto" else {}
-                        raw = adapter.fetch_candles(
-                            key.provider_symbol, market=market, exchange=exchange, interval=interval,
-                            start=stamp(start), end=stamp(stop), **kwargs,
-                        )
+                        raw = self._fetch_window(key, market, exchange, start, stop)
                         if market != "crypto":
                             actions = raw.attrs.get("corporate_actions", {})
                             self.repository.record_actions(
@@ -436,10 +447,7 @@ class MarketService:
                                 rebuilt_start, rebuilt_stop, basis_reason = basis_window(start, stop)
                                 if (rebuilt_start, rebuilt_stop) != (start, stop):
                                     start, stop = rebuilt_start, rebuilt_stop
-                                    raw = adapter.fetch_candles(
-                                        key.provider_symbol, market=market, exchange=exchange, interval=interval,
-                                        start=stamp(start), end=stamp(stop), **kwargs,
-                                    )
+                                    raw = self._fetch_window(key, market, exchange, start, stop)
                         observed = pd.Timestamp(raw.attrs.get("observed_at") or now)
                     raw = raw[(raw.index >= stamp(start)) & (raw.index < stamp(stop))]
                     final = self._partition(key, raw, observed, source="rest")
@@ -497,7 +505,7 @@ class MarketService:
         if item:
             item["freshness"] = (
                 "awaiting_confirmation" if pd.Timestamp(item["expected_close_at"]) <= now else
-                "reconnecting" if item["source"] == "websocket" and now - pd.Timestamp(item["observed_at"]) > pd.Timedelta(seconds=15)
+                "reconnecting" if item["source"] == "websocket" and now - pd.Timestamp(item["observed_at"]) > pd.Timedelta(15, unit="s")
                 else item["freshness"]
             )
         return {
@@ -530,10 +538,11 @@ class MarketService:
             info = self.binance.symbol_info(symbol)
             tick = next(item["tickSize"] for item in info["filters"] if item["filterType"] == "PRICE_FILTER")
             step = Decimal(tick).normalize()
-            if step <= 0:
+            if not step.is_finite() or step <= 0:
                 return {}
-            return {"min_move": float(step), "price_precision": max(0, -step.as_tuple().exponent),
-                    "price_scale": 10 ** max(0, -step.as_tuple().exponent), "source": "Binance PRICE_FILTER"}
+            precision = max(0, -int(step.as_tuple().exponent))
+            return {"min_move": float(step), "price_precision": precision,
+                    "price_scale": 10 ** precision, "source": "Binance PRICE_FILTER"}
         except (ProviderError, KeyError, StopIteration):
             return {}
 

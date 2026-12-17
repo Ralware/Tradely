@@ -426,7 +426,7 @@ def test_dated_constraints(monkeypatch):
     frame = _bullish_flat_fixture(monkeypatch)
     rules = VenueAssumptions(quantity_step=1, min_quantity=1, min_notional=10, fractional=False,
                              source="fixture", instrument_id="test", price_tick=.05, short_allowed=False)
-    left, right = frame.index[0], frame.index[-1] + pd.Timedelta(days=1)
+    left, right = frame.index[0], frame.index[-1] + pd.Timedelta(1, unit="D")
 
     def window(start, end, **changes):
         return RuleWindow(effective_from=start, effective_until=end, rules=rules.model_copy(update=changes))
@@ -443,7 +443,7 @@ def test_dated_constraints(monkeypatch):
     with pytest.raises(ValueError, match="position"):
         simulate(window(left, frame.index[-1]), window(frame.index[-1], right, quantity_step=3))
     with pytest.raises(ValueError, match="Missing"):
-        simulate(window(left, right - pd.Timedelta(hours=1)))
+        simulate(window(left, right - pd.Timedelta(1, unit="h")))
     with pytest.raises(ValueError, match="Overlapping"):
         simulate(window(left, right), second)
     with pytest.raises(ValueError, match="single instrument"):

@@ -12,7 +12,7 @@ from app.backup.portable import (
     load_and_validate,
     validate_envelope,
 )
-from app.core.models import POSITION_OPERATIONS
+from app.core.models import position_operation
 
 
 def _table_columns(connection: Any, table: str) -> set[str]:
@@ -204,7 +204,7 @@ def _restore_transactions(
     matched: set[int] = set()
     for row in rows:
         intent = row.get("intent") or row.get("side")
-        operation = POSITION_OPERATIONS.get(intent)
+        operation = position_operation(intent)
         if operation is None:
             raise ValueError("Unsupported position operation in backup")
         direction, action = operation

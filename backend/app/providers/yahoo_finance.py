@@ -140,7 +140,7 @@ class YahooFinanceProvider(MarketDataProvider):
         left = pd.to_datetime(start, utc=True) if start is not None else None
         right = pd.to_datetime(end, utc=True) if end is not None else observed
         if capability.history_days:
-            earliest = observed - pd.Timedelta(days=capability.history_days) + pd.Timedelta(minutes=1)
+            earliest = observed - pd.Timedelta(capability.history_days, unit="D") + pd.Timedelta(1, unit="min")
             left = max(left, earliest) if left is not None else earliest
         if left is not None and left >= right:
             raise ProviderError("Requested Yahoo Finance history is outside the available window")
@@ -148,7 +148,7 @@ class YahooFinanceProvider(MarketDataProvider):
         parts = []
         while True:
             # Yahoo limits each one-minute request to seven days.
-            page_end = min(right, left + pd.Timedelta(days=7)) if interval == "1m" else right
+            page_end = min(right, left + pd.Timedelta(7, unit="D")) if interval == "1m" else right
             kwargs: dict = {"interval": capability.upstream, "prepost": False, "actions": True,
                             "auto_adjust": adjustment_mode == "total_return", "back_adjust": False,
                             "repair": False, "raise_errors": True, "timeout": 10}
@@ -157,7 +157,7 @@ class YahooFinanceProvider(MarketDataProvider):
             else:
                 if interval in {"1d", "1wk", "1mo"}:
                     # Daily and longer requests use exchange calendar date labels.
-                    kwargs.update(start=left.date(), end=(page_end + pd.Timedelta(days=1)).date())
+                    kwargs.update(start=left.date(), end=(page_end + pd.Timedelta(1, unit="D")).date())
                 else:
                     kwargs.update(start=left.to_pydatetime(), end=page_end.to_pydatetime())
             if interval != "1m" or has_regular_session(market, exchange, left, page_end):

@@ -46,11 +46,11 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
     try:
         history_days = payload.days
         evaluation_start = None
-        evaluation_end = (pd.Timestamp(payload.evaluation_end, tz="UTC") + pd.Timedelta(days=1)
+        evaluation_end = (pd.Timestamp(payload.evaluation_end, tz="UTC") + pd.Timedelta(1, unit="D")
                           if payload.evaluation_end else None)
         anchor = pd.Timestamp(payload.evaluation_end or datetime.now(UTC).date(), tz="UTC")
         if payload.days is not None:
-            evaluation_start = anchor - pd.Timedelta(days=payload.days)
+            evaluation_start = anchor - pd.Timedelta(payload.days, unit="D")
         elif payload.evaluation_start is not None:
             evaluation_start = pd.Timestamp(payload.evaluation_start, tz="UTC")
         if evaluation_start is not None:

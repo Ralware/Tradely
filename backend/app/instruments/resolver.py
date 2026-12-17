@@ -19,7 +19,7 @@ from app.instruments.catalogue_data import (
     CATALOGUE_VERSION,
     seeded_instruments,
 )
-from app.instruments.models import InstrumentSearchResponse
+from app.instruments.models import InstrumentSearchResponse, RecognitionStatus
 from app.instruments.normalization import normalize_query, title_case_meta, upper
 from app.instruments.search import (
     RankedInstrument,
@@ -179,7 +179,7 @@ class InstrumentResolver:
             rows, aliases = self.snapshot(max_age_seconds=0.0)
             ranked = rank_instruments(rows, aliases, clean, limit=limit, market=market)
         candidates = [candidate_payload(item) for item in ranked]
-        status = "resolved" if ranked else "not_found"
+        status: RecognitionStatus = "resolved" if ranked else "not_found"
         instrument = None
         message = None
         if ranked:
@@ -208,7 +208,7 @@ class InstrumentResolver:
             status=status,
             message=message,
             instrument=instrument,
-            candidates=candidates if status != "resolved" else candidates,
+            candidates=candidates,
             count=len(candidates),
             recognized=self._recognized_asset(clean) if status in {"unsupported", "not_found"} else None,
         )
@@ -232,8 +232,8 @@ class InstrumentResolver:
                 None,
             )
             if row is not None:
-                ranked = RankedInstrument(row=row, score=220.0, match_type="instrument_id")
-                return self._resolved_payload(query or instrument_id, ranked, aliases, [])
+                direct_match = RankedInstrument(row=row, score=220.0, match_type="instrument_id")
+                return self._resolved_payload(query or instrument_id, direct_match, aliases, [])
             parsed = parse_instrument_id(instrument_id)
             if parsed is not None:
                 legacy_market, legacy_exchange, symbol = parsed
@@ -437,7 +437,7 @@ class InstrumentResolver:
         *,
         requested_exchange: str | None,
         requested_market: str | None,
-    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]], str | None]:
+    ) -> tuple[RecognitionStatus, dict[str, Any] | None, list[dict[str, Any]], str | None]:
         if not ranked:
             return "not_found", None, [], NO_MATCH_MESSAGE
 

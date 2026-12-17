@@ -13,7 +13,7 @@ from app.services.market import MarketService
 def _closed(frame):
     result = normalize_candles(frame)
     result.attrs["close_times"] = {
-        ts.isoformat(): (ts + pd.Timedelta(hours=20)).isoformat() for ts in result.index
+        ts.isoformat(): (ts + pd.Timedelta(20, unit="h")).isoformat() for ts in result.index
     }
     return result
 
@@ -110,7 +110,7 @@ def test_market_cache_deduplicates_concurrent_provider_requests(monkeypatch, tmp
 
 def test_market_cache_refreshes_only_the_tail_and_reports_metrics(monkeypatch, tmp_path):
     service = MarketService(Settings(database_path=str(tmp_path / "market.sqlite3"), _env_file=None))
-    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("D") - pd.Timedelta(days=2), periods=3, tz="UTC")
+    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("D") - pd.Timedelta(2, unit="D"), periods=3, tz="UTC")
     base = pd.DataFrame({
         "open": [1, 2, 3], "high": [2, 3, 4], "low": [0.5, 1, 2],
         "close": [1.5, 2.5, 3.5], "volume": [10, 20, 30],
@@ -216,7 +216,7 @@ def test_repository_correction_changes_only_the_observation_revision(tmp_path):
         "open": [10, 10], "high": [15, 15], "low": [9, 9], "close": [11, 12], "volume": [100, 120],
     }, index=index))
     left = epoch(index[0])
-    right = epoch(index[-1] + pd.Timedelta(days=2))
+    right = epoch(index[-1] + pd.Timedelta(2, unit="D"))
     for _ in range(2):
         repo.merge(series["id"], frame, source="Yahoo Finance", coverage=(left, right))
     assert repo.series(identity)["revision"] == 1
@@ -236,7 +236,7 @@ def test_repository_failure_does_not_mutate_prior_revision_or_coverage(tmp_path)
     repo = service.repository
     series = repo.series(identity)
     index = pd.date_range("2025-01-01", periods=1, tz="UTC")
-    left, right = epoch(index[0]), epoch(index[0] + pd.Timedelta(days=2))
+    left, right = epoch(index[0]), epoch(index[0] + pd.Timedelta(2, unit="D"))
     frame = _closed(pd.DataFrame({"open": [1], "high": [1], "low": [1], "close": [1], "volume": [10]}, index=index))
     repo.merge(series["id"], frame, source="Binance Spot", coverage=(left, right))
     prior = repo.series(identity)

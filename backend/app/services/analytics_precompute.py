@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import gzip
 import hashlib
 import json
 import logging
@@ -30,6 +29,7 @@ from app.core.timeframes import (
 from app.providers.base import get_adjustment_status
 from app.services.freshness import is_candle_stale
 from app.services.indicators import compute_indicators
+from app.services.snapshot_codec import decode_snapshot, encode_snapshot, snapshot_records
 from app.services.tv_technical_rating import (
     DEPENDENCY as RATING_DEPENDENCY,
 )
@@ -48,33 +48,6 @@ INDICATOR_VERSION = "tradely-indicators-v1"
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
-
-
-def _encode(value: Any) -> tuple[bytes, str]:
-    raw = json.dumps(value, separators=(",", ":"), allow_nan=False, default=str).encode()
-    return gzip.compress(raw, compresslevel=6), hashlib.sha256(raw).hexdigest()
-
-
-def _decode(value: bytes, checksum: str) -> dict[str, Any]:
-    raw = gzip.decompress(value)
-    if hashlib.sha256(raw).hexdigest() != checksum:
-        raise ValueError("Analytics snapshot checksum mismatch")
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise ValueError("Analytics snapshot payload is not an object")
-    return parsed
-
-
-def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
-    data = frame.copy()
-    data.index = pd.to_datetime(data.index, utc=True)
-    data.index.name = "timestamp"
-    data = data.replace({float("nan"): None})
-    return data.reset_index().assign(timestamp=lambda value: value.timestamp.astype(str)).to_dict("records")
-
-
-def _stale(frame: pd.DataFrame, market: str, interval: str) -> bool:
-    return is_candle_stale(frame, market, interval)
 
 
 class AnalyticsPrecompute:
@@ -161,7 +134,7 @@ class AnalyticsPrecompute:
                                         f"WHERE snapshot_id IN ({placeholders})", remaining):
                     identity = row["snapshot_id"]
                     try:
-                        value = _decode(row["payload"], row["payload_checksum"]).get("provenance", {})
+                        value = decode_snapshot(row["payload"], row["payload_checksum"]).get("provenance", {})
                     except (OSError, ValueError, EOFError, TypeError):
                         value = None
                     self._remember_provenance(identity, value)
@@ -205,6 +178,7 @@ class AnalyticsPrecompute:
                 # eventual computation still performs a full provider refresh.
                 if job_type == "FULL_REFRESH" and active["job_type"] != "FULL_REFRESH":
                     if active["status"] == "QUEUED":
+                        promoted_job_id = str(active["job_id"])
                         try:
                             conn.execute(
                                 "UPDATE analytics_jobs SET job_type='FULL_REFRESH',"
@@ -213,11 +187,19 @@ class AnalyticsPrecompute:
                             )
                         except sqlite3.IntegrityError:
                             # Another full-refresh row already holds the
-                            # identity; fall through to the lookup below.
-                            pass
+                            # identity; return that row rather than the queued
+                            # prefetch that could not be promoted.
+                            existing_refresh = conn.execute(
+                                "SELECT job_id FROM analytics_jobs WHERE instrument_id=? "
+                                "AND interval=? AND job_type='FULL_REFRESH' "
+                                "AND status IN ('QUEUED','RUNNING') ORDER BY created_at LIMIT 1",
+                                (instrument_id, interval),
+                            ).fetchone()
+                            if existing_refresh:
+                                promoted_job_id = str(existing_refresh["job_id"])
                         conn.commit()
                         self._record("deduplicated")
-                        return str(active["job_id"])
+                        return promoted_job_id
                     # The ordinary job is already running. Queue a distinct
                     # full refresh so the explicit request is still honoured
                     # once the in-flight computation finishes; the unique
@@ -534,7 +516,7 @@ class AnalyticsPrecompute:
                        ORDER BY generated_at DESC LIMIT 1""", (instrument_id, interval, source, SCHEMA_VERSION),
                 ).fetchone()
             if row:
-                old = _decode(row["payload"], row["payload_checksum"]).get("provenance", {})
+                old = decode_snapshot(row["payload"], row["payload_checksum"]).get("provenance", {})
                 if all(old.get(field) == value for field, value in dataset.items()):
                     self._record("reused_dataset")
                     return
@@ -565,7 +547,7 @@ class AnalyticsPrecompute:
         latest = indicators.iloc[-1]
         values = {column: (None if pd.isna(value) else float(value))
                   for column, value in latest.items() if column not in {"open","high","low","close","volume"}}
-        stale = _stale(frame, instrument["market"], interval)
+        stale = is_candle_stale(frame, instrument["market"], interval)
         warnings: list[str] = []
         if frame.attrs.get("price_basis_warning"):
             warnings.append(frame.attrs["price_basis_warning"])
@@ -604,10 +586,10 @@ class AnalyticsPrecompute:
                 "as_of": frame.index[-1].isoformat(), "fingerprint": fingerprint,
                 "latest": {key: float(latest[key]) if pd.notna(latest[key]) else None
                            for key in ("open","high","low","close","volume")},
-                "indicators": values, "candles": _records(frame), "warnings": warnings},
+                "indicators": values, "candles": snapshot_records(frame), "warnings": warnings},
             "indicator_series": {"interval": interval, "source": source, "fingerprint": fingerprint,
                 "instrument": instrument_view, "price_metadata": price_metadata,
-                "count": len(indicators), "series": _records(indicators)},
+                "count": len(indicators), "series": snapshot_records(indicators)},
             "technical_ratings": {"source": source, "interval": interval,
                 "instrument": instrument_view, "price_metadata": price_metadata,
                 "is_adjusted": is_adjusted, "adjustment_status": adjustment_status, "is_stale": stale, "as_of": frame.index[-1].isoformat(),
@@ -628,7 +610,7 @@ class AnalyticsPrecompute:
         }
         identity = self.snapshot_identity(instrument_id, interval, fingerprint, source, adjusted, dataset)
         payload["snapshot_id"] = identity
-        blob, checksum = _encode(payload)
+        blob, checksum = encode_snapshot(payload)
         write_started = time.perf_counter()
         with closing(self.db.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -683,17 +665,6 @@ class AnalyticsPrecompute:
         finally:
             connection.close()
 
-    @staticmethod
-    def _candle_timestamp_is_stale(
-        timestamp: Any, market: str, interval: str
-    ) -> bool:
-        try:
-            value = pd.to_datetime(timestamp, utc=True)
-            probe = pd.DataFrame({"close": [0.0]}, index=pd.DatetimeIndex([value]))
-            return _stale(probe, market, interval)
-        except (TypeError, ValueError):
-            return True
-
     def dataset_identity(self, instrument_id: str, interval: str) -> dict:
         if not hasattr(self.market_service, "dataset_identity"):
             return {}
@@ -720,7 +691,7 @@ class AnalyticsPrecompute:
                 )
                 for row in rows:
                     try:
-                        payload = _decode(row["payload"], row["payload_checksum"])
+                        payload = decode_snapshot(row["payload"], row["payload_checksum"])
                         compatible = all(payload.get("provenance", {}).get(field) == value
                                          for field, value in dataset.items())
                         if compatible and self._snapshot_complete(payload, instrument_id, interval, row):
@@ -841,7 +812,7 @@ class AnalyticsPrecompute:
             interval = str(payload["interval"])
             market = str(payload["market"])
             probe = pd.DataFrame({"close": [0.0]}, index=pd.DatetimeIndex([timestamp]))
-            return _stale(probe, market, interval)
+            return is_candle_stale(probe, market, interval)
         except (KeyError, TypeError, ValueError):
             return True
 

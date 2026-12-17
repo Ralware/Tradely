@@ -43,10 +43,10 @@ def test_binance_periods_use_distinct_native_opens_and_roll_over(market):
     assert state["daily"]["percent_change_from_open"] == pytest.approx(1000 / 95)
     assert state["weekly"]["percent_change_from_open"] == 5
     assert state["monthly"]["direction"] == "below"
-    next_day = service.open_comparison(asset.model_dump(), now + pd.Timedelta(days=1))["periods"]
+    next_day = service.open_comparison(asset.model_dump(), now + pd.Timedelta(1, unit="D"))["periods"]
     assert next_day["daily"]["open"] is None and next_day["monthly"]["open"] is None
     assert next_day["weekly"]["open"] == 100
-    assert service.open_comparison(asset.model_dump(), now + pd.Timedelta(days=7))["periods"]["weekly"]["open"] is None
+    assert service.open_comparison(asset.model_dump(), now + pd.Timedelta(7, unit="D"))["periods"]["weekly"]["open"] is None
     assert market.binance.metrics()["requests"] == 0
 
 
@@ -109,25 +109,25 @@ def test_verified_quote_extrema_survive_ordinary_quotes_until_provider_correctio
     now = pd.Timestamp("2026-11-30T10:00Z")
     day = now.normalize()
     forming(market, asset, "1d", day, now, (100, 110, 90, 105))
-    quote = {"price": 120, "quote_time": (now + pd.Timedelta(seconds=1)).isoformat(),
+    quote = {"price": 120, "quote_time": (now + pd.Timedelta(1, unit="s")).isoformat(),
              "provider": asset.provider, "provider_symbol": asset.symbol, "currency": "USDT",
              "provider_session": "market", "freshness": "live"}
     compare = PriceRanges(market, SimpleNamespace(cached_quote=lambda _: quote))
 
     def daily(seconds):
-        return compare.open_comparison(asset.model_dump(), now + pd.Timedelta(seconds=seconds))["periods"]["daily"]
+        return compare.open_comparison(asset.model_dump(), now + pd.Timedelta(seconds, unit="s"))["periods"]["daily"]
 
     assert daily(2)["high"] == 120
-    quote.update(price=80, quote_time=(now + pd.Timedelta(seconds=2)).isoformat())
+    quote.update(price=80, quote_time=(now + pd.Timedelta(2, unit="s")).isoformat())
     assert daily(3)["low"] == 80 and daily(3)["high"] == 120
-    quote.update(price=103, quote_time=(now + pd.Timedelta(seconds=3)).isoformat())
+    quote.update(price=103, quote_time=(now + pd.Timedelta(3, unit="s")).isoformat())
     assert (daily(4)["low"], daily(4)["high"]) == (80, 120)
-    forming(market, asset, "1d", day, now + pd.Timedelta(seconds=5), (100, 111, 89, 104))
+    forming(market, asset, "1d", day, now + pd.Timedelta(5, unit="s"), (100, 111, 89, 104))
     assert (daily(6)["low"], daily(6)["high"]) == (89, 111)
 
 
 def test_watchlist_progress_rejects_noncanonical_series_and_reports_stale_cache(market, monkeypatch):
-    from app.api.routes import market_synchronization
+    from app.api.market_data import market_synchronization
 
     db = market.repository.db
     asset = db.resolve_instrument("AAPL", "global", exchange="NASDAQ")
@@ -136,7 +136,7 @@ def test_watchlist_progress_rejects_noncanonical_series_and_reports_stale_cache(
     monkeypatch.setattr(market, "price_metadata", lambda *_: {})
     index = pd.date_range("2026-06-01", periods=150, freq="D", tz="UTC")
     frame = pd.DataFrame([[i, i + 2, i - 2, i + 1, 10] for i in range(100, 250)], columns=COLUMNS, index=index)
-    close_times = {stamp.isoformat(): (stamp + pd.Timedelta(hours=21)).isoformat() for stamp in index}
+    close_times = {stamp.isoformat(): (stamp + pd.Timedelta(21, unit="h")).isoformat() for stamp in index}
     frame.attrs.update(close_times=close_times, adjustment_status="adjusted")
     monkeypatch.setattr(market, "candles", lambda *_, **__: (frame, "Yahoo Finance"))
     canonical = market.key(asset.symbol, asset.market, asset.exchange, "1d")

@@ -45,7 +45,7 @@ def test_completed_breakout_sizes_exposure_at_next_open(factory, mode, direction
     frame = factory()
     next_open = frame.iloc[-1].close
     execution_bar = frame.iloc[[-1]].copy()
-    execution_bar.index += pd.Timedelta(days=1)
+    execution_bar.index += pd.Timedelta(1, unit="D")
     execution_bar["open"] = next_open
     data = pd.concat([frame, execution_bar])
     result = run_trend_breakout_backtest(data, direction_mode=mode)

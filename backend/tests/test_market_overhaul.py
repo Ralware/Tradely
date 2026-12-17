@@ -60,7 +60,7 @@ def test_binance_paginated_history_and_trade_timestamp():
     adapter, calls = _binance_fixture()
     end = pd.Timestamp.now(tz="UTC").floor("min")
     frame = adapter.fetch_candles("BTCUSDT", market="crypto", exchange="BINANCE", interval="1m",
-                                  start=end - pd.Timedelta(minutes=1005), end=end)
+                                  start=end - pd.Timedelta(1005, unit="min"), end=end)
     assert len(frame) == 1005
     assert not frame.index.has_duplicates
     assert len([request for request in calls if request.url.path.endswith("/klines")]) == 2
@@ -172,12 +172,12 @@ def test_stream_updates_cumulative_volume_and_only_persists_confirmed_bars(tmp_p
     service = MarketService(Settings(database_path=str(tmp_path / "stream.sqlite3"), _env_file=None))
     stream = MarketStream(service.repository.db, service, None)
     now = pd.Timestamp.now(tz="UTC").floor("s")
-    opened = now.floor("min") - pd.Timedelta(minutes=1)
-    closed = opened + pd.Timedelta(minutes=1)
+    opened = now.floor("min") - pd.Timedelta(1, unit="min")
+    closed = opened + pd.Timedelta(1, unit="min")
     key = service.key("BTCUSDT", "crypto", "BINANCE", "1m")
 
     def event(seconds, *, final=False, close="102", volume="15"):
-        return {"s": "BTCUSDT", "E": epoch(opened + pd.Timedelta(seconds=seconds)),
+        return {"s": "BTCUSDT", "E": epoch(opened + pd.Timedelta(seconds, unit="s")),
                 "k": {"s": "BTCUSDT", "i": "1m", "t": epoch(opened), "T": epoch(closed) - 1, "x": final,
                       "o": "100", "h": "109", "l": "96", "c": close, "v": volume}}
 
@@ -307,7 +307,7 @@ def test_provisional_rating_never_enters_confirmed_history(tmp_path, monkeypatch
     assert live["forming_candle"] is not None
     assert all(pd.Timestamp(row["expected_close_at"]) > pd.Timestamp(row["timestamp"])
                for row in live["candles"])
-    ceiling = frame.index[-12] + pd.Timedelta(hours=12)
+    ceiling = frame.index[-12] + pd.Timedelta(12, unit="h")
     historical = client.get("/api/market/candles", params={**params, "days": 20, "end_at": ceiling.isoformat()})
     assert historical.status_code == 200, historical.text
     payload = historical.json()
@@ -324,9 +324,9 @@ def test_market_gap_is_recorded_without_filling_the_missing_observations(tmp_pat
     key = service.key("BTCUSDT", "crypto", "BINANCE", "1d")
     index = pd.DatetimeIndex(["2025-11-26", "2025-11-28"], tz="UTC")
     frame = pd.DataFrame([[100, 104, 96, 102, 10]] * 2, columns=COLUMNS, index=index)
-    frame.attrs["close_times"] = {ts.isoformat(): (ts + pd.Timedelta(days=1)).isoformat() for ts in index}
+    frame.attrs["close_times"] = {ts.isoformat(): (ts + pd.Timedelta(1, unit="D")).isoformat() for ts in index}
     record = service.repository.series(key)
-    left, right = epoch(index[0]), epoch(index[-1] + pd.Timedelta(days=2))
+    left, right = epoch(index[0]), epoch(index[-1] + pd.Timedelta(2, unit="D"))
     issues = service._coverage_issues(frame, frame, "crypto", "BINANCE", "1d", left, right)
     service.repository.merge(record["id"], frame, source="Binance Spot", coverage=(left, right), issues=issues)
     assert service.repository.quality(record["id"], left, right) == {"missing_observations": 1}
@@ -339,9 +339,9 @@ def test_worker_repairs_durable_gap_only_after_observation_is_returned(tmp_path,
     service = MarketService(Settings(database_path=str(path), _env_file=None))
     key = service.key("BTCUSDT", "crypto", "BINANCE", "1d")
     now = pd.Timestamp.now(tz="UTC")
-    index = pd.date_range(now.floor("D") - pd.Timedelta(days=3), periods=3, freq="D")
+    index = pd.date_range(now.floor("D") - pd.Timedelta(3, unit="D"), periods=3, freq="D")
     original = pd.DataFrame([[100, 105, 90, 103, 10]] * 3, columns=COLUMNS, index=index)
-    original.attrs["close_times"] = {ts.isoformat(): (ts + pd.Timedelta(days=1)).isoformat() for ts in index}
+    original.attrs["close_times"] = {ts.isoformat(): (ts + pd.Timedelta(1, unit="D")).isoformat() for ts in index}
     series = service.repository.series(key)
     left, right = epoch(index[0]), epoch(now)
     gap = (epoch(index[1]), epoch(index[2]), "missing_observations", 1)
@@ -368,7 +368,7 @@ def test_expired_yahoo_gap_is_retired_and_holiday_is_not_missing(tmp_path):
     series = service.repository.series(key)
     labels = pd.DatetimeIndex(["2025-11-26", "2025-11-28"], tz="UTC")
     frame = pd.DataFrame([[100, 105, 90, 103, 10]] * 2, columns=COLUMNS, index=labels)
-    left, right = epoch(labels[0]), epoch(labels[-1] + pd.Timedelta(days=1))
+    left, right = epoch(labels[0]), epoch(labels[-1] + pd.Timedelta(1, unit="D"))
     assert not service._coverage_issues(frame, frame, "global", "NASDAQ", "1d", left, right,
                                          pd.Timestamp("2025-11-29T00:00:00Z"))
     service.repository.merge(series["id"], frame.iloc[:0], source="Yahoo Finance", coverage=(left, right),
@@ -442,7 +442,7 @@ def test_yahoo_split_revision_refreshes_older_daily_prices_without_double_adjust
     service = MarketService(settings)
     now = pd.Timestamp.now(tz="UTC")
     schedule = regular_session_schedule("global", "NASDAQ")
-    index = schedule.loc[(now - pd.Timedelta(days=40)).date():(now - pd.Timedelta(days=1)).date()]
+    index = schedule.loc[(now - pd.Timedelta(40, unit="D")).date():(now - pd.Timedelta(1, unit="D")).date()]
     labels = index.index.tz_localize("UTC")
     split_session = labels[-1]
     split = False
@@ -492,10 +492,10 @@ def test_intraday_split_hides_expired_prices_in_native_and_derived_series(tmp_pa
     repo = service.repository
     now = pd.Timestamp.now(tz="UTC")
     schedule = regular_session_schedule("global", "NASDAQ")
-    recent_session = schedule[schedule.close < now - pd.Timedelta(hours=1)].iloc[-1]
-    old_open = recent_session.open - pd.Timedelta(days=100)
+    recent_session = schedule[schedule.close < now - pd.Timedelta(1, unit="h")].iloc[-1]
+    old_open = recent_session.open - pd.Timedelta(100, unit="D")
     old = pd.DataFrame([[100, 103, 99, 102, 10]], columns=COLUMNS, index=pd.DatetimeIndex([old_open]))
-    old.attrs["close_times"] = {old_open.isoformat(): (old_open + pd.Timedelta(minutes=45)).isoformat()}
+    old.attrs["close_times"] = {old_open.isoformat(): (old_open + pd.Timedelta(45, unit="min")).isoformat()}
     keys = [service.key("AAPL", "global", "NASDAQ", interval) for interval in ("15m", "45m")]
     for key in keys:
         row = repo.series(key)
@@ -507,7 +507,7 @@ def test_intraday_split_hides_expired_prices_in_native_and_derived_series(tmp_pa
     index = pd.date_range(recent_session.open, periods=6, freq="15min")
     new = pd.DataFrame([[50, 52, 49, 51, 10]] * 6, columns=COLUMNS, index=index)
     new.attrs.update(observed_at=now.isoformat(),
-                     close_times={ts.isoformat(): (ts + pd.Timedelta(minutes=15)).isoformat() for ts in index})
+                     close_times={ts.isoformat(): (ts + pd.Timedelta(15, unit="min")).isoformat() for ts in index})
     monkeypatch.setattr(service.yahoo, "fetch_candles", lambda *_, **__: new.copy())
     derived, _ = service.candles("AAPL", market="global", exchange="NASDAQ", interval="45m", days=60,
                                  full_history=False, refresh_latest=True)

@@ -230,13 +230,13 @@ def run_trend_breakout_backtest(
 
         if position is not None:
             # Apply trailing stop only after today's close; it is effective from next bar.
-            distance = decisions.trailing_distance[current] if current >= 0 else None
-            if pd.notna(distance):
+            trailing_distance = decisions.trailing_distance[current] if current >= 0 else None
+            if trailing_distance is not None and pd.notna(trailing_distance):
                 if position["direction"] == "LONG":
-                    candidate = close - float(distance)
+                    candidate = close - float(trailing_distance)
                     position["stop"] = max(float(position["stop"]), stop_price(candidate, position["direction"], venue_rules))
                 else:
-                    candidate = close + float(distance)
+                    candidate = close + float(trailing_distance)
                     position["stop"] = min(float(position["stop"]), stop_price(candidate, position["direction"], venue_rules))
             # Compute the configured prior-bar exit channel; current bar is excluded.
             pending_exit = current >= 0 and bool(decisions.long_exits[current] if position["direction"] == "LONG" else decisions.short_exits[current])
@@ -433,10 +433,10 @@ def _risk_returns(
             daily = daily.reindex(schedule.loc[labels.min():labels.max()].index)
         return daily.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
 
-    duration = pd.Timedelta(seconds=INTERVAL_SECONDS[interval])
+    duration = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
     if market == "crypto":
         dates = opens.normalize()
-        closes = dates + pd.Timedelta(days=1)
+        closes = dates + pd.Timedelta(1, unit="D")
         at_close = opens + duration >= closes
         daily = pd.Series(equity.to_numpy()[at_close], index=dates[at_close])
         daily = daily.groupby(level=0).last().asfreq("D")

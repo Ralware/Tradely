@@ -8,7 +8,9 @@ from types import SimpleNamespace
 import pytest
 from app.core.database import Database
 from app.core.models import HoldingTransaction, TradingRules
-from app.main import app
+from app.instruments.resolver import InstrumentResolver
+from app.main import create_http_app
+from app.services.market import MarketService
 from conftest import loopback_client
 
 
@@ -84,15 +86,27 @@ class FakeQuoteService:
 
 @pytest.fixture()
 def api(tmp_path):
-    original_db, original_quotes = app.state.db, app.state.quote_service
+    app = create_http_app()
     db = Database(tmp_path / "portfolio-test.sqlite3")
     quotes = FakeQuoteService()
-    app.state.db, app.state.quote_service = db, quotes
-    client = loopback_client(app)
+    market = MarketService(app.state.settings, db)
     try:
-        yield SimpleNamespace(client=client, db=db, quotes=quotes)
+        app.state.db = db
+        app.state.quote_service = quotes
+        app.state.market_service = market
+        app.state.instrument_resolver = InstrumentResolver(app.state.settings, db, market)
+        client = loopback_client(app)
+        try:
+            yield SimpleNamespace(app=app, client=client, db=db, quotes=quotes)
+        finally:
+            client.close()
     finally:
-        app.state.db, app.state.quote_service = original_db, original_quotes
+        market.close()
+
+
+def success(response):
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 def resolve_btc(client):
@@ -117,7 +131,7 @@ def transaction_payload(**overrides):
 
 def trade(client, **overrides):
     payload = transaction_payload(**overrides)
-    preview = client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(client.post("/api/portfolio/transactions/preview", json=payload))
     if preview.get("valid"):
         payload["preview_id"] = preview["preview_id"]
     return client.post("/api/portfolio/transactions", json=payload)
@@ -131,10 +145,10 @@ def test_recover_recorded_transaction_without_preview_or_quote(api):
     assert response.status_code == 200, response.text
     api.quotes.fail = True
     api.quotes.calls.clear()
-    app.state.db = Database(api.db.file_path)
+    api.app.state.db = Database(api.db.file_path)
     for action in ("status", "cancel"):
         result = api.client.post(f"/api/portfolio/transactions/{action}", json=identity)
-        assert result.json() == {"status": "confirmed", "transaction_id": response.json()["transaction"]["id"]}
+        assert success(result) == {"status": "confirmed", "transaction_id": response.json()["transaction"]["id"]}
     assert not api.quotes.calls
 
 
@@ -142,13 +156,13 @@ def test_cancel_prevents_a_commit_with_an_already_signed_preview(api):
     resolve_btc(api.client)
     payload = transaction_payload()
     identity = {"idempotency_key": payload["idempotency_key"]}
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     assert preview["valid"]
     status = api.client.post("/api/portfolio/transactions/status", json=identity)
-    assert status.json() == {"status": "uncertain", "transaction_id": None}
+    assert success(status) == {"status": "uncertain", "transaction_id": None}
     cancelled = api.client.post("/api/portfolio/transactions/cancel", json=identity)
-    assert cancelled.json() == {"status": "cancelled", "transaction_id": None}
-    app.state.db = Database(api.db.file_path)
+    assert success(cancelled) == {"status": "cancelled", "transaction_id": None}
+    api.app.state.db = Database(api.db.file_path)
     response = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "transaction_cancelled"
@@ -159,11 +173,11 @@ def test_cancel_and_commit_cannot_both_win(api):
     resolve_btc(api.client)
     payload = transaction_payload()
     identity = {"idempotency_key": payload["idempotency_key"]}
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     with ThreadPoolExecutor(max_workers=2) as pool:
         commit = pool.submit(api.client.post, "/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
         cancel = pool.submit(api.client.post, "/api/portfolio/transactions/cancel", json=identity)
-        response, outcome = commit.result(), cancel.result().json()
+        response, outcome = commit.result(), success(cancel.result())
     if outcome["status"] == "confirmed":
         assert response.status_code == 200
         assert [row["id"] for row in api.db.list_transactions()] == [outcome["transaction_id"]]
@@ -286,13 +300,13 @@ def test_price_update_changes_native_net_but_preserves_closed_factor(api):
     resolve_btc(api.client)
     trade(api.client, amount=1200, fees=10)
     api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 100
-    closed = trade(api.client, intent="SELL", amount=1000, fees=1).json()
+    closed = success(trade(api.client, intent="SELL", amount=1000, fees=1))
     assert closed["transaction"]["realised_pnl"] == pytest.approx(-211)
-    opened = trade(api.client, amount=1000, fees=0).json()["summary"]
+    opened = success(trade(api.client, amount=1000, fees=0))["summary"]
     assert opened["total_trades_taken"] == 2
     assert opened["combined_profit_factor"] == 0
     api.quotes.prices["crypto:BINANCE:BTCUSDT"] = 110
-    updated = api.client.get("/api/portfolio/snapshot").json()["summary"]
+    updated = success(api.client.get("/api/portfolio/snapshot"))["summary"]
     assert updated["ledger_revision"] == opened["ledger_revision"]
     assert updated["combined_profit_factor"] == 0
     assert updated["markets"]["USDT"]["net_profit"] == pytest.approx(-111)
@@ -300,16 +314,16 @@ def test_price_update_changes_native_net_but_preserves_closed_factor(api):
 
 def test_deleting_close_rebuilds_lifecycle_and_revision(api):
     resolve_btc(api.client)
-    opening = trade(api.client).json()["transaction"]
-    closed = trade(api.client, intent="SELL", close_all=True).json()
+    opening = success(trade(api.client))["transaction"]
+    closed = success(trade(api.client, intent="SELL", close_all=True))
     assert closed["summary"]["completed_trade_count"] == 1
     api.db.delete_transaction(closed["transaction"]["id"])
-    restored = api.client.get("/api/portfolio/snapshot").json()
+    restored = success(api.client.get("/api/portfolio/snapshot"))
     assert restored["ledger_revision"] > closed["summary"]["ledger_revision"]
     assert restored["summary"]["total_trades_taken"] == 1
     assert restored["summary"]["completed_trade_count"] == 0
     api.db.delete_transaction(opening["id"])
-    assert api.client.get("/api/portfolio/summary").json()["total_trades_taken"] == 0
+    assert success(api.client.get("/api/portfolio/summary"))["total_trades_taken"] == 0
 
 
 def test_partial_close_quantity_is_preserved_exactly(api):
@@ -319,7 +333,7 @@ def test_partial_close_quantity_is_preserved_exactly(api):
         side="BUY", quantity=1.23456789, price=100, trade_time=datetime.now(UTC), currency="USDT", fees=0,
     ))
     payload = transaction_payload(intent="SELL", amount=60, fees=0, close_quantity=0.5)
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     assert preview["valid"] is True
     assert preview["quantity"] == pytest.approx(0.5)
     saved = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
@@ -335,7 +349,7 @@ def test_close_all_uses_exact_remaining_quantity_without_step_residual(api):
         side="BUY", quantity=1.23456789, price=100, trade_time=datetime.now(UTC), currency="USDT", fees=0,
     ))
     payload = transaction_payload(intent="SELL", amount=1, fees=0, close_all=True)
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     assert preview["valid"] is True
     assert preview["quantity"] == pytest.approx(1.23456789)
     saved = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
@@ -362,7 +376,7 @@ def test_indian_equity_records_in_native_inr(api):
 def test_preview_confirmation_and_idempotency_conflict(api):
     resolve_btc(api.client)
     payload = transaction_payload()
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     assert preview["valid"]
     saved = api.client.post("/api/portfolio/transactions", json={**payload, "preview_id": preview["preview_id"]})
     assert saved.status_code == 200
@@ -376,7 +390,7 @@ def test_preview_confirmation_and_idempotency_conflict(api):
 def test_concurrent_retry_is_stored_once(api):
     resolve_btc(api.client)
     payload = transaction_payload(idempotency_key="concurrent-key")
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     payload["preview_id"] = preview["preview_id"]
     with ThreadPoolExecutor(max_workers=5) as pool:
         responses = list(pool.map(lambda _: api.client.post("/api/portfolio/transactions", json=payload), range(5)))
@@ -389,7 +403,7 @@ def test_concurrent_retry_is_stored_once(api):
 def test_preview_revision_conflict_prevents_stale_confirm(api):
     resolve_btc(api.client)
     payload = transaction_payload()
-    preview = api.client.post("/api/portfolio/transactions/preview", json=payload).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=payload))
     assert preview["valid"]
     api.db.add_transaction(HoldingTransaction(
         symbol="BTCUSDT", market="crypto", exchange="BINANCE", instrument_id="crypto:BINANCE:BTCUSDT",
@@ -403,23 +417,23 @@ def test_algousdt_hedge_mode_accounts_and_quote_subscription_are_independent(api
     symbol = "crypto:BINANCE:ALGOUSDT"
     api.db.resolve_instrument("ALGOUSDT", "crypto", exchange="BINANCE")
     api.quotes.prices[symbol] = 0.0777
-    short = trade(api.client, instrument_id=symbol, intent="SELL_SHORT", amount=999.999, fees=0).json()
+    short = success(trade(api.client, instrument_id=symbol, intent="SELL_SHORT", amount=999.999, fees=0))
     assert short["position"]["absolute_quantity"] == 12870
     api.quotes.prices[symbol] = 0.075
-    long = trade(api.client, instrument_id=symbol, direction="LONG", action="OPEN", amount="750", fees=0).json()
+    long = success(trade(api.client, instrument_id=symbol, direction="LONG", action="OPEN", amount="750", fees=0))
     assert long["position"]["absolute_quantity"] == 10000
 
     def no_candles(*args, **kwargs):
         raise ValueError("No fixture candles")
-    monkeypatch.setattr(app.state.market_service, "candles", no_candles)
+    monkeypatch.setattr(api.app.state.market_service, "candles", no_candles)
     key = "/api/portfolio/positions/" + symbol
     assert api.client.get(key).status_code == 409
     for direction in ("SHORT", "LONG"):
-        detail = api.client.get(key, params={"direction": direction}).json()
+        detail = success(api.client.get(key, params={"direction": direction}))
         assert detail["position"]["direction"] == direction
         assert [(row["direction"], row["action"]) for row in detail["transactions"]] == [(direction, "OPEN")]
     api.quotes.calls.clear()
-    view = api.client.get("/api/portfolio/snapshot").json()
+    view = success(api.client.get("/api/portfolio/snapshot"))
     assert api.quotes.calls == [symbol]
     positions = {position["direction"]: position for position in view["positions"]}
     assert positions["SHORT"]["position_id"] != positions["LONG"]["position_id"]
@@ -449,7 +463,7 @@ def test_decimal_input_and_legacy_retry_fingerprint_are_preserved(api):
     assert transaction["fees_decimal"] == payload["fees"]
 
     legacy = transaction_payload(amount=120, fees=0)
-    saved = trade(api.client, **legacy).json()["transaction"]
+    saved = success(trade(api.client, **legacy))["transaction"]
     model = AmountTransactionRequest.model_validate(legacy)
     with api.db.connect() as connection:
         connection.execute("UPDATE holding_transactions SET request_fingerprint=? WHERE id=?",
@@ -465,7 +479,7 @@ def test_manual_recorded_price_uses_signed_preview_and_never_requests_a_quote(ap
     resolve_btc(api.client)
     api.quotes.fail = True
     entry = transaction_payload(recorded_price="120.005", amount="1200.05")
-    preview = api.client.post("/api/portfolio/transactions/preview", json=entry).json()
+    preview = success(api.client.post("/api/portfolio/transactions/preview", json=entry))
     assert preview["valid"]
     assert preview["quote"]["quote_type"] == "manual"
     assert preview["quote"]["quote_time"] is None
@@ -479,5 +493,5 @@ def test_manual_recorded_price_uses_signed_preview_and_never_requests_a_quote(ap
     assert saved.json()["transaction"]["price"] == 120.005
     assert not api.quotes.calls
     retried = api.client.post("/api/portfolio/transactions", json=signed)
-    assert retried.json()["duplicate"] is True
+    assert success(retried)["duplicate"] is True
     assert len(api.db.list_transactions()) == 1

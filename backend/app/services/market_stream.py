@@ -94,7 +94,7 @@ class MarketStream:
                     for row in watchlist if row["market"] == "crypto" and row.get("status") in {"active", "listed", None}
                     for interval in DEFAULT_PERSISTENT_INTERVALS
                 }
-                viewing = {}
+                viewing: dict[str, tuple[str, str] | dict] = {}
                 refresh = set()
                 for row, selected, _ in self._active_views():
                     for interval in {selected, "1d", "1wk", "1mo"}:
@@ -175,7 +175,7 @@ class MarketStream:
                             if isinstance(target, dict):
                                 if self.ingest_trade(target, data):
                                     retry = 1
-                            elif target and await asyncio.to_thread(self.ingest, *target, data):
+                            elif target and await asyncio.to_thread(self.ingest, target[0], target[1], data):
                                 retry = 1
                     finally:
                         with self._lock:
@@ -218,8 +218,8 @@ class MarketStream:
             closed = pd.Timestamp(bar["T"] + 1, unit="ms", tz="UTC")
             observed = pd.Timestamp(event["E"], unit="ms", tz="UTC")
             now = pd.Timestamp.now(tz="UTC")
-            if (closed <= opened or opened > observed or observed > now + pd.Timedelta(seconds=5)
-                    or bar["x"] and observed < closed - pd.Timedelta(milliseconds=1)):
+            if (closed <= opened or opened > observed or observed > now + pd.Timedelta(5, unit="s")
+                    or bar["x"] and observed < closed - pd.Timedelta(1, unit="ms")):
                 return False
             frame = normalize_candles(pd.DataFrame([[bar[key] for key in ("o", "h", "l", "c", "v")]],
                                                    columns=COLUMNS, index=[opened]))
@@ -248,7 +248,7 @@ class MarketStream:
         source = self.market.repository.series(source_key)
         opened = event.index[0]
         bucket = opened.floor("45min")
-        close = bucket + pd.Timedelta(minutes=45)
+        close = bucket + pd.Timedelta(45, unit="min")
         base = self.market.repository.read(source["id"], epoch(bucket), epoch(close))
         if not final and opened not in base.index:
             base = pd.concat([base, event]).sort_index()
@@ -256,7 +256,7 @@ class MarketStream:
             return
         aggregated = aggregate_candles(base, "crypto", "BINANCE", "15m", "45m")
         aggregated.attrs["observation_timestamp"] = epoch(observed)
-        confirmed = final and observed >= close - pd.Timedelta(milliseconds=1) and not aggregated.attrs["incomplete_times"]
+        confirmed = final and observed >= close - pd.Timedelta(1, unit="ms") and not aggregated.attrs["incomplete_times"]
         if confirmed:
             series = self.market.repository.series(target_key)
             self.market.repository.merge(series["id"], aggregated, source=self.market.binance.name)

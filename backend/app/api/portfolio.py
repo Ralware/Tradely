@@ -304,7 +304,7 @@ def _prepare_amount_transaction(
             exact_quantity = available_decimal
         exact_notional = exact_quantity * reference_price
         remaining_quantity = max(Decimal(0), available_decimal - exact_quantity)
-        calculation = {
+        calculation: dict[str, Any] = {
             "quantity": exact_quantity, "actual_amount": exact_notional,
             "remaining_amount": Decimal(0), "requested_amount": exact_notional,
             "fees": payload.fees, "total_cash_cost": None, "net_proceeds": None,
@@ -316,6 +316,7 @@ def _prepare_amount_transaction(
             "rules": rules.model_dump(mode="json"),
         }
     else:
+        assert payload.amount is not None  # Validated by require_amount_for_notional.
         try:
             calculation = calculate_amount_transaction(
                 side="SELL" if action == "CLOSE" else "BUY",
@@ -370,7 +371,7 @@ def _transaction_saved_response(
     ledger, positions, summary, transactions = _portfolio_views(
         request, include_quotes=saved.get("quote_type") != "manual",
     )
-    accounting_row = next(
+    accounting_row: dict[str, Any] = next(
         (row for row in ledger.transactions if int(row.get("id") or 0) == int(saved.get("id") or 0)),
         {},
     )

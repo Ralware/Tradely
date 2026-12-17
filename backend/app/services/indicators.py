@@ -247,7 +247,7 @@ def compute_indicators(frame: pd.DataFrame, *, strategy_config=None) -> pd.DataF
     # collapse to that candle's typical price, which is not a valid session VWAP.
     if len(data.index) > 1:
         deltas = data.index.to_series().diff().dropna()
-        intraday = not deltas.empty and deltas.median() < pd.Timedelta(hours=20)
+        intraday = not deltas.empty and deltas.median() < pd.Timedelta(20, unit="h")
     else:
         intraday = False
     result["vwap_session"] = vwap(data, reset_by_day=True) if intraday else np.nan

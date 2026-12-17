@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -25,6 +25,13 @@ POSITION_OPERATIONS: dict[TransactionIntent, tuple[PositionDirection, PositionAc
     "SELL_SHORT": ("SHORT", "OPEN"),
     "BUY_TO_COVER": ("SHORT", "CLOSE"),
 }
+
+
+def position_operation(intent: str | None) -> tuple[PositionDirection, PositionAction] | None:
+    """Look up legacy transaction sides read from stored rows or backups."""
+    if intent not in POSITION_OPERATIONS:
+        return None
+    return POSITION_OPERATIONS[cast(TransactionIntent, intent)]
 
 
 def position_key(instrument_id: str, direction: str, currency: str) -> str:
@@ -101,7 +108,7 @@ class HoldingTransaction(BaseModel):
     price: Decimal = Field(gt=0)
     trade_time: datetime
     currency: str = "INR"
-    fees: Decimal = Field(default=0, ge=0, allow_inf_nan=False)
+    fees: Decimal = Field(default=Decimal(0), ge=0, allow_inf_nan=False)
     notes: str | None = None
     # Canonical identity supplied by instrument resolution. Optional for
     # backwards compatibility with previously recorded ledger rows.

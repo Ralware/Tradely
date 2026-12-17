@@ -34,7 +34,7 @@ def test_unavailable_calendar_does_not_confirm_bars():
     frame = pd.DataFrame({"close": [1]}, index=index)
     assert final_bar_is_forming(frame, "1d", "global", exchange="unknown")
     assert observations(frame, "1mo", "crypto")[2][0] == pd.Timestamp("2025-02-01", tz="UTC")
-    frame["expected_close_at"] = index + pd.Timedelta(minutes=61)
+    frame["expected_close_at"] = index + pd.Timedelta(61, unit="min")
     with pytest.raises(ValueError, match="exceeds"):
         observations(frame, "1h", "global")
 

@@ -124,7 +124,6 @@ class BinanceFuturesPublic:
                     rows[stamp] = {"observed_at": stamp, **values}
             return [rows[stamp] for stamp in sorted(rows)]
 
-        period = {"period": "1d", "limit": 30}
         return {
             "status": "available", "provider": "Binance USDⓈ-M Futures",
             "contract": {"symbol": symbol, "base": base, "quote": quote, "type": "perpetual"},
@@ -134,14 +133,14 @@ class BinanceFuturesPublic:
             "volume": latest("24-hour futures volume", "/fapi/v1/ticker/24hr",
                              {"base_volume": "volume", "quote_volume": "quoteVolume"}),
             "open_interest_history": history("open interest history", "/futures/data/openInterestHist",
-                                             {"quantity": "sumOpenInterest", "notional": "sumOpenInterestValue"}, **period),
+                                             {"quantity": "sumOpenInterest", "notional": "sumOpenInterestValue"}, period="1d", limit=30),
             "funding_history": history("funding history", "/fapi/v1/fundingRate",
                                        {"rate": "fundingRate"}, "fundingTime", limit=30),
             "account_ratios": history("account ratios", "/futures/data/globalLongShortAccountRatio",
-                                      {"ratio": "longShortRatio"}, **period),
+                                      {"ratio": "longShortRatio"}, period="1d", limit=30),
             "top_position_ratios": history("top-trader position ratios", "/futures/data/topLongShortPositionRatio",
-                                           {"ratio": "longShortRatio"}, **period),
+                                           {"ratio": "longShortRatio"}, period="1d", limit=30),
             "taker_volume": history("taker buy/sell volume", "/futures/data/takerlongshortRatio",
-                                    {"buy": "buyVol", "sell": "sellVol"}, **period),
+                                    {"buy": "buyVol", "sell": "sellVol"}, period="1d", limit=30),
             "unavailable": unavailable,
         }

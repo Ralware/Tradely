@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import cast
 
 from app.core.models import Instrument, Market
 from app.core.timeframes import BINANCE_TIMEFRAMES, YAHOO_TIMEFRAMES
@@ -10,7 +11,7 @@ BINANCE_PROVIDER = "Binance Spot"
 YAHOO_PROVIDER = "Yahoo Finance"
 
 # Exchange codes returned by Yahoo, with the canonical venue and ticker suffix.
-YAHOO_VENUES = {
+YAHOO_VENUES: dict[str, tuple[Market, str, str, set[str]]] = {
     "NSE": ("india", ".NS", "INR", {"NSI"}),
     "BSE": ("india", ".BO", "INR", {"BSE", "BOM"}),
     "NASDAQ": ("global", "", "USD", {"NMS", "NGM", "NCM", "NAS"}),
@@ -102,11 +103,11 @@ def resolve_exchange(market: Market, exchange: str | None) -> str:
     return value
 
 
-def provider_for(market: Market, exchange: str) -> str:
+def provider_for(market: str, exchange: str) -> str:
     return MARKET_DEFAULTS[market]["provider"]
 
 
-def provider_symbol_for(symbol: str, market: Market, exchange: str) -> str:
+def provider_symbol_for(symbol: str, market: str, exchange: str) -> str:
     value = symbol.upper()
     if market == "crypto":
         return value
@@ -179,14 +180,15 @@ def canonical_instrument(
     )
 
 
-def parse_instrument_id(instrument_id: str) -> tuple[str, str, str] | None:
+def parse_instrument_id(instrument_id: str) -> tuple[Market, str, str] | None:
     parts = instrument_id.split(":", 2)
     if len(parts) != 3:
         return None
     market, exchange, symbol = parts
-    if market not in {"india", "global", "crypto"}:
+    if market not in ALLOWED_EXCHANGES:
         return None
     try:
-        return market, resolve_exchange(market, exchange), normalize_symbol(symbol, market)  # type: ignore[arg-type]
+        verified = cast(Market, market)
+        return verified, resolve_exchange(verified, exchange), normalize_symbol(symbol, verified)
     except ValueError:
         return None

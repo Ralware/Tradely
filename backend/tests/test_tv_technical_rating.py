@@ -178,7 +178,7 @@ def test_multi_component_values_and_parameters_are_exposed():
 
 
 def test_analytics_snapshot_is_atomic_and_exposes_provenance(monkeypatch):
-    import app.api.routes as routes
+    import app.api.analysis as routes
     from app.main import app
     from app.services.technical_rating_cache import technical_rating_cache
 
@@ -224,7 +224,7 @@ def test_analytics_snapshot_is_atomic_and_exposes_provenance(monkeypatch):
 
 
 def test_analytics_snapshot_refresh_bypasses_market_cache_and_rating_cache(monkeypatch):
-    import app.api.routes as routes
+    import app.api.analysis as routes
     from app.main import app
     from app.services.technical_rating_cache import technical_rating_cache
 

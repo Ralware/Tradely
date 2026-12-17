@@ -91,7 +91,7 @@ def is_candle_stale(
         reference = now if now is not None else pd.Timestamp.now(tz="UTC")
         latest = pd.Timestamp(frame.index[-1])
         latest = latest.tz_localize("UTC") if latest.tzinfo is None else latest.tz_convert("UTC")
-        return latest < reference.floor("D") - pd.Timedelta(days=1)
+        return latest < reference.floor("D") - pd.Timedelta(1, unit="D")
     age = last_candle_age(frame, now=now)
     if age is None:
         return True

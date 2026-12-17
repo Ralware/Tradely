@@ -25,29 +25,29 @@ def test_interval_seconds_accepts_aliases():
 def test_intraday_window_scales_with_the_interval():
     # A five-minute-old 1m bar is stale; the old 48h crypto threshold accepted it.
     crypto_window = freshness_window("crypto", "1m")
-    assert crypto_window == pd.Timedelta(minutes=2)
-    assert freshness_window("crypto", "15m") == pd.Timedelta(minutes=30)
+    assert crypto_window == pd.Timedelta(2, unit="min")
+    assert freshness_window("crypto", "15m") == pd.Timedelta(30, unit="min")
 
 
 def test_daily_crypto_bar_must_advance_every_day():
-    assert freshness_window("crypto", "1d") == pd.Timedelta(hours=26)
+    assert freshness_window("crypto", "1d") == pd.Timedelta(26, unit="h")
 
 
 def test_weekly_and_monthly_windows_cover_a_full_period():
-    assert freshness_window("crypto", "1wk") == pd.Timedelta(days=14)
-    assert freshness_window("crypto", "1mo") == pd.Timedelta(days=62)
+    assert freshness_window("crypto", "1wk") == pd.Timedelta(14, unit="D")
+    assert freshness_window("crypto", "1mo") == pd.Timedelta(62, unit="D")
 
 
 def test_equity_intraday_uses_market_session_awareness():
     # Monday 12:00 UTC = 17:30 IST; the Indian market is closed.
     monday_afternoon = pd.Timestamp("2026-11-23T12:00:00Z")
     closed_window = freshness_window("india", "1m", now=monday_afternoon)
-    assert closed_window == pd.Timedelta(days=4)
+    assert closed_window == pd.Timedelta(4, unit="D")
 
     # Monday 06:00 UTC = 11:30 IST; the market is open.
     monday_morning = pd.Timestamp("2026-11-23T06:00:00Z")
     open_window = freshness_window("india", "1m", now=monday_morning)
-    assert open_window == pd.Timedelta(minutes=10)
+    assert open_window == pd.Timedelta(10, unit="min")
 
 
 def test_staleness_uses_the_newest_candle():
@@ -70,7 +70,7 @@ def test_naive_timestamps_are_treated_as_utc():
         index=[pd.Timestamp("2026-11-24T11:59:00")],
     )
     age = last_candle_age(naive, now=pd.Timestamp("2026-11-24T12:00:00Z"))
-    assert age == pd.Timedelta(minutes=1)
+    assert age == pd.Timedelta(1, unit="min")
 
 
 def test_confirmed_crypto_daily_fresh_through_following_day():
