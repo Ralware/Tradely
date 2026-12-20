@@ -1,0 +1,538 @@
+Path,File type,Purpose,Review classification,Inspection,Identified problems,Severity,Required action,Changes performed,Tests used,Final disposition
+.env.example,Configuration,.env,Automated,"826 bytes, 25 newlines",,,Retain,,Text and file signature,Retained after review
+.gitattributes,Configuration,.gitattributes,Targeted,"545 bytes, 18 newlines",Bundle line endings,Maintenance,Update,Bundle line endings,Text and file signature,Corrected
+.githooks/pre-commit,Developer tooling,pre-commit,Automated,"479 bytes, 16 newlines",,,Retain,,Text and file signature,Retained after review
+.github/workflows/ci.yml,Build configuration,ci,Automated,"6897 bytes, 180 newlines",,,Retain,,Text and file signature,Retained after review
+.gitignore,Configuration,Exclude private and generated files,Targeted,"1959 bytes, 140 newlines",A01 private files,High,Update,A01 private files,Text and file signature,Corrected
+CHANGELOG.md,Documentation,Changelog,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+README.md,Documentation,Tradely,Automated,49 references,,,Retain,,Heading and relative references,Retained after review
+backend/app/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/analysis.py,Application,analysis,Automated,"7 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/backtesting.py,Application,backtesting,Targeted,"3 functions, 0 classes",A02 A04 A08 orchestration,High,Update,A02 A04 A08 orchestration,AST and Ruff and mypy,Corrected
+backend/app/api/backup_routes.py,Application,backup routes,Targeted,"8 functions, 3 classes",Public error redaction,Maintenance,Update,Public error redaction,AST and Ruff and mypy,Corrected
+backend/app/api/health.py,Application,health,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/instrument_news.py,Application,instrument news,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/instruments.py,Application,instruments,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/market_data.py,Application,market data,Automated,"13 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/market_intelligence_routes.py,Application,market intelligence routes,Automated,"5 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/news_routes.py,Application,news routes,Automated,"8 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/portfolio.py,Application,portfolio,Automated,"17 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/precomputed.py,Application,precomputed,Automated,"7 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/quote_payload.py,Application,quote payload,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/routes.py,Application,routes,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/shared.py,Application,shared,Automated,"7 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/streaming.py,Application,streaming,Automated,"6 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/api/watchlist.py,Application,watchlist,Automated,"4 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/backup/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/backup/classification.py,Application,classification,Automated,"2 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/backup/cli.py,Application,cli,Automated,"5 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/backup/manager.py,Application,manager,Automated,"31 functions, 7 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/backup/portable.py,Application,portable,Automated,"22 functions, 3 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/backup/restore.py,Application,restore,Automated,"15 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/candle_finality.py,Application,candle finality,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/candle_repository.py,Application,candle repository,Automated,"25 functions, 2 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/config.py,Application,config,Automated,"2 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/database.py,Application,database,Automated,"27 functions, 3 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/fills.py,Application,fills,Automated,"2 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/instruments.py,Application,instruments,Automated,"8 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/local_access.py,Application,local access,Automated,"9 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/models.py,Application,models,Automated,"17 functions, 10 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/sessions.py,Application,sessions,Automated,"8 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/timeframes.py,Application,timeframes,Automated,"4 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/core/trading_rules.py,Application,trading rules,Automated,"7 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/capabilities.py,Application,capabilities,Automated,"4 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/catalogue.py,Application,catalogue,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/catalogue_data.py,Application,catalogue data,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/models.py,Application,models,Automated,"0 functions, 3 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/normalization.py,Application,normalization,Automated,"7 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/provider_mapping.py,Application,provider mapping,Automated,"2 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/resolver.py,Application,resolver,Automated,"19 functions, 5 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/instruments/search.py,Application,search,Automated,"7 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/main.py,Application,main,Automated,"6 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/providers/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/providers/base.py,Application,base,Targeted,"5 functions, 5 classes",Ambiguous duplicates and volume,Maintenance,Update,Ambiguous duplicates and volume,AST and Ruff and mypy,Corrected
+backend/app/providers/binance.py,Application,binance,Automated,"12 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/providers/binance_futures.py,Application,binance futures,Automated,"10 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/providers/yahoo_finance.py,Application,yahoo finance,Automated,"15 functions, 2 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/providers/yahoo_news.py,Application,yahoo news,Automated,"22 functions, 3 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/repositories/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/repositories/instruments.py,Application,instruments,Automated,"23 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/repositories/news.py,Application,news,Automated,"12 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/repositories/quotes.py,Application,quotes,Automated,"4 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/research/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/research/coverage.py,Application,Validate completed research windows against the calendar,Targeted,"3 functions, 1 classes",A02 A04 session coverage,High,Add,A02 A04 session coverage,AST and Ruff and mypy,Corrected
+backend/app/research/experiments.py,Application,experiments,Targeted,"12 functions, 0 classes",A08 immutable input and replay,High,Update,A08 immutable input and replay,AST and Ruff and mypy,Corrected
+backend/app/research/recovery.py,Application,Portable study and experiment recovery,Targeted,"4 functions, 0 classes",A10 research export and restore,High,Add,A10 research export and restore,AST and Ruff and mypy,Corrected
+backend/app/research/registry.py,Application,registry,Targeted,"4 functions, 2 classes",Independent parameter hypotheses,Maintenance,Update,Independent parameter hypotheses,AST and Ruff and mypy,Corrected
+backend/app/research/studies.py,Application,studies,Targeted,"5 functions, 0 classes",Validation before study,Maintenance,Update,Validation before study,AST and Ruff and mypy,Corrected
+backend/app/research/validation.py,Application,validation,Targeted,"2 functions, 1 classes",Walk-forward coverage,Maintenance,Update,Walk-forward coverage,AST and Ruff and mypy,Corrected
+backend/app/services/__init__.py,Application,  init  ,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/aggregation.py,Application,aggregation,Targeted,"1 functions, 0 classes",Source finality and window checks,Maintenance,Update,Source finality and window checks,AST and Ruff and mypy,Corrected
+backend/app/services/analytics_pages.py,Application,analytics pages,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/analytics_precompute.py,Application,analytics precompute,Automated,"32 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/backtest.py,Application,backtest,Targeted,"6 functions, 0 classes",A03 A06 A07 execution and timestamps,High,Update,A03 A06 A07 execution and timestamps,AST and Ruff and mypy,Corrected
+backend/app/services/chart_indicators.py,Application,chart indicators,Automated,"8 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/database_maintenance.py,Application,database maintenance,Automated,"13 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/execution.py,Application,execution,Targeted,"3 functions, 0 classes",A03 venue constraints,High,Update,A03 venue constraints,AST and Ruff and mypy,Corrected
+backend/app/services/freshness.py,Application,freshness,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/indicators.py,Application,indicators,Targeted,"21 functions, 0 classes",Trend-only calculations,Maintenance,Update,Trend-only calculations,AST and Ruff and mypy,Corrected
+backend/app/services/market.py,Application,market,Automated,"24 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/market_stream.py,Application,market stream,Automated,"14 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/news.py,Application,news,Automated,"19 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/observations.py,Application,observations,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/performance_metrics.py,Application,"Trade, risk and close-marked performance statistics",Targeted,"4 functions, 0 classes",A07 sampling and distributions,High,Add,A07 sampling and distributions,AST and Ruff and mypy,Corrected
+backend/app/services/pine_ta.py,Application,pine ta,Automated,"31 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/portfolio.py,Application,portfolio,Automated,"18 functions, 4 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/price_ranges.py,Application,price ranges,Automated,"8 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/quotes.py,Application,quotes,Automated,"28 functions, 6 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/snapshot_codec.py,Application,snapshot codec,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/strategy_config.py,Application,strategy config,Automated,"1 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/technical_rating_cache.py,Application,technical rating cache,Automated,"4 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/technicals.py,Application,technicals,Automated,"9 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/transaction_confirmation.py,Application,transaction confirmation,Automated,"6 functions, 0 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/app/services/tv_technical_rating.py,Application,tv technical rating,Automated,"12 functions, 1 classes",,,Retain,,AST and Ruff and mypy,Retained after review
+backend/benchmarks/benchmark_financial.py,Build and tooling,benchmark financial,Automated,"2 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+backend/benchmarks/benchmark_pipeline.py,Build and tooling,benchmark pipeline,Automated,"18 functions, 1 classes",,,Retain,,AST and Ruff,Retained after review
+backend/docs/ANALYTICS_REVISION_NOTES.md,Documentation,Tradely Analytics Revision Notes,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+backend/docs/TECHNICAL_RATING_SOURCE_AUDIT.md,Documentation,Tradely Technical Rating source audit,Automated,5 references,,,Retain,,Heading and relative references,Retained after review
+backend/tests/conftest.py,Tests,conftest,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_analytics_precompute.py,Tests,test analytics precompute,Targeted,"33 functions, 4 classes",SQLite fixture cleanup,Maintenance,Update,SQLite fixture cleanup,AST and Ruff and pytest,Corrected
+backend/tests/test_api.py,Tests,test api,Targeted,"37 functions, 0 classes",A02 A04 A08 calendar and replay fixtures,High,Update,A02 A04 A08 calendar and replay fixtures,AST and Ruff and pytest,Corrected
+backend/tests/test_backtest.py,Tests,test backtest,Automated,"28 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_backup.py,Tests,test backup,Targeted,"39 functions, 0 classes",Error redaction and database cleanup,Maintenance,Update,Error redaction and database cleanup,AST and Ruff and pytest,Corrected
+backend/tests/test_binance_futures.py,Tests,test binance futures,Automated,"6 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_boundaries.py,Tests,test boundaries,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_chart_indicators.py,Tests,test chart indicators,Automated,"5 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_chart_sessions.py,Tests,test chart sessions,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_database.py,Tests,test database,Targeted,"8 functions, 0 classes",SQLite fixture cleanup,Maintenance,Update,SQLite fixture cleanup,AST and Ruff and pytest,Corrected
+backend/tests/test_freshness.py,Tests,test freshness,Automated,"10 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_indicators.py,Tests,test indicators,Automated,"17 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_instruments.py,Tests,test instruments,Automated,"30 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_local_access.py,Tests,test local access,Automated,"14 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_market_overhaul.py,Tests,test market overhaul,Targeted,"30 functions, 4 classes",SQLite fixture cleanup,Maintenance,Update,SQLite fixture cleanup,AST and Ruff and pytest,Corrected
+backend/tests/test_news_recovery.py,Tests,test news recovery,Automated,"12 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_open_comparison.py,Tests,test open comparison,Automated,"9 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_pine_ta.py,Tests,test pine ta,Automated,"19 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_portfolio.py,Tests,test portfolio,Automated,"26 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_portfolio_api.py,Tests,test portfolio api,Targeted,"43 functions, 1 classes",SQLite fixture cleanup,Maintenance,Update,SQLite fixture cleanup,AST and Ruff and pytest,Corrected
+backend/tests/test_provider_recovery.py,Tests,test provider recovery,Automated,"8 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_providers.py,Tests,test providers,Targeted,"17 functions, 0 classes",Duplicate quarantine and SQLite closure,Maintenance,Update,Duplicate quarantine and SQLite closure,AST and Ruff and pytest,Corrected
+backend/tests/test_quotes.py,Tests,test quotes,Automated,"39 functions, 2 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_repository_guards.py,Tests,test repository guards,Targeted,"1 functions, 0 classes",A01 guard coverage,High,Add,A01 guard coverage,AST and Ruff and pytest,Corrected
+backend/tests/test_research.py,Tests,test research,Targeted,"16 functions, 0 classes",A08 A10 archive and checkpoint recovery,High,Update,A08 A10 archive and checkpoint recovery,AST and Ruff and pytest,Corrected
+backend/tests/test_startup_bootstrap.py,Tests,test startup bootstrap,Automated,"21 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_strategy.py,Tests,test strategy,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_strategy_config.py,Tests,test strategy config,Automated,"6 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_technical_rating_cache.py,Tests,test technical rating cache,Automated,"8 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_transactions.py,Tests,test transactions,Automated,"7 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_tv_technical_rating.py,Tests,test tv technical rating,Automated,"14 functions, 0 classes",,,Retain,,AST and Ruff and pytest,Retained after review
+backend/tests/test_verified_history.py,Tests,test verified history,Targeted,"13 functions, 0 classes",A02 A03 A04 A06 A07 missing financial regressions,High,Add,A02 A03 A04 A06 A07 missing financial regressions,AST and Ruff and pytest,Corrected
+backend/tests/test_yahoo_news.py,Tests,test yahoo news,Targeted,"12 functions, 0 classes",SQLite fixture cleanup,Maintenance,Update,SQLite fixture cleanup,AST and Ruff and pytest,Corrected
+data/.gitkeep,Configuration,Preserve data directory,Automated,"0 bytes, 0 newlines",,,Retain,,Text and file signature,Retained after review
+docs/ANALYTICS_INDICATORS.md,Documentation,Analytics indicator integration,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/ANALYTICS_REDESIGN.md,Documentation,Analytics redesign,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/API_REFERENCE.md,Documentation,API reference,Automated,1 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/ARCHITECTURE.md,Documentation,Architecture,Automated,2 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/BACKTESTING_METHODOLOGY.md,Documentation,Backtesting methodology,Automated,1 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/BACKUP_AND_RECOVERY.md,Documentation,Backup and recovery,Automated,1 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/CACHE_AUDIT_REPORT.md,Documentation,Cache audit report,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/CACHE_PERFORMANCE_BENCHMARKS.md,Documentation,Cache performance benchmarks,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/CANDLE_COUNTDOWN_SPECIFICATION.md,Documentation,Candle close countdown,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/CHART_ENGINE_ARCHITECTURE.md,Documentation,Chart engine architecture,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/CHART_PLUGIN_REGISTRY.md,Documentation,SuperView chart plugins,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/CHART_TRANSITION_ARCHITECTURE.md,Documentation,Chart transition architecture,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/COMPLETE_SYSTEM_AUDIT.md,Documentation,Tradely system audit,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/DATABASE_MIGRATION_REPORT.md,Documentation,Database migration report,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/DEPENDENCY_MANAGEMENT.md,Documentation,Dependency management,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/DEVELOPMENT.md,Documentation,Development and testing,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/DRAWING_TOOLS_SPECIFICATION.md,Documentation,SuperView drawing tools,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/FINAL_AUDIT_REPORT.md,Documentation,Tradely implementation audit,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/FINAL_VERIFICATION_REPORT.md,Documentation,Tradely verification report,Automated,7 references,,,Retain,,Heading and relative references,Retained after review
+docs/FINANCIAL_CALCULATIONS.md,Documentation,Financial calculations,Automated,1 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/FRONTEND_DESIGN_SYSTEM.md,Documentation,Frontend design system,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/FRONTEND_INTERACTION_VERIFICATION.md,Documentation,Frontend interaction verification,Automated,23 references,,,Retain,,Heading and relative references,Retained after review
+docs/FRONTEND_MOTION_AUDIT.md,Documentation,Frontend motion audit,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/FRONTEND_MOTION_SYSTEM.md,Documentation,Frontend motion system,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/FRONTEND_PERFORMANCE_REPORT.md,Documentation,Frontend performance report,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/IMPLEMENTATION_CHECKLIST.md,Documentation,Tradely engineering overhaul checklist,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/IMPLEMENTATION_VERIFICATION_REPORT.md,Documentation,Analytics and SuperView implementation verification,Automated,29 references,,,Retain,,Heading and relative references,Retained after review
+docs/INDICATOR_SETTINGS_SPECIFICATION.md,Documentation,SuperView indicator settings,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/LIVE_CANDLE_ARCHITECTURE.md,Documentation,Live candle architecture,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/MARKET_DATA_PROVENANCE.md,Documentation,Market data provenance,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/MARKET_DATA_PROVIDER_MIGRATION.md,Documentation,Market data provider migration,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/MARKET_DATA_QUALITY.md,Documentation,Market data quality,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/MASTER_REPAIR_CHECKLIST.md,Documentation,Tradely Master Repair Checklist,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/OPEN_PRICE_COMPARISON.md,Documentation,Open Price Comparison,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/OVERHAUL_REPORT.md,Documentation,Tradely engineering overhaul report,Automated,13 references,,,Retain,,Heading and relative references,Retained after review
+docs/PERFORMANCE_BENCHMARKS.md,Documentation,Performance benchmarks,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/PORTFOLIO_HEDGE_MODE.md,Documentation,Portfolio hedge mode and live pricing,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/POST_IMPLEMENTATION_AUDIT.md,Documentation,Tradely post-implementation audit,Automated,11 references,,,Retain,,Heading and relative references,Retained after review
+docs/PRICE_RANGE_DASHBOARD.md,Documentation,Price range dashboard,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/PROVIDER_CAPABILITIES.md,Documentation,Provider capabilities,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/README.md,Documentation,Tradely documentation,Automated,40 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/REPLAY_CAUSALITY_AUDIT.md,Documentation,Replay causality audit,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/REPLAY_ENGINE_SPECIFICATION.md,Documentation,Replay engine specification,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/SECURITY.md,Documentation,Security,Automated,3 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/SECURITY_AND_DATA_INTEGRITY.md,Documentation,Security and data integrity,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/STARTUP_RECOVERY.md,Documentation,Startup recovery,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/SUPERVIEW_ARCHITECTURE.md,Documentation,SuperView architecture,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/SUPERVIEW_INDICATORS.md,Documentation,SuperView indicators,Automated,9 references,,,Retain,,Heading and relative references,Retained after review
+docs/SUPERVIEW_REPAIR_VERIFICATION.md,Documentation,SuperView functional repair,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/SUPERVIEW_VERIFICATION_REPORT.md,Documentation,SuperView verification report,Automated,12 references,,,Retain,,Heading and relative references,Retained after review
+docs/SYNC_PROGRESS_COMPONENT.md,Documentation,Market synchronization progress,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/THIRD_PARTY_LICENSES.md,Documentation,Third-party licenses,Automated,7 references,,,Retain,,Heading and relative references,Retained after review
+docs/TIMEFRAME_CACHE_ARCHITECTURE.md,Documentation,Timeframe and cache architecture,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/TRADELY_UI_ARCHITECTURE.md,Documentation,Tradely UI architecture,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/UI_COMPONENT_GUIDELINES.md,Documentation,Tradely UI components,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/USER_GUIDE.md,Documentation,User guide,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/WATCHLIST_SYNCHRONIZATION.md,Documentation,Watchlist synchronization,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/architecture/README.md,Documentation,Service boundaries,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/archive/README.md,Documentation,Historical reports,Automated,6 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/CHART_ENGINE.md,Documentation,Chart engine,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/DESIGN_SYSTEM.md,Documentation,Design system,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/DRAWING_TOOLS.md,Documentation,Drawing tools,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/INDICATORS.md,Documentation,Indicator system,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/MARKET_DATA.md,Documentation,Market data,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/REPLAY_ENGINE.md,Documentation,Replay engine,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/STORAGE_AND_CACHING.md,Documentation,Storage and caching,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/engineering/frontend-motion/after/analytics-expanded.png,Historical evidence,analytics-expanded,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/analytics.png,Historical evidence,analytics,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/backtesting-results.png,Historical evidence,backtesting-results,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/backtesting.png,Historical evidence,backtesting,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/frames.json,Documentation,frames,Automated,13751 bytes,,,Retain,,JSON parse,Retained after review
+docs/engineering/frontend-motion/after/instrument-search.png,Historical evidence,instrument-search,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/missing-route.png,Historical evidence,missing-route,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/navigation-mobile.png,Historical evidence,navigation-mobile,Automated,390x844,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/news-headlines.png,Historical evidence,news-headlines,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/news.png,Historical evidence,news,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/portfolio-close.png,Historical evidence,portfolio-close,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/portfolio-positions.png,Historical evidence,portfolio-positions,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/portfolio.png,Historical evidence,portfolio,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/watchlist-mobile.png,Historical evidence,watchlist-mobile,Automated,390x844,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/after/watchlist.png,Historical evidence,watchlist,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/analytics.png,Historical evidence,analytics,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/backtesting.png,Historical evidence,backtesting,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/frames.json,Documentation,frames,Automated,6473 bytes,,,Retain,,JSON parse,Retained after review
+docs/engineering/frontend-motion/before/instrument-search.png,Historical evidence,instrument-search,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/missing-route.png,Historical evidence,missing-route,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/news.png,Historical evidence,news,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/portfolio.png,Historical evidence,portfolio,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/watchlist-mobile.png,Historical evidence,watchlist-mobile,Automated,390x844,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/frontend-motion/before/watchlist.png,Historical evidence,watchlist,Automated,1440x900,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/screenshots/watchlist-mobile-after.png,Historical evidence,watchlist-mobile-after,Automated,375x800,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/screenshots/watchlist-mobile-before.png,Historical evidence,watchlist-mobile-before,Automated,375x800,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/bearish-marker.png,Historical evidence,bearish-marker,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/bullish-marker.png,Historical evidence,bullish-marker,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/focus.png,Historical evidence,focus,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/indicator-settings.png,Historical evidence,indicator-settings,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/live.png,Historical evidence,live,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/mobile.png,Historical evidence,mobile,Automated,390x844,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/replay.png,Historical evidence,replay,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/symbol-search.png,Historical evidence,symbol-search,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/engineering/superview/watchlist.png,Historical evidence,watchlist,Automated,1480x930,,,Retain,,PNG signature and dimensions,Retained after review
+docs/research/README.md,Documentation,Reproducible research,Automated,3 references,Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,Heading and relative references,Corrected
+docs/security/README.md,Documentation,Local data protection,Automated,2 references,,,Retain,,Heading and relative references,Retained after review
+docs/security/REMEDIATION.md,Documentation,Private recovery and proposed history remediation,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/security/purge-paths.txt,Documentation,purge-paths,Automated,"432 bytes, 20 newlines",,,Retain,,Text and file signature,Retained after review
+docs/verification/CODE_CLEANUP_FILE_INVENTORY.csv,Documentation,Review inventory and disposition,Automated,542 CSV records,,,Retain,,CSV parse,Retained after review
+docs/verification/CODE_CLEANUP_REPORT.md,Historical evidence,"Main branch cleanup and local verification, 17 December 2026",Automated,5 references,,,Retain,,Heading and relative references,Retained after review
+docs/verification/COMPREHENSIVE_FILE_INVENTORY.csv,Verification,COMPREHENSIVE FILE INVENTORY,Automated,Self record,Evidence or regression coverage needed,Maintenance,Add,Evidence or regression coverage needed,Path count and uniqueness,Corrected
+docs/verification/COMPREHENSIVE_REMEDIATION.md,Documentation,Tradely remediation verification,Automated,6 references,Evidence or regression coverage needed,Maintenance,Add,Evidence or regression coverage needed,Heading and relative references,Retained after review
+docs/verification/FINANCIAL_CORRECTNESS.md,Documentation,Financial regression evidence,Automated,1 references,Evidence or regression coverage needed,Maintenance,Add,Evidence or regression coverage needed,Heading and relative references,Retained after review
+docs/verification/OVERHAUL_2026_12.md,Historical evidence,"Tradely engineering report, 16 December 2026",Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/verification/PERFORMANCE.md,Historical evidence,Performance verification,Automated,1 references,,,Retain,,Heading and relative references,Retained after review
+docs/verification/PERFORMANCE_REMEDIATION.md,Documentation,Measured performance,Automated,0 references,Evidence or regression coverage needed,Maintenance,Add,Evidence or regression coverage needed,Heading and relative references,Retained after review
+docs/verification/SECURITY_REMEDIATION.md,Documentation,Local security and owner actions,Automated,2 references,Evidence or regression coverage needed,Maintenance,Add,Evidence or regression coverage needed,Heading and relative references,Retained after review
+docs/verification/TEST_REPORT.md,Historical evidence,Verification report,Automated,0 references,,,Retain,,Heading and relative references,Retained after review
+docs/workspaces/ANALYTICS.md,Documentation,Analytics workspace,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/workspaces/BACKTESTING.md,Documentation,Backtesting workspace,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/workspaces/PORTFOLIO.md,Documentation,Portfolio workspace,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+docs/workspaces/SUPERVIEW.md,Documentation,SuperView workspace,Automated,3 references,,,Retain,,Heading and relative references,Retained after review
+frontend/.env.example,Configuration,.env,Automated,"344 bytes, 8 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/dist/assets/AnalysisPage-B-in9oF3.css,Generated assets,Production frontend,Automated,9c2275928d7d7b28,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/AnalysisPage-CfB--TpH.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/AnalysisPage-D9yhck8B.js,Generated assets,AnalysisPage-D9yhck8B,Automated,9cf3f7f448ea5045,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/BacktestingPage-BFk-pD2J.js,Generated assets,BacktestingPage-BFk-pD2J,Automated,7a9d306a6494f1b2,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/BacktestingPage-BzTU-Mjs.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/Badge-B2Q_bpLV.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/Badge-ndm8MiEo.js,Generated assets,Badge-ndm8MiEo,Automated,e35853e0ac0d4c1d,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/DateField-BV4gi6oR.js,Generated assets,DateField-BV4gi6oR,Automated,0dc4607e8b372662,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/DateField-DQNa432R.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/Field-D7-7L1Dl.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/Field-jqsz4KHu.js,Generated assets,Field-jqsz4KHu,Automated,8e6bb948dbfd2c6a,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/NewsPage-DWrNWUbQ.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/NewsPage-GFDA1q5G.js,Generated assets,NewsPage-GFDA1q5G,Automated,0278bc9ffcce8380,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/PortfolioPage-BKcNRfCK.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/PortfolioPage-Be3elApU.js,Generated assets,PortfolioPage-Be3elApU,Automated,1da85af00613e10a,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/Select-7oD4tVIm.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/Select-Ddq52OHU.js,Generated assets,Select-Ddq52OHU,Automated,92adf44d9e9a053f,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/Stat-CEOHFL6F.js,Generated assets,Stat-CEOHFL6F,Automated,7c8166cdbd56fb55,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/Stat-CnhHs3GF.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/SuperViewPage-BOEy7oWW.css,Generated assets,Production frontend,Automated,33e781ec8b0bf644,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/SuperViewPage-CnosztI_.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/SuperViewPage-DHha0JQ2.js,Generated assets,SuperViewPage-DHha0JQ2,Automated,15660599d60206d6,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/chartDisplay-BYK67luw.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/chartDisplay-DLII-ISn.js,Generated assets,chartDisplay-DLII-ISn,Automated,72b988ec3e0a2cff,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/charts-zGj3iBLP.js,Generated assets,Production frontend,Automated,b4bf8b0a07db19c9,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/index-B2PQk7yf.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/index-BRmr9x9W.css,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/index-DYA34KGV.js,Generated assets,index-DYA34KGV,Automated,823ab048e4fc920f,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/index-DecXA1B9.css,Generated assets,index-DecXA1B9,Automated,c381f8d856e561ce,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/logo-CT8xU8qi.png,Generated assets,Production frontend,Automated,e78f0155f4ebb306,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/modulepreload-polyfill-B5Qt9EMX.js,Generated assets,modulepreload-polyfill-B5Qt9EMX,Automated,d2a32840421496e8,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/newsService-BZJ81fJy.js,Generated assets,newsService-BZJ81fJy,Automated,491c4f1da7b74b58,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/newsService-BmHpXLoc.js,Generated assets,Production frontend,Automated,Superseded fingerprint,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Vite replacement and entrypoint verification,Removed with dependency verification
+frontend/dist/assets/preferences-CSlJ94xg.js,Generated assets,preferences-CSlJ94xg,Automated,7b4b98c8ab7a5b83,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/assets/react-DMeqcbpP.js,Generated assets,Production frontend,Automated,16bc415e27e70e6a,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/index.html,Generated assets,Production frontend,Automated,5673080dfbcf74b5,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/licenses/lightweight-charts-LICENSE.txt,Generated assets,Production frontend,Automated,70c9d5382506dd18,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/licenses/lightweight-charts-NOTICE.txt,Generated assets,Production frontend,Automated,f76c6afab9488444,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/manus-routes.json,Generated assets,Production frontend,Automated,53d6e05192be785e,,,Retain,,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/dist/preferences.html,Generated assets,preferences,Targeted,c1de84a029e90248,Production asset fingerprint changed,Maintenance,Replace generated asset,Production asset fingerprint changed,Locked Vite build and SHA-256 comparison,Regenerated
+frontend/eslint.config.js,Build configuration,eslint.config,Automated,"915 bytes, 22 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/index.html,Configuration,index,Automated,"702 bytes, 25 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/logo.png,Static asset,logo,Automated,1254x1254,,,Retain,,PNG signature and dimensions,Retained after review
+frontend/package-lock.json,Dependency lockfile,package-lock,Automated,228130 bytes,,,Retain,,JSON parse,Retained after review
+frontend/package.json,Build configuration,package,Automated,939 bytes,,,Retain,,JSON parse,Retained after review
+frontend/postcss.config.js,Build configuration,postcss.config,Automated,"87 bytes, 6 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/preferences.html,Configuration,Same-origin browser settings backup and recovery,Targeted,"1555 bytes, 33 newlines",Missing browser settings export,Maintenance,Add,Missing browser settings export,Text and file signature,Corrected
+frontend/public/licenses/lightweight-charts-LICENSE.txt,Required third-party material,lightweight-charts-LICENSE,Automated,"11347 bytes, 201 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/public/licenses/lightweight-charts-NOTICE.txt,Required third-party material,lightweight-charts-NOTICE,Automated,"101 bytes, 2 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/public/manus-routes.json,Configuration,manus-routes,Automated,536 bytes,,,Retain,,JSON parse,Retained after review
+frontend/src/App.tsx,Application,App,Automated,"41 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/AnalysisWatchlist.tsx,Application,AnalysisWatchlist,Automated,"264 lines, 12 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/AnalysisWorkspace.tsx,Application,AnalysisWorkspace,Automated,"654 lines, 39 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/AnalyticsComparisons.tsx,Application,AnalyticsComparisons,Automated,"150 lines, 12 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/AnalyticsDerivatives.tsx,Application,AnalyticsDerivatives,Automated,"147 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/AnalyticsOverview.tsx,Application,AnalyticsOverview,Automated,"122 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/AnalyticsSeasonality.tsx,Application,AnalyticsSeasonality,Automated,"73 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/IndicatorSettings.tsx,Application,IndicatorSettings,Automated,"155 lines, 10 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/PriceRangeDashboard.test.ts,Tests,PriceRangeDashboard.test,Automated,"36 lines, 4 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/analysis/PriceRangeDashboard.tsx,Application,PriceRangeDashboard,Automated,"241 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/ProvisionalRating.tsx,Application,ProvisionalRating,Automated,"66 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/StockNewsPreview.tsx,Application,StockNewsPreview,Automated,"101 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/TechnicalDistribution.tsx,Application,TechnicalDistribution,Automated,"49 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/TechnicalGauge.tsx,Application,TechnicalGauge,Automated,"103 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/TechnicalTable.tsx,Application,TechnicalTable,Automated,"143 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/TimeframeSelector.tsx,Application,TimeframeSelector,Automated,"56 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/analysisHistory.test.ts,Tests,analysisHistory.test,Automated,"47 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/analysis/analysisHistory.ts,Application,analysisHistory,Automated,"122 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/analysis/useAnalyticsHistory.ts,Application,useAnalyticsHistory,Automated,"38 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/backtesting/ExecutionFields.tsx,Application,ExecutionFields,Automated,"25 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/AddIntervalPopover.tsx,Application,AddIntervalPopover,Automated,"18 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/CandleCountdown.tsx,Application,CandleCountdown,Automated,"62 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/CurrentPriceMarker.test.ts,Tests,CurrentPriceMarker.test,Automated,"74 lines, 6 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/CurrentPriceMarker.ts,Application,CurrentPriceMarker,Automated,"122 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/PriceChart.tsx,Application,PriceChart,Automated,"907 lines, 24 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/ResearchChart.tsx,Application,ResearchChart,Automated,"571 lines, 22 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/ResearchIndicatorSettings.tsx,Application,ResearchIndicatorSettings,Automated,"237 lines, 13 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/Sparkline.tsx,Application,Sparkline,Automated,"65 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/TimeSeriesChart.tsx,Application,TimeSeriesChart,Automated,"242 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/candleReconcile.test.ts,Tests,candleReconcile.test,Automated,"311 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/candleReconcile.ts,Application,candleReconcile,Automated,"548 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/chartDisplay.ts,Application,chartDisplay,Automated,"178 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/chartSeriesSync.test.ts,Tests,chartSeriesSync.test,Automated,"180 lines, 4 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/chartSeriesSync.ts,Application,chartSeriesSync,Automated,"192 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/chartSurface.css,Application,chartSurface,Automated,"22 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/components/charts/drawing/DrawingPrimitive.ts,Application,DrawingPrimitive,Automated,"330 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/DrawingTools.tsx,Application,DrawingTools,Automated,"172 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/StudyPrimitive.ts,Application,StudyPrimitive,Automated,"158 lines, 7 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/StudySettings.tsx,Application,StudySettings,Automated,"152 lines, 11 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/chartSessions.ts,Application,chartSessions,Automated,"73 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/chartTools.test.ts,Tests,chartTools.test,Automated,"95 lines, 7 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/drawing/drawingStore.ts,Application,drawingStore,Automated,"140 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/useChartDrawings.ts,Application,useChartDrawings,Automated,"338 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/useChartStudies.ts,Application,useChartStudies,Automated,"111 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/usePriceAlerts.ts,Application,usePriceAlerts,Automated,"86 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/drawing/volumeProfile.ts,Application,volumeProfile,Automated,"64 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/indicatorCatalog.css,Application,indicatorCatalog,Automated,"48 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/components/charts/indicatorSeries.test.ts,Tests,indicatorSeries.test,Automated,"17 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/indicatorSeries.ts,Application,indicatorSeries,Automated,"29 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/liveCandleStore.test.ts,Tests,liveCandleStore.test,Automated,"115 lines, 4 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/liveCandleStore.ts,Application,liveCandleStore,Automated,"123 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/charts/liveCandleUtils.test.ts,Tests,liveCandleUtils.test,Automated,"119 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/charts/liveCandleUtils.ts,Application,liveCandleUtils,Automated,"262 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/AnchoredPopover.tsx,Application,AnchoredPopover,Automated,"168 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Badge.tsx,Application,Badge,Automated,"37 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Button.tsx,Application,Button,Automated,"65 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Card.tsx,Application,Card,Automated,"39 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/ColorSwatch.tsx,Application,ColorSwatch,Automated,"56 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/DateField.tsx,Application,DateField,Automated,"72 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/DateTimeField.tsx,Application,DateTimeField,Automated,"13 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Dialog.tsx,Application,Dialog,Automated,"56 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Field.tsx,Application,Field,Automated,"115 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Icon.tsx,Application,Icon,Automated,"150 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/PageHeader.tsx,Application,PageHeader,Automated,"37 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Select.tsx,Application,Select,Automated,"134 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Stat.tsx,Application,Stat,Automated,"52 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/States.tsx,Application,States,Automated,"134 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/common/Tooltip.tsx,Application,Tooltip,Automated,"86 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/instruments/InstrumentOption.tsx,Application,InstrumentOption,Automated,"16 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/instruments/InstrumentSearch.tsx,Application,InstrumentSearch,Automated,"255 lines, 9 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/instruments/SymbolSelector.tsx,Application,SymbolSelector,Automated,"150 lines, 10 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/AppShell.tsx,Application,AppShell,Automated,"99 lines, 10 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/Sidebar.tsx,Application,Sidebar,Automated,"58 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/WorkspaceBoundary.tsx,Application,WorkspaceBoundary,Automated,"32 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/WorkspaceHeader.tsx,Application,WorkspaceHeader,Automated,"6 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/WorkspaceLoading.tsx,Application,WorkspaceLoading,Automated,"19 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/sidebarPreference.test.ts,Tests,sidebarPreference.test,Automated,"24 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/components/layout/sidebarPreference.ts,Application,sidebarPreference,Automated,"17 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/layout/workspaces.ts,Application,workspaces,Automated,"10 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/portfolio/ClosePositionDialog.tsx,Application,ClosePositionDialog,Automated,"225 lines, 13 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/portfolio/PositionChart.tsx,Application,PositionChart,Automated,"128 lines, 7 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/portfolio/PositionDetailPanel.tsx,Application,PositionDetailPanel,Automated,"91 lines, 11 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/portfolio/TransactionForm.tsx,Application,TransactionForm,Automated,"254 lines, 16 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/tables/TradesTable.tsx,Application,TradesTable,Targeted,"107 lines, 3 imports",A06 intrabar display,High,Update,A06 intrabar display,TypeScript and build,Corrected
+frontend/src/components/tables/TransactionsTable.tsx,Application,TransactionsTable,Automated,"62 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/components/tables/WatchlistTable.tsx,Application,WatchlistTable,Automated,"339 lines, 12 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/contexts/SelectedInstrumentContext.tsx,Application,SelectedInstrumentContext,Automated,"737 lines, 13 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useApi.ts,Application,useApi,Automated,"203 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useChartCandles.ts,Application,useChartCandles,Automated,"211 lines, 12 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useIndicatorCatalog.ts,Application,useIndicatorCatalog,Automated,"55 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useIndicatorComparison.ts,Application,useIndicatorComparison,Automated,"82 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useInstrumentSearch.ts,Application,useInstrumentSearch,Automated,"43 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useOptionalIndicatorSeries.ts,Application,useOptionalIndicatorSeries,Automated,"125 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useQuotes.ts,Application,useQuotes,Automated,"66 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useResearchIndicators.ts,Application,useResearchIndicators,Automated,"80 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/hooks/useWatchlist.ts,Application,useWatchlist,Automated,"24 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/indicatorCatalog.ts,Application,indicatorCatalog,Automated,"115 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/indicatorSchema.generated.json,Generated assets,indicatorSchema.generated,Automated,29095 bytes,,,Retain,,JSON parse and exporter,Retained after review
+frontend/src/indicators/indicators.test.ts,Tests,indicators.test,Automated,"106 lines, 4 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/indicators/mlma.ts,Application,mlma,Automated,"115 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/ohlc.ts,Application,ohlc,Automated,"12 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/optionalStudies.test.ts,Tests,optionalStudies.test,Automated,"144 lines, 6 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/indicators/optionalStudies.ts,Application,optionalStudies,Automated,"187 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/periods.ts,Application,periods,Automated,"77 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/preferences.ts,Application,preferences,Automated,"31 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/primitive.ts,Application,primitive,Automated,"142 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/researchIndicators.test.ts,Tests,researchIndicators.test,Automated,"168 lines, 9 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/indicators/researchPrimitives.ts,Application,researchPrimitives,Automated,"138 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/researchRegistry.ts,Application,researchRegistry,Automated,"24 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/researchSettings.test.ts,Tests,researchSettings.test,Automated,"38 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/indicators/researchSettings.ts,Application,researchSettings,Automated,"61 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/smc.ts,Application,smc,Automated,"381 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/squeezeMomentum.ts,Application,squeezeMomentum,Automated,"92 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/indicators/supertrend.ts,Application,supertrend,Automated,"141 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/main.tsx,Application,main,Automated,"28 lines, 10 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/pages/AnalysisPage.tsx,Application,AnalysisPage,Automated,"172 lines, 10 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/pages/BacktestingPage.tsx,Application,BacktestingPage,Targeted,"784 lines, 21 imports","Reproduction, coverage and UTF-8 separator",Maintenance,Update,"Reproduction, coverage and UTF-8 separator",TypeScript and build,Corrected
+frontend/src/pages/NewsPage.tsx,Application,NewsPage,Automated,"436 lines, 13 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/pages/NotFoundPage.tsx,Application,NotFoundPage,Automated,"18 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/pages/PortfolioPage.tsx,Application,PortfolioPage,Automated,"513 lines, 21 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/pages/SuperViewPage.tsx,Application,SuperViewPage,Automated,"478 lines, 35 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/pages/WatchlistPage.tsx,Application,WatchlistPage,Automated,"234 lines, 19 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/preferencesBackup.ts,Application,Same-origin browser settings backup and recovery,Targeted,"83 lines, 0 imports",Missing browser settings export,Maintenance,Add,Missing browser settings export,TypeScript and build,Corrected
+frontend/src/services/analysisService.test.ts,Tests,analysisService.test,Automated,"291 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/analysisService.ts,Application,analysisService,Automated,"530 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/analyticsMemory.test.ts,Tests,analyticsMemory.test,Automated,"21 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/analyticsMemory.ts,Application,analyticsMemory,Automated,"58 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/analyticsSnapshotLoader.test.ts,Tests,analyticsSnapshotLoader.test,Automated,"292 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/analyticsSnapshotLoader.ts,Application,analyticsSnapshotLoader,Automated,"262 lines, 8 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/analyticsViewStore.ts,Application,analyticsViewStore,Automated,"149 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/api.ts,Application,api,Automated,"146 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/backtestService.ts,Application,backtestService,Targeted,"22 lines, 2 imports",A08 reproduction endpoint,High,Update,A08 reproduction endpoint,TypeScript and build,Corrected
+frontend/src/services/cacheDiagnostics.ts,Application,cacheDiagnostics,Automated,"84 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/candlePolling.test.ts,Tests,candlePolling.test,Automated,"172 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/candlePolling.ts,Application,candlePolling,Automated,"184 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/datasetIdentity.ts,Application,datasetIdentity,Automated,"24 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/datasetPolicy.ts,Application,datasetPolicy,Automated,"40 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/financialResponse.test.ts,Tests,financialResponse.test,Automated,"14 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/financialResponse.ts,Application,financialResponse,Targeted,"89 lines, 3 imports",A09 identity and numeric checks,High,Update,A09 identity and numeric checks,TypeScript and build,Corrected
+frontend/src/services/instrumentService.ts,Application,instrumentService,Automated,"145 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/liveCandleSubscription.ts,Application,liveCandleSubscription,Automated,"77 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/marketService.test.ts,Tests,marketService.test,Automated,"100 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/marketService.ts,Application,marketService,Automated,"232 lines, 6 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/newsDateRange.test.ts,Tests,newsDateRange.test,Automated,"47 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/newsDateRange.ts,Application,newsDateRange,Automated,"53 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/newsService.test.ts,Tests,newsService.test,Automated,"66 lines, 5 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/newsService.ts,Application,newsService,Automated,"138 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/openComparison.ts,Application,openComparison,Automated,"17 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/portfolioService.test.ts,Tests,portfolioService.test,Automated,"145 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/portfolioService.ts,Application,portfolioService,Automated,"457 lines, 3 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/quoteHub.test.ts,Tests,quoteHub.test,Targeted,"165 lines, 4 imports",A09 concurrent refresh and malformed data,High,Update,A09 concurrent refresh and malformed data,TypeScript and build and Vitest,Corrected
+frontend/src/services/quoteHub.ts,Application,quoteHub,Targeted,"363 lines, 3 imports",A09 transport validation and ordering,High,Update,A09 transport validation and ordering,TypeScript and build,Corrected
+frontend/src/services/recentSymbols.ts,Application,recentSymbols,Automated,"26 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/replayEngine.test.ts,Tests,replayEngine.test,Targeted,"69 lines, 4 imports",Replay switching regression,Maintenance,Update,Replay switching regression,TypeScript and build and Vitest,Corrected
+frontend/src/services/replayEngine.ts,Application,replayEngine,Targeted,"134 lines, 3 imports",Replay ceiling and price basis,Maintenance,Update,Replay ceiling and price basis,TypeScript and build,Corrected
+frontend/src/services/replayHistoryMetadata.test.ts,Tests,replayHistoryMetadata.test,Automated,"16 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/replayHistoryMetadata.ts,Application,replayHistoryMetadata,Automated,"40 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/snapshotDatabase.test.ts,Tests,snapshotDatabase.test,Automated,"14 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/snapshotDatabase.ts,Application,snapshotDatabase,Automated,"277 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/snapshotHydrator.test.ts,Tests,snapshotHydrator.test,Automated,"177 lines, 4 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/snapshotHydrator.ts,Application,snapshotHydrator,Automated,"282 lines, 7 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/snapshotStore.test.ts,Tests,snapshotStore.test,Automated,"54 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/snapshotStore.ts,Application,snapshotStore,Automated,"158 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/sparklineService.test.ts,Tests,sparklineService.test,Automated,"114 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/sparklineService.ts,Application,sparklineService,Automated,"191 lines, 5 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/strategyParameters.ts,Application,strategyParameters,Automated,"35 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/superViewStore.test.ts,Tests,Reject corrupt local preferences and preserve valid settings on update,Automated,"19 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/services/superViewStore.ts,Application,superViewStore,Automated,"31 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/services/venueRules.ts,Application,venueRules,Automated,"22 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/styles/analytics.css,Application,analytics,Automated,"588 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/styles/index.css,Application,index,Automated,"101 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/styles/overlays.css,Application,overlays,Automated,"94 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/styles/superview.css,Application,superview,Automated,"275 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/styles/symbol-selector.css,Application,symbol-selector,Automated,"92 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/styles/tokens.json,Handwritten application source,tokens,Automated,2359 bytes,,,Retain,,JSON parse,Retained after review
+frontend/src/styles/workspaces.css,Application,workspaces,Automated,"305 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/styles/workstation.css,Application,workstation,Automated,"162 lines, 0 imports",,,Retain,,Vite build,Retained after review
+frontend/src/types/api.ts,Application,api,Automated,"838 lines, 1 imports",Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,TypeScript and build,Corrected
+frontend/src/utils/format.ts,Application,format,Automated,"143 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/freshness.test.ts,Tests,freshness.test,Automated,"40 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/freshness.ts,Application,freshness,Automated,"80 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/navigation.test.ts,Tests,navigation.test,Automated,"26 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/navigation.ts,Application,navigation,Automated,"25 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/portfolioValuation.test.ts,Tests,portfolioValuation.test,Automated,"35 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/portfolioValuation.ts,Application,portfolioValuation,Automated,"69 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/positionTerminology.ts,Application,positionTerminology,Automated,"38 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/precision.test.ts,Tests,precision.test,Automated,"43 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/precision.ts,Application,precision,Automated,"51 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/quoteQuality.ts,Application,quoteQuality,Automated,"19 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/quotes.test.ts,Tests,quotes.test,Automated,"84 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/quotes.ts,Application,quotes,Automated,"133 lines, 4 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/timeIndex.ts,Application,Binary insertion point and exact anchor lookup on sorted time series,Automated,"16 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/timeframes.test.ts,Tests,timeframes.test,Automated,"27 lines, 2 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/timeframes.ts,Application,timeframes,Automated,"120 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/transaction.test.ts,Tests,transaction.test,Automated,"62 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/transaction.ts,Application,transaction,Automated,"45 lines, 1 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/utils/watchlistSort.test.ts,Tests,watchlistSort.test,Automated,"170 lines, 3 imports",,,Retain,,TypeScript and build and Vitest,Retained after review
+frontend/src/utils/watchlistSort.ts,Application,watchlistSort,Automated,"80 lines, 2 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/src/vite-env.d.ts,Application,vite-env.d,Automated,"10 lines, 0 imports",,,Retain,,TypeScript and build,Retained after review
+frontend/tailwind.config.js,Build configuration,tailwind.config,Automated,"657 bytes, 18 newlines",,,Retain,,Text and file signature,Retained after review
+frontend/tests/browser/conftest.py,Tests,conftest,Automated,"9 functions, 0 classes",Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,AST and browser collection,Corrected
+frontend/tests/browser/profile_navigation.py,Tests,profile navigation,Automated,"1 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_analytics_real.py,Tests,test analytics real,Automated,"2 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_chart_transitions.py,Tests,test chart transitions,Automated,"7 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_indicator_catalog_real.py,Tests,test indicator catalog real,Automated,"4 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_journeys.py,Tests,test journeys,Targeted,"25 functions, 0 classes",Experiment reproduction and browser backup,Maintenance,Update,Experiment reproduction and browser backup,AST and browser collection,Corrected
+frontend/tests/browser/test_overlays.py,Tests,test overlays,Automated,"4 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_snapshot_storage.py,Tests,test snapshot storage,Automated,"1 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_superview.py,Tests,test superview,Automated,"31 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_superview_drawings_real.py,Tests,test superview drawings real,Automated,"6 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_superview_real.py,Tests,test superview real,Automated,"4 functions, 0 classes",Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,AST and browser collection,Corrected
+frontend/tests/browser/test_workspace_refresh.py,Tests,test workspace refresh,Automated,"7 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_workstation_interactions.py,Tests,test workstation interactions,Automated,"6 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tests/browser/test_workstation_visual.py,Tests,test workstation visual,Automated,"10 functions, 0 classes",,,Retain,,AST and browser collection,Retained after review
+frontend/tsconfig.app.json,Build configuration,tsconfig.app,Automated,653 bytes,,,Retain,,JSON parse,Retained after review
+frontend/tsconfig.json,Build configuration,tsconfig,Automated,126 bytes,,,Retain,,JSON parse,Retained after review
+frontend/tsconfig.node.json,Build configuration,tsconfig.node,Automated,603 bytes,,,Retain,,JSON parse,Retained after review
+frontend/vite.config.ts,Configuration,vite.config,Targeted,"79 lines, 6 imports",A01 public file allowlist,High,Update,A01 public file allowlist,TypeScript and build,Corrected
+pyproject.toml,Build configuration,pyproject,Automated,"1366 bytes, 64 newlines",,,Retain,,Text and file signature,Retained after review
+requirements.txt,Dependency lockfile,requirements,Automated,79015 bytes,,,Retain,,uv locked sync and export,Retained after review
+run.bat,Developer tooling,run,Automated,539 bytes,,,Retain,,Bash syntax or Windows recovery probe,Retained after review
+run.sh,Developer tooling,run,Automated,493 bytes,,,Retain,,Bash syntax or Windows recovery probe,Retained after review
+scripts/benchmark_chart_engine.py,Build and tooling,benchmark chart engine,Automated,"1 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/benchmark_market_startup.py,Build and tooling,benchmark market startup,Automated,"3 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/benchmark_research.py,Build and tooling,benchmark research,Automated,"0 functions, 0 classes",Align contract or verification with revised behavior,Maintenance,Update,Align contract or verification with revised behavior,AST and Ruff,Corrected
+scripts/bootstrap_environment.py,Build and tooling,bootstrap environment,Automated,"21 functions, 1 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/check_backup_limits.py,Build and tooling,check backup limits,Targeted,"7 functions, 1 classes",A01 private exports,High,Update,A01 private exports,AST and Ruff,Corrected
+scripts/check_secrets.py,Build and tooling,check secrets,Targeted,"6 functions, 0 classes",A01 mixed encodings,High,Update,A01 mixed encodings,AST and Ruff,Corrected
+scripts/export_indicator_schema.py,Build and tooling,export indicator schema,Automated,"0 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/git_index.py,Build and tooling,git index,Automated,"4 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/live_providers.py,Build and tooling,live providers,Automated,"4 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/start_tradely.py,Build and tooling,start tradely,Automated,"11 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+scripts/verify_startup_recovery.py,Build and tooling,verify startup recovery,Automated,"5 functions, 0 classes",,,Retain,,AST and Ruff,Retained after review
+uv.lock,Dependency lockfile,uv,Automated,446558 bytes,,,Retain,,uv locked sync and export,Retained after review

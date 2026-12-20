@@ -396,7 +396,10 @@ export interface BacktestTrade {
   direction: PositionDirection;
   signal_time: string;
   entry_time: string;
-  exit_time: string;
+  exit_time: string | null;
+  exit_precision?: 'open' | 'intrabar' | 'close';
+  exit_earliest?: string;
+  exit_latest?: string;
   entry_price: number;
   exit_price: number;
   quantity: number;
@@ -418,6 +421,8 @@ export interface BacktestResult {
   availability_digest?: string;
   rejected_entries?: Array<{timestamp: string; reason: string}>;
   experiment_id?: string;
+  dataset_id?: string;
+  validation?: { issues: string[]; missing_ranges: [string, string][]; missing_count: number };
   adjustment_mode?: string;
   calendar_estimated?: boolean;
   execution_mode?: 'venue' | 'normalized';

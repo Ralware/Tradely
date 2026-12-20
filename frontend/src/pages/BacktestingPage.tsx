@@ -93,6 +93,7 @@ export function BacktestingPage() {
   }, [strategyConfig]);
 
   const result = comparisons.at(-1) ?? null;
+  const [reproduction, setReproduction] = useState('');
   const [loading, setLoading] = useState(false);
   const [runningLabel, setRunningLabel] = useState('');
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
@@ -171,7 +172,7 @@ export function BacktestingPage() {
     };
 
     await loadExperiment(
-      `${instrument.symbol} � ${interval.toUpperCase()}`,
+      `${instrument.symbol} · ${interval.toUpperCase()}`,
       'Backtest failed',
       signal => backtestService.run(payload, signal),
       completed => {
@@ -183,6 +184,28 @@ export function BacktestingPage() {
         persist('experiments', saved);
       },
     );
+  }
+
+  async function reproduce(id: string) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setError(null);
+    setReproduction('');
+    setRunningLabel('reproduction');
+    setLoading(true);
+    try {
+      const check = await backtestService.reproduce(id, controller.signal);
+      if (!controller.signal.aborted) {
+        if (check.matches) setReproduction('All simulation fields match the saved result.');
+        else setError('Reproduction differs in ' + check.differences.join(', '));
+      }
+    } catch (caught) {
+      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Unable to reproduce.');
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
   }
 
   function reopen(id: string) {
@@ -204,6 +227,7 @@ export function BacktestingPage() {
     try {
       const completed = await load(controller.signal);
       if (controller.signal.aborted) return;
+      setReproduction('');
       remember?.(completed);
       setComparisons(items => [...items.slice(-1), completed]);
     } catch (caught) {
@@ -531,6 +555,16 @@ export function BacktestingPage() {
         </Card>
       ) : result ? (
         <div className="space-y-3">
+          {result.experiment_id && result.dataset_id && <div className="flex items-center gap-3 text-xs">
+            <button type="button" className="underline" disabled={loading}
+              onClick={() => void reproduce(result.experiment_id!)}>Reproduce from saved data</button>
+            <span role="status">{reproduction}</span>
+          </div>}
+          {result.validation?.issues.length ? <details className="text-xs">
+            <summary>Coverage issues · {result.validation.issues.join(', ')}</summary>
+            {result.validation.missing_ranges.map(([start, end]) =>
+              <div key={start}>{start} – {end}</div>)}
+          </details> : null}
           {result.data_quality_warning ? <Notice tone="warning">{result.data_quality_warning}</Notice> : null}
           <Card title={loading ? 'Previous backtest result' : 'Backtest result'}
             subtitle={`${result.symbol} · ${result.interval?.toUpperCase() ?? 'Interval unavailable'} · ${result.source} · ${result.cost_bps_per_side ? "Modeled costs" : "Zero costs"}`}>

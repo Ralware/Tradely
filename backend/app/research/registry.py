@@ -98,3 +98,22 @@ TREND = Strategy(
     ("SMA", "RSI", "ATR", "ADX", "Donchian", "RVOL"), required_warmup_bars, trend_decisions,
 )
 register(TREND)
+
+
+def research_variants() -> dict[str, dict]:
+    """Independent candidate parameters, with no claim of predictive performance."""
+    candidates = {
+        "A": (20, 10, "Baseline channel breakout"),
+        "B": (40, 20, "Longer channels may reduce turnover"),
+        "C": (15, 7, "Shorter channels may detect reversals sooner"),
+    }
+    return {
+        f"{TREND.id}/{interval}/{name}": dict(
+            strategy=TREND.id, version=TREND.version, interval=interval, hypothesis=hypothesis,
+            parameters=StrategyConfig(donchian_entry_period=entry, donchian_exit_period=exit_period),
+            data_quality_policy="strict_verified", trial_budget=1, qualification="untested",
+            validation="Chronological walk-forward and one untouched holdout",
+        )
+        for interval in ("1d", "4h", "1h")
+        for name, (entry, exit_period, hypothesis) in candidates.items()
+    }

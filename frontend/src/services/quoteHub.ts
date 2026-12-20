@@ -1,4 +1,4 @@
-import { validateQuote } from './financialResponse';
+import { validateFinancialResponse, validateQuote } from './financialResponse';
 import { buildApiUrl } from './api';
 import type { Market, Quote } from '../types/api';
 
@@ -50,20 +50,9 @@ export function resolveQuoteUpdate(current: Quote | undefined, candidate: Quote)
   if (!current) {
     return candidate;
   }
-  if (candidate.price === null && current.price !== null && !candidate.error) {
-    return null;
-  }
-  if (!isNewer(candidate, current)) {
-    // Same timestamp but fresher retrieval metadata: keep the price and update
-    // freshness/error fields without inventing a new valuation.
-    if (
-      timestamp(candidate.retrieved_at) > timestamp(current.retrieved_at) &&
-      candidate.price === current.price
-    ) {
-      return { ...current, ...candidate };
-    }
-    return null;
-  }
+  if (candidate.instrument_id !== current.instrument_id || (candidate.price === null && current.price !== null)) return null;
+  if (!isNewer(candidate, current)) return null;
+  if (timestamp(candidate.quote_time) === timestamp(current.quote_time) && candidate.price !== current.price) return null;
   return candidate;
 }
 
@@ -116,7 +105,10 @@ class QuoteHub {
       }
       this.ensureStream();
     }
+    let released = false;
     return () => {
+      if (released) return;
+      released = true;
       for (const instrument of retained) {
         const key = instrument.instrument_id;
         const entry = this.entries.get(key);
@@ -210,6 +202,7 @@ class QuoteHub {
       this.restQueued = true;
       return;
     }
+    const requested = new Map(this.entries);
     const force = this.queuedForce;
     this.queuedForce = false;
     this.restInflight = true;
@@ -222,15 +215,15 @@ class QuoteHub {
       if (!response.ok) {
         throw new Error(`Quote request failed: HTTP ${response.status}`);
       }
-      const payload = (await response.json()) as { quotes?: Quote[] };
+      const payload = (await response.json()) as { quotes: Quote[] };
+      if (controller.signal.aborted || controller !== this.restController) return;
+      validateFinancialResponse(QUOTES_PATH, payload, 'GET');
       let changed = false;
-      for (const quote of payload.quotes ?? []) {
+      for (const quote of payload.quotes) {
+        if (requested.get(quote.instrument_id) !== this.entries.get(quote.instrument_id)) continue;
         if (this.merge(quote)) {
           changed = true;
         }
-      }
-      if (force) {
-        this.queuedForce = false;
       }
       if (changed) {
         this.notify();
@@ -253,7 +246,8 @@ class QuoteHub {
   }
 
   private merge(quote: Quote): boolean {
-    if (!quote?.instrument_id) {
+    const entry = this.entries.get(quote.instrument_id);
+    if (!entry || (entry.ref.currency && entry.ref.currency !== quote.currency)) {
       return false;
     }
     const next = resolveQuoteUpdate(this.quotes.get(quote.instrument_id), quote);
@@ -308,8 +302,9 @@ class QuoteHub {
         if (this.eventSource === source) this.startPolling();
       }
     });
-    source.onopen = () => this.stopPolling();
+    source.onopen = () => { if (this.eventSource === source) this.stopPolling(); };
     source.onerror = () => {
+      if (this.eventSource !== source) return;
       // Native EventSource retries automatically. Keep a slow REST poll alive so
       // the UI still recovers if the stream endpoint is unavailable.
       this.startPolling();
@@ -356,6 +351,7 @@ class QuoteHub {
     this.stopPolling();
     this.restController?.abort();
     this.restController = null;
+    this.restQueued = this.queuedForce = false;
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;

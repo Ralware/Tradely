@@ -4,6 +4,8 @@ This index points to current user and engineering guidance. The source code, tes
 
 ## Current implementation
 
+- [Remediation and verification](verification/COMPREHENSIVE_REMEDIATION.md) · [Financial correctness](verification/FINANCIAL_CORRECTNESS.md) · [Security](verification/SECURITY_REMEDIATION.md) · [Benchmarks](verification/PERFORMANCE_REMEDIATION.md)
+
 - [Main cleanup checkpoint](verification/CODE_CLEANUP_REPORT.md) and [file inventory](verification/CODE_CLEANUP_FILE_INVENTORY.csv)
 
 - [API and persistence boundaries](architecture/README.md)

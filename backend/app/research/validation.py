@@ -6,6 +6,7 @@ from threading import Event
 import numpy as np
 import pandas as pd
 
+from app.research.coverage import validate_history
 from app.services.backtest import run_trend_breakout_backtest
 from app.services.strategy_config import StrategyConfig
 
@@ -52,6 +53,9 @@ def walk_forward(universe: dict[str, pd.DataFrame], plan: Plan, cancel: Event,
         closes = pd.to_datetime(frame.expected_close_at, utc=True)
         if closes.isna().any() or not closes.is_monotonic_increasing or (closes <= frame.index).any():
             raise ValueError("Invalid closing times")
+        if run is run_trend_breakout_backtest:
+            frame, _ = validate_history(frame, settings.get("market", "global"), settings.get("exchange"),
+                                        settings.get("interval", "1d"), None, closes.iloc[-1], 0, True)
         boundary = plan.train_end
         for fold in range(folds):
             if cancel.is_set():

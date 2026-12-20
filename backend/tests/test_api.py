@@ -165,11 +165,14 @@ def test_backtest_validates_risk_budget_before_fetching_data():
 
 def test_backtest_accepts_selected_intraday_interval_and_excludes_newest_candle(monkeypatch):
     instrument = app.state.db.resolve_instrument("MSFT", "global", exchange="NASDAQ")
-    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("2h"), periods=300, freq="2h")
-    close = pd.Series(100 + np.arange(300) * 0.1, index=index)
+    from app.research.coverage import windows
+    now = pd.Timestamp.now(tz="UTC")
+    bars = windows("global", "NASDAQ", "2h", now - pd.Timedelta(180, unit="D"), now)
+    index = bars.index[bars.closed <= now][-359:].append(bars.index[bars.closed > now][:1])
+    close = pd.Series(100 + np.arange(360) * 0.1, index=index)
     frame = pd.DataFrame({
         "open": close - 0.05, "high": close + 0.2, "low": close - 0.2,
-        "close": close, "volume": 1000 + np.arange(300),
+        "close": close, "volume": 1000 + np.arange(360),
     }, index=index)
     frame.attrs.update({"adjustment_status": "adjusted", "is_adjusted": True,
                         "adjustment_mode": "split_adjusted", "price_basis_status": "verified"})
@@ -490,7 +493,9 @@ def test_technicals_endpoint_classifies_existing_values_without_writing_signals(
 
 
 def test_global_equity_basis_and_adjusted_benchmark(monkeypatch):
-    index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor("D"), periods=260, freq="D")
+    from app.core.sessions import regular_session_schedule
+    sessions = regular_session_schedule("global", "NASDAQ")
+    index = sessions.index[sessions.close <= pd.Timestamp.now(tz="UTC")][-260:].tz_localize("UTC")
     frame = pd.DataFrame(dict(open=50., high=51., low=49., close=50., volume=200), index=index)
     frame.attrs.update(last_bar_confirmed=True, adjustment_status="adjusted", price_basis_status="verified")
     monkeypatch.setattr(app.state.market_service, "candles", lambda *a, **kw: (frame.copy(), "fixture"))
@@ -512,6 +517,9 @@ def test_global_equity_basis_and_adjusted_benchmark(monkeypatch):
     assert result["cost_bps_per_side"] == 0
     saved = client.get("/api/backtests/experiments/" + result["experiment_id"])
     assert saved.json() == result
+    frame["close"] = 999.
+    replay = client.post("/api/backtests/experiments/" + result["experiment_id"] + "/reproduce")
+    assert replay.json()["matches"], replay.text
     frame.attrs["price_basis_status"] = "incomplete"
     assert client.post(endpoint, json=payload).status_code == 409
 
@@ -613,3 +621,26 @@ def test_spot_statistics_reject_missing_time_and_cache_valid_observation(monkeyp
     assert stats["high"] == 101.5 and stats["low"] is None
     assert client.get(btc).json() == stats
     assert calls == ["BTCUSDT", "BTCUSDT"]
+
+
+def test_dated_strict_coverage_and_exploratory_replay(monkeypatch):
+    index = pd.date_range("2024", periods=260, freq="D", tz="UTC")
+    frame = pd.DataFrame(dict(open=100., high=101., low=99., close=100., volume=300.), index=index)
+    frame.attrs.update(last_bar_confirmed=True, adjustment_mode="raw", price_basis_status="verified")
+    payload = dict(instrument_id="crypto:BINANCE:BTCUSDT", evaluation_start=str(index[220].date()),
+                   evaluation_end=str(index[-1].date()))
+    endpoint = "/api/backtests/trend-breakout"
+    monkeypatch.setattr(app.state.market_service, "candles", lambda *a, **kw: (frame.copy(), "fixture"))
+    verified = client.post(endpoint, json=payload)
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["validation"]["status"] == "verified"
+    frame.drop(index[[222, 259]], inplace=True)
+    blocked = client.post(endpoint, json=payload)
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"]["validation"]["missing_count"] == 2
+    result = client.post(endpoint, json={**payload, "data_quality_policy": "exploratory_unverified"}).json()
+    assert result["validation"]["missing_count"] == 2
+    assert len(result["validation"]["missing_ranges"]) == 2
+    assert "incomplete" in result["data_quality_warning"]
+    assert result["effective_end"] == index[-1].isoformat()
+    assert client.post("/api/backtests/experiments/" + result["experiment_id"] + "/reproduce").json()["matches"]

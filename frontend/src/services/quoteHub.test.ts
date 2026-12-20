@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Quote } from '../types/api';
+import { validateFinancialResponse, validateQuote } from './financialResponse';
 import { quoteHub, resolveQuoteUpdate } from './quoteHub';
 
 function quote(overrides: Partial<Quote> = {}): Quote {
@@ -111,6 +112,54 @@ it('releases the visibility handler only after the last quote consumer leaves', 
     expect(addEventListener).toHaveBeenCalledTimes(2);
     expect(removeEventListener).toHaveBeenCalledTimes(2);
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('rejects malformed prices, identities and times on both transports', () => {
+  for (const change of [{ price: NaN }, { volume: -1 }, { symbol: 'ETH' }, { retrieved_at: 'bad' }]) {
+    const row = quote(change);
+    expect(() => validateQuote(row)).toThrow();
+    expect(() => validateFinancialResponse('/api/market/quotes', { quotes: [quote(), row] }, 'GET')).toThrow();
+  }
+});
+
+it('does not replace a tick with a conflicting price or regress its observation time', () => {
+  const retrieved_at = '2026-01-02T00:00:00Z';
+  expect(resolveQuoteUpdate(quote(), quote({ price: 102, retrieved_at }))).toBeNull();
+  expect(resolveQuoteUpdate(quote(), quote({ quote_time: '2025-12-31T23:59:59Z', retrieved_at }))).toBeNull();
+});
+
+it('keeps a second forced refresh and rejects the whole malformed first batch', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const pending: Array<(value: Response) => void> = [];
+  const fetch = vi.fn((url: string) => new Promise<Response>(resolve => {
+    expect(url).toContain('force=true');
+    pending.push(resolve);
+  }));
+  vi.stubGlobal('fetch', fetch);
+  const row = quote();
+  const release = quoteHub.retain([row]);
+  try {
+    quoteHub.refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    quoteHub.refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    pending[0](Response.json({ quotes: [row, quote({ price: -1 })] }));
+    await vi.advanceTimersByTimeAsync(5);
+    expect(quoteHub.get(row.instrument_id)).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toContain('force=true');
+    release();
+    pending[1](Response.json({ quotes: [row] }));
+    await vi.advanceTimersByTimeAsync(5);
+    expect(quoteHub.get(row.instrument_id)).toBeUndefined();
+  } finally {
+    release();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

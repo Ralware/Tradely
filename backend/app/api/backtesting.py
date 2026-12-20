@@ -9,16 +9,16 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.api.shared import (
     _is_adjusted,
-    _is_stale,
     _market_target,
 )
 from app.core.models import (
     BacktestRequest,
 )
 from app.providers.base import ProviderError, get_adjustment_status
-from app.research.experiments import archive, reopen
+from app.research.coverage import CoverageError, validate_history
+from app.research.experiments import archive, reopen, reproduce, simulate
 from app.research.registry import TREND
-from app.services.backtest import run_trend_breakout_backtest, warmup_calendar_days
+from app.services.backtest import warmup_calendar_days
 from app.services.observations import observations
 from app.services.technical_rating_cache import SnapshotCalculationCache
 from app.services.tv_technical_rating import (
@@ -64,11 +64,6 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
         )
         if frame.empty:
             raise HTTPException(status_code=422, detail="No market observations are available.")
-        if evaluation_end is None and _is_stale(frame, market, payload.interval):
-            raise HTTPException(
-                status_code=409,
-                detail="Backtest refused: the latest candle is stale for this market. Refresh data before evaluating results.",
-            )
         # Persisted production series contain confirmed bars only. Legacy
         # inputs must explicitly confirm the last observation.
         confirmed = frame.attrs.get("last_bar_confirmed") is True
@@ -81,7 +76,7 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
             raise HTTPException(status_code=422, detail="No completed candles are available for this timeframe.")
         adjustment_status = get_adjustment_status(frame)
         mode = frame.attrs.get("adjustment_mode", "unknown")
-        verified = (adjustment_status == "adjusted" and mode in ("split_adjusted", "total_return")
+        verified = (adjustment_status == "adjusted" and mode == "split_adjusted"
                     and frame.attrs.get("price_basis_status") == "verified")
         if payload.venue_rules or payload.rule_windows:
             constraints = [w.rules for w in payload.rule_windows]
@@ -91,22 +86,28 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                 raise HTTPException(status_code=422, detail="Trading assumptions belong to another instrument.")
             if market != "crypto" or mode not in ("raw", "unadjusted") or frame.attrs.get("price_basis_status") != "verified":
                 raise HTTPException(status_code=409, detail="Venue simulation requires verified raw execution prices.")
+        if market == "crypto" and payload.data_quality_policy == "strict_verified" and (
+                mode not in ("raw", "unadjusted") or frame.attrs.get("price_basis_status") != "verified"):
+            raise HTTPException(409, "Strict crypto simulation requires verified raw prices")
         if market != "crypto" and not verified and payload.data_quality_policy == "strict_verified":
             detail = ("Backtest refused: historical corporate-action adjustment status could not be verified."
                       if adjustment_status != "unadjusted" else
                       "Backtest refused: equity history is known to be unadjusted.")
             raise HTTPException(status_code=409, detail=detail)
-        if evaluation_start is not None and frame.attrs.get("history_truncated") and frame.index[0] > evaluation_start:
-            raise HTTPException(status_code=409, detail="Provider history does not cover the requested evaluation start.")
+        strict = payload.data_quality_policy == "strict_verified"
+        now = pd.Timestamp.now(tz="UTC")
+        try:
+            frame, validation = validate_history(
+                frame, market, exchange, payload.interval, evaluation_start,
+                min(now, evaluation_end) if evaluation_end is not None else now,
+                TREND.warmup(payload.strategy_config), strict,
+            )
+        except CoverageError as exc:
+            raise HTTPException(409, {"code": "incomplete_history", "message": str(exc),
+                                      "validation": exc.report}) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         execution, signals, ends = observations(frame, payload.interval, market)
-        if evaluation_end is not None:
-            # Filter every close, including providers that ignored the requested cutoff.
-            keep = ends <= evaluation_end
-            execution, ends = execution.loc[keep], ends[keep]
-            signals = signals.loc[signals.index.isin(execution.index)]
-            frame = frame.loc[frame.index.isin(execution.index)]
-        if execution.empty:
-            raise HTTPException(status_code=422, detail="There are no completed candles in the requested range.")
         fingerprint = ohlcv_fingerprint(execution)
         availability = hashlib.sha256(ends.as_unit("ns").asi8.tobytes()
                                       + execution.index.isin(signals.index).tobytes()).hexdigest()
@@ -117,23 +118,13 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                len(frame), str(frame.index.dtype), evaluation_start, evaluation_end)
         result, cache_hit = backtest_cache.get_or_compute(
             key=key, scope=instrument["instrument_id"], ttl_seconds=600,
-            compute=lambda: run_trend_breakout_backtest(
-                frame, venue_rules=payload.venue_rules, rule_windows=tuple(payload.rule_windows),
-                initial_capital=payload.initial_capital, risk_fraction=payload.risk_fraction,
-                cost_bps_per_side=(payload.commission_bps_per_side if payload.commission_bps_per_side is not None else payload.cost_bps_per_side) + payload.slippage_bps_per_side,
-                slippage_bps_per_side=payload.slippage_bps_per_side,
-                max_position_fraction=payload.max_position_fraction,
-                market=market,
-                exchange=exchange,
-                interval=payload.interval,
-                direction_mode=payload.direction_mode,
-                strategy_config=payload.strategy_config,
-                evaluation_start=evaluation_start,
-            ),
+            compute=lambda: simulate(frame, payload, market, exchange, evaluation_start),
         )
     except HTTPException:
         raise
-    except (ProviderError, ValueError) as exc:
+    except ProviderError as exc:
+        raise HTTPException(422, "Market provider could not supply the requested history") from exc
+    except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     result.update({"cache_hit": cache_hit, "fingerprint": fingerprint, "availability_digest": availability,
                    "requested_days": payload.days, "requested_evaluation_start": payload.model_dump(mode="json")["evaluation_start"],
@@ -161,13 +152,19 @@ def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[
                        "cost_bps_per_side": result["cost_bps_per_side"],
                        "commission_bps_per_side": payload.commission_bps_per_side if payload.commission_bps_per_side is not None else payload.cost_bps_per_side,
                        "slippage_bps_per_side": payload.slippage_bps_per_side}})
+    result["validation"] = validation
+    if not strict:
+        result["data_quality_warning"] = (
+            (result["data_quality_warning"] or "Exploratory result.") +
+            f" {validation['missing_count']} missing observations. Execution and risk statistics may be incomplete."
+        )
     result["dataset_policy"] = {field: frame.attrs.get(field) for field in (
         "provider_id", "provider_symbol", "session_policy", "action_basis_revision",
         "aggregation_version", "price_basis_status", "price_basis_warning",
     )}
     try:
-        result["experiment_id"] = archive(request.app.state.db.file_path, result, payload.model_dump(mode="json"))
-    except OSError as exc:
+        result["experiment_id"] = archive(request.app.state.db.file_path, result, payload.model_dump(mode="json"), frame)
+    except (OSError, ValueError, EOFError) as exc:
         raise HTTPException(503, "Could not save research record. Check local storage.") from exc
     return result
 
@@ -180,3 +177,13 @@ def read_experiment(request: Request, identity: str) -> dict:
         raise HTTPException(404, "Experiment not found") from exc
     except (OSError, EOFError, ValueError) as exc:
         raise HTTPException(422, "Invalid or damaged experiment") from exc
+
+
+@router.post("/backtests/experiments/{identity}/reproduce")
+def reproduce_experiment(request: Request, identity: str) -> dict:
+    try:
+        return reproduce(request.app.state.db.file_path, identity)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Experiment or input dataset missing") from exc
+    except (OSError, EOFError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(409, "Original inputs or compatible engine unavailable") from exc

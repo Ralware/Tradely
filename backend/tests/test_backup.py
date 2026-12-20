@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -119,7 +120,7 @@ def _create(manager: BackupManager, **kwargs):
 # 1. Selective export -------------------------------------------------------
 def test_export_contains_only_essential_tables(tmp_path):
     db, _ = _manager(tmp_path)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         data = export_essential(connection)
     assert set(data) == set(ESSENTIAL_TABLE_NAMES)
     assert not (set(data) & set(REGENERABLE_TABLES))
@@ -142,7 +143,7 @@ def test_backup_is_gzip_compressed_json(tmp_path):
 # 3. Checksum ---------------------------------------------------------------
 def test_checksum_detects_tampering(tmp_path):
     db, _ = _manager(tmp_path)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         data = export_essential(connection)
     envelope = build_envelope(data, schema_version=SCHEMA_VERSION)
     envelope["data"]["watchlist"][0]["symbol"] = "EVIL"
@@ -168,7 +169,7 @@ def test_restore_into_fresh_database(tmp_path):
 # 5. Decimal precision ------------------------------------------------------
 def test_financial_values_round_trip_without_float_noise(tmp_path):
     db, manager = _manager(tmp_path)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         data = export_essential(connection)
     row = data["holding_transactions"][0]
     assert isinstance(row["quantity"], str)
@@ -205,7 +206,7 @@ def test_restore_preserves_instrument_links_and_rejects_missing_tables(tmp_path)
 # 7. Schema compatibility ---------------------------------------------------
 def test_newer_schema_is_rejected_and_older_is_accepted(tmp_path):
     db, _ = _manager(tmp_path)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         data = export_essential(connection)
     newer = build_envelope(data, schema_version=SCHEMA_VERSION + 1)
     with pytest.raises(BackupSchemaError):
@@ -284,12 +285,12 @@ def test_retention_keeps_newest_and_never_deletes_the_only_valid_backup(tmp_path
 # 13. Data preservation -----------------------------------------------------
 def test_all_essential_fields_survive_round_trip(tmp_path):
     db, manager = _manager(tmp_path)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         before = export_essential(connection)
     result = _create(manager)
     target = Database(tmp_path / "restored.sqlite3")
     restore_file(target, result.path)
-    with target.connect() as connection:
+    with closing(target.connect()) as connection, connection:
         after = export_essential(connection)
     assert after == before
 
@@ -333,7 +334,7 @@ def test_snapshot_retention_keeps_newest_and_reports_released_payload(tmp_path):
     report = prune_analytics_snapshots(db, keep_per_series=1)
     assert report.snapshots_deleted == 1
     assert report.payload_bytes_released == 1024
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         remaining = [row[0] for row in connection.execute("SELECT snapshot_id FROM market_analytics_snapshots")]
     assert remaining == ["new"]
     stats = snapshot_storage_stats(db)
@@ -342,7 +343,7 @@ def test_snapshot_retention_keeps_newest_and_reports_released_payload(tmp_path):
 
 def test_duplicate_candle_report_distinguishes_variants(tmp_path):
     db = Database(tmp_path / "candles.sqlite3")
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         row = (
             "global:NASDAQ:MSFT", "1d", NOW, 1.0, 2.0, 0.5, 1.5, 100.0,
             "tradingview", "adjusted", NOW,
@@ -430,7 +431,7 @@ def test_distinct_keyed_and_identical_legacy_rows_survive_repeated_restore(tmp_p
     from app.backup.restore import restore_backup
 
     db, _ = _manager(tmp_path)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         data = export_essential(connection)
     row = data["holding_transactions"][0]
     data["holding_transactions"] = [
@@ -511,7 +512,8 @@ def test_backup_http_boundaries(monkeypatch, tmp_path):
 
     for problem, code in [(BackupBusy, 409), (BackupLimitExceeded, 413), (BackupError, 400)]:
         monkeypatch.setattr(manager, "create", fail(problem))
-        assert send("create").status_code == code
+        response = send("create")
+        assert response.status_code == code and "fixture" not in response.text
     for method in ["restore", "prune"]:
         monkeypatch.setattr(manager, method, fail(BackupBusy))
         assert send(method, path=str(damaged), confirm=True).status_code == 409

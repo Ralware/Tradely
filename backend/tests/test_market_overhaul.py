@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -112,7 +113,7 @@ def test_series_reuses_history_across_ranges_concurrency_restart_and_failure(tmp
     warm, _ = restarted.candles("BTCUSDT", days=60, **identity)
     assert unavailable.metrics()["requests"] == 0
     pd.testing.assert_frame_equal(warm, extended)
-    with restarted.repository.db.connect() as connection:
+    with closing(restarted.repository.db.connect()) as connection, connection:
         connection.execute("UPDATE market_series SET last_success='2000-01-01T00:00:00+00:00'")
     preserved, _ = restarted.candles("BTCUSDT", days=60, refresh_latest=True, **identity)
     assert unavailable.metrics()["requests"] == 1
@@ -186,7 +187,7 @@ def test_stream_updates_cumulative_volume_and_only_persists_confirmed_bars(tmp_p
     stream.ingest("BTCUSDT", "1m", event(20, close="101"))
     assert service.forming(key)["close"] == 108
     assert service.forming(key)["volume"] == 22
-    with service.repository.db.connect() as connection:
+    with closing(service.repository.db.connect()) as connection, connection:
         assert connection.execute("SELECT count(*) FROM market_candles").fetchone()[0] == 0
     assert not stream.ingest("BTCUSDT", "1m", event(30, final=True))
     for _ in range(2):
@@ -353,7 +354,7 @@ def test_worker_repairs_durable_gap_only_after_observation_is_returned(tmp_path,
     responses = iter((original.iloc[:0], original.iloc[1:2]))
     monkeypatch.setattr(service.binance, "fetch_candles", lambda *_, **__: next(responses))
     for expected in ({"pending": 1}, {"repaired": 1}):
-        with service.repository.db.connect() as con:
+        with closing(service.repository.db.connect()) as con, con:
             con.execute("UPDATE market_gap_repairs SET retry_at=0")
         _, _ = service.candles("BTCUSDT", market="crypto", exchange="BINANCE", days=3,
                                full_history=False, refresh_latest=True)
@@ -374,7 +375,7 @@ def test_expired_yahoo_gap_is_retired_and_holiday_is_not_missing(tmp_path):
     service.repository.merge(series["id"], frame.iloc[:0], source="Yahoo Finance", coverage=(left, right),
                              issues=((left, left + 300_000, "missing_observations", 1),))
     # Use a gap outside the represented rows so the ingest cannot repair it immediately.
-    with service.repository.db.connect() as con:
+    with closing(service.repository.db.connect()) as con, con:
         con.execute("UPDATE market_gap_repairs SET status='pending'")
     assert not service.repository.due_repairs(series["id"], left, right, right + 200_000, left + 300_000)
     assert service.repository.repair_status(series["id"]) == {"unavailable": 1}
@@ -465,7 +466,7 @@ def test_yahoo_split_revision_refreshes_older_daily_prices_without_double_adjust
     before, _ = service.candles("AAPL", **kwargs)
     assert before.close.iloc[0] == 100
     split = True
-    with service.repository.db.connect() as connection:
+    with closing(service.repository.db.connect()) as connection, connection:
         connection.execute(
             """UPDATE market_series SET last_success='2000-01-01T00:00:00+00:00',
                availability_start=NULL""",

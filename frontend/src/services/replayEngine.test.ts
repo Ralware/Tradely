@@ -56,6 +56,11 @@ describe('completed-bar replay', () => {
     state = replayReducer(state, { type: 'start', index: 2 });
     if (!isReplaySession(state)) throw new Error('Expected a replay session');
     const higher = freezeTimeline([bar(0, 120), bar(120, 120, 50), bar(240, 120)], basis, state.ceiling);
+    for (const invalid of [
+      freezeTimeline([bar(0, 120)], { ...basis, provider_symbol: 'OTHER' }),
+      freezeTimeline([bar(0, 120)], { ...basis, action_basis_revision: 999 }),
+      freezeTimeline([bar(0, 120), bar(120, 240)], basis),
+    ]) expect(replayReducer(state, { type: 'switch', timeline: invalid })).toBe(state);
     const next = replayReducer(state, { type: 'switch', timeline: higher });
     expect(next).toMatchObject({ phase: 'REPLAY_PAUSED', cursor: 0, instant: state.instant });
     expect(higher.prefix(0).map(row => row.close)).toEqual([10]);

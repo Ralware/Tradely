@@ -97,7 +97,9 @@ def forbidden_reason(path: str) -> str | None:
         return "archive or bundle"
     if name.startswith("tmp_") and name.endswith(".py"):
         return "generated one-off script"
-    if "research" in parents and name.endswith((".csv", ".jsonl")):
+    if (name.endswith((".parquet", ".feather", ".jsonl", ".research-bundle"))
+            or "exports" in parents
+            or ("research" in parents and (name.endswith(".csv") or {"results", "data", "checkpoints"} & set(parents)))):
         return "large research dataset"
     if name.endswith((".tmp", ".bak", ".backup", "~", ".swp", ".part")):
         return "temporary or backup artifact"

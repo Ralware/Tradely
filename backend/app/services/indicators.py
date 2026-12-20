@@ -221,6 +221,22 @@ def _stochastic_from_rsi(rsi_values: pd.Series, stoch_period: int) -> pd.Series:
     return 100 * (rsi_values - lowest) / (highest - lowest).replace(0, np.nan)
 
 
+def trend_indicators(frame: pd.DataFrame, *, strategy_config: StrategyConfig | None = None) -> pd.DataFrame:
+    """Compute only inputs consumed by the trend registry, using the shared formulas."""
+    config = strategy_config or StrategyConfig()
+    data = validate_ohlcv(frame)
+    for period in (config.sma_fast_period, config.sma_slow_period):
+        data[f"sma_{period}"] = sma(data.close, period)
+    data[f"rsi_{config.rsi_period}"] = rsi(data.close, config.rsi_period)
+    data[f"atr_{config.atr_period}"] = atr(data, config.atr_period)
+    data["adx"] = adx(data, config.adx_period)["adx"]
+    data[f"rvol_{config.rvol_period}"] = relative_volume(data.volume, config.rvol_period)
+    for period in dict.fromkeys((config.donchian_entry_period, config.donchian_exit_period)):
+        for key, values in donchian(data, period).items():
+            data[key] = values
+    return data
+
+
 def compute_indicators(frame: pd.DataFrame, *, strategy_config: StrategyConfig | None = None) -> pd.DataFrame:
     data = validate_ohlcv(frame)
     result = data.copy()

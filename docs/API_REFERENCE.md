@@ -11,3 +11,9 @@ The API schema served by the running application is authoritative. Route names a
 `POST /api/backtests/trend-breakout` defaults to zero fees and slippage and normalized fractional quantities. The legacy cost field supplies commission when an explicit commission is absent. The client can request `execution_mode=venue` with `venue_rules` matching the canonical instrument ID. Missing rules or mismatched identities return 422. Incompatible price bases return 409. Rejected setups are listed in `rejected_entries`. See [methodology](BACKTESTING_METHODOLOGY.md).
 
 Successful responses include an experiment ID, policy and availability metadata, effective range, execution assumptions and trade diagnostics. `GET /api/backtests/experiments/{identity}` retrieves the original result. A missing digest returns 404. Invalid or damaged records return 422.
+
+## Research verification
+
+Strict mode is the default. An incomplete range can return HTTP 409 with detail.code set to incomplete_history and detail.validation containing the calendar, cutoff, issues, missing_count, missing_ranges (half-open UTC windows), partial_count and warm-up counts. Other input refusals can return a text detail. Explicit exploratory_unverified results include validation and a warning. The trade fields exit_time and holding_hours can be null. Use exit_precision, exit_observation, exit_earliest and exit_latest. Initial equity uses the first execution open and subsequent marks use close times.
+
+POST /api/backtests/experiments/{identity}/reproduce uses local inputs and returns experiment_id, dataset_id, matches and differences. Missing objects return 404. Incompatible or legacy records return 409. GET remains available for legacy results. An experiment_id identifies the stored manifest including run metadata. result_id excludes response timing, validation and cache status. dataset_id addresses the preserved simulation frame and provenance.

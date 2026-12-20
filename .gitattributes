@@ -1,8 +1,15 @@
 run.sh text eol=lf
 .githooks/* text eol=lf
 frontend/index.html text eol=lf
+frontend/public/licenses/*.txt text eol=lf
+frontend/dist/licenses/*.txt text eol=lf
+frontend/public/manus-routes.json text eol=lf
+frontend/dist/manus-routes.json text eol=lf
 frontend/dist/index.html text eol=lf
+frontend/dist/preferences.html text eol=lf
+frontend/preferences.html text eol=lf
 frontend/dist/assets/*.css text eol=lf
+frontend/dist/assets/*.js text eol=lf
 requirements.txt text eol=lf
 
 *.gz binary

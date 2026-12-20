@@ -55,6 +55,12 @@ def site(tmp_path_factory, write_window):
             freq = {"1m": "min", "1h": "h", "2h": "2h", "4h": "4h", "1wk": "7D", "1mo": "30D"}.get(kwargs.get("interval"), "D")
             index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor(freq) - pd.tseries.frequencies.to_offset(freq),
                                   periods=n, freq=freq)
+            if symbol == "AAPL" and kwargs.get("full_history") and kwargs["interval"] in ("1d", "2h"):
+                from app.research.coverage import windows
+                now = pd.Timestamp.now(tz="UTC")
+                n = 360
+                bars = windows("global", "NASDAQ", kwargs["interval"], now - pd.Timedelta(days=600), now)
+                index = bars.index[bars.closed <= now][-n:]
             price = 100 + np.arange(n) * 0.1 + np.sin(np.arange(n))
             frame = pd.DataFrame({"open": price, "high": price + 2, "low": price - 2,
                                   "close": price + 1, "volume": 2000.0}, index=index)

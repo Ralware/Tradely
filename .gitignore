@@ -82,6 +82,15 @@ portfolio_exports/
 *.sqlite3-*
 *.sqlite3.*
 *.sqlite
+*.sqlite.*
+*.db.*
+*.sqlite[0-9]*
+*.research-bundle
+*.parquet
+*.feather
+*.jsonl
+research/results/
+research/checkpoints/
 *.sqlite-*
 *.db
 *.db-*

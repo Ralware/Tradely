@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import numpy as np
 import pandas as pd
@@ -29,7 +30,7 @@ class FrameMarket:
 
 def test_migration_creates_additive_analytics_tables(tmp_path):
     db = Database(tmp_path / "tradely.sqlite3")
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         indexes = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='index'")}
         version = connection.execute("PRAGMA user_version").fetchone()[0]
@@ -44,7 +45,7 @@ def test_job_enqueue_is_idempotent_for_an_active_identity(tmp_path):
     first = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="INITIAL_COMPUTATION")
     second = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="INITIAL_COMPUTATION")
     assert first == second
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         assert connection.execute("SELECT COUNT(*) FROM analytics_jobs").fetchone()[0] == 1
 
 
@@ -53,7 +54,7 @@ def test_active_jobs_deduplicate_across_job_types(tmp_path):
     first = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="WATCHLIST_PREFETCH")
     second = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="FULL_REFRESH")
     assert first == second
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         assert connection.execute("SELECT COUNT(*) FROM analytics_jobs").fetchone()[0] == 1
 
 
@@ -62,7 +63,7 @@ def test_explicit_refresh_promotes_an_active_prefetch_without_duplicating_it(tmp
     first = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="WATCHLIST_PREFETCH")
     second = engine.enqueue("global:NASDAQ:MSFT", "1d", priority=100, job_type="FULL_REFRESH")
     assert first == second
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         row = connection.execute(
             "SELECT job_type,priority FROM analytics_jobs WHERE job_id=?", (first,)
         ).fetchone()
@@ -75,7 +76,7 @@ def test_explicit_refresh_returns_existing_full_refresh_after_promotion_conflict
     engine = AnalyticsPrecompute(Database(tmp_path / "promotion-conflict.sqlite3"), NoMarketCalls())
     ordinary_id = engine.enqueue("global:NASDAQ:MSFT", "1d", job_type="WATCHLIST_PREFETCH")
     full_refresh_id = "existing-full-refresh"
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         connection.execute(
             "UPDATE analytics_jobs SET created_at=? WHERE job_id=?",
             ("2000-01-01T00:00:00+00:00", ordinary_id),
@@ -93,7 +94,7 @@ def test_explicit_refresh_returns_existing_full_refresh_after_promotion_conflict
     )
 
     assert returned_id == full_refresh_id
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         rows = connection.execute(
             "SELECT job_id,job_type FROM analytics_jobs ORDER BY created_at"
         ).fetchall()
@@ -113,7 +114,7 @@ def test_explicit_refresh_still_runs_when_an_ordinary_job_is_already_running(tmp
         "global:NASDAQ:MSFT", "1d", priority=100, job_type="FULL_REFRESH"
     )
 
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         rows = connection.execute(
             "SELECT job_id,job_type,status FROM analytics_jobs ORDER BY created_at"
         ).fetchall()
@@ -153,11 +154,11 @@ def test_expired_worker_lease_is_reclaimed(tmp_path):
     job_id = engine.enqueue("global:NASDAQ:MSFT", "1d")
     first = engine._claim()
     assert first and first["job_id"] == job_id
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         connection.execute("UPDATE analytics_jobs SET lease_until='2000-01-01T00:00:00+00:00' WHERE job_id=?", (job_id,))
     second = engine._claim()
     assert second and second["job_id"] == job_id
-    with engine.db.connect() as connection:
+    with closing(engine.db.connect()) as connection, connection:
         row = connection.execute("SELECT status,attempts FROM analytics_jobs WHERE job_id=?", (job_id,)).fetchone()
     assert row["status"] == "RUNNING"
     assert row["attempts"] == 2
@@ -192,7 +193,7 @@ def test_worker_publishes_coherent_market_indicators_and_ratings(tmp_path):
     assert snapshot["fingerprint"] == snapshot["analysis"]["fingerprint"]
     assert len(snapshot["analysis"]["candles"]) == 260
     assert snapshot["indicator_series"]["fingerprint"] == snapshot["technical_ratings"]["fingerprint"] == snapshot["fingerprint"]
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         assert connection.execute("SELECT COUNT(*) FROM market_bars").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM market_analytics_snapshots WHERE status='READY'").fetchone()[0] == 1
 
@@ -273,7 +274,7 @@ def test_search_miss_is_computed_persisted_and_reused_without_a_second_fetch(tmp
     assert market.calls == 1
     assert db.get_watchlist() == []
     assert engine.get_snapshot(instrument.instrument_id, "1d") is not None
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         assert connection.execute("SELECT COUNT(*) FROM market_analytics_snapshots").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM analytics_jobs").fetchone()[0] == 0
 
@@ -348,7 +349,7 @@ def test_watchlist_promotion_reuses_valid_data_and_restart_reconciles_only_missi
 
     registration = engine.register_watchlist_instrument(instrument.instrument_id)
     duplicate = engine.register_watchlist_instrument(instrument.instrument_id)
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         jobs = connection.execute(
             "SELECT interval,status FROM analytics_jobs WHERE instrument_id=?",
             (instrument.instrument_id,),
@@ -382,7 +383,7 @@ def test_removing_watchlist_cancels_queued_prefetch_but_retains_snapshot(tmp_pat
     cancelled = engine.cancel_watchlist_jobs(instrument.instrument_id)
     assert cancelled > 0
     assert engine.get_snapshot(instrument.instrument_id, "1d") is not None
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         assert connection.execute(
             "SELECT COUNT(*) FROM analytics_jobs WHERE status='QUEUED' AND instrument_id=?",
             (instrument.instrument_id,),
@@ -398,7 +399,7 @@ def test_incomplete_snapshot_is_not_ready_and_failed_refresh_preserves_last_good
     good = engine.get_snapshot(instrument.instrument_id, "1d")
     assert good is not None
 
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         incomplete = dict(good)
         incomplete["indicator_series"] = {**good["indicator_series"], "fingerprint": "other-series"}
         blob, checksum = encode_snapshot(incomplete)
@@ -410,7 +411,7 @@ def test_incomplete_snapshot_is_not_ready_and_failed_refresh_preserves_last_good
     market.frame.loc[market.frame.index[-1], "close"] = np.nan
     with pytest.raises(ValueError, match="missing values"):
         engine._compute_and_publish(instrument.instrument_id, "1d")
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         assert connection.execute("SELECT COUNT(*) FROM market_analytics_snapshots WHERE status='READY'").fetchone()[0] == 1
 
 
@@ -484,7 +485,7 @@ def test_snapshot_republication_is_idempotent_and_preserves_price_basis(tmp_path
     engine._compute_and_publish(instrument.instrument_id, "1d")
     original = engine.get_snapshot(instrument.instrument_id, "1d")
     engine._compute_and_publish(instrument.instrument_id, "1d")
-    with db.connect() as conn:
+    with closing(db.connect()) as conn, conn:
         assert conn.execute("SELECT COUNT(*) FROM market_analytics_snapshots").fetchone()[0] == 1
     market.frame.attrs["adjustment_status"] = "unknown"
     engine._compute_and_publish(instrument.instrument_id, "1d")
@@ -505,7 +506,7 @@ def test_truncated_latest_snapshot_falls_back_to_previous_complete_revision(tmp_
     engine._compute_and_publish(identity, "1d")
     latest = engine.get_snapshot(identity, "1d")
     assert latest["snapshot_id"] != previous["snapshot_id"]
-    with db.connect() as conn:
+    with closing(db.connect()) as conn, conn:
         conn.execute("UPDATE market_analytics_snapshots SET payload=substr(payload,1,30) "
                      "WHERE snapshot_id=?", (latest["snapshot_id"],))
     assert engine.get_snapshot(identity, "1d") == previous

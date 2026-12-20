@@ -11,7 +11,8 @@ import numpy as np
 import pandas as pd
 
 from app.core.timeframes import INTERVAL_SECONDS
-from app.research.experiments import source_digest
+from app.research.coverage import validate_history
+from app.research.experiments import dataset, load, restore_frame, source_digest, store
 from app.research.registry import TREND
 from app.research.validation import Plan, walk_forward
 from app.services.backtest import run_trend_breakout_backtest
@@ -29,6 +30,31 @@ def _dataset(frame: pd.DataFrame) -> str:
     return digest.hexdigest()
 
 
+def study_inputs(directory: Path, identity: str) -> dict[str, pd.DataFrame]:
+    """Verify the stored study and reconstruct its exact simulation universe."""
+    import re
+
+    if not re.fullmatch("[0-9a-f]{64}", identity):
+        raise ValueError("Invalid study ID")
+    path = directory / (identity + ".sqlite3")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        manifest = db.execute("SELECT manifest FROM plan WHERE id=1").fetchone()[0]
+    if hashlib.sha256(manifest.encode()).hexdigest() != identity:
+        raise ValueError("Study identity mismatch")
+    plan = json.loads(manifest)
+    if not plan.get("inputs"):
+        raise ValueError("Legacy study lacks stored inputs")
+    frames = {}
+    for instrument, key in plan["inputs"].items():
+        snapshot = load(directory / "inputs", key)
+        frame = restore_frame(snapshot)
+        frame.attrs.update(snapshot["metadata"])
+        if _dataset(frame) != plan["datasets"][instrument]:
+            raise ValueError("Study input mismatch")
+        frames[instrument] = frame
+    return frames
+
+
 def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names: tuple[str, ...],
           cancel: Event, *, interval: str = "1d", market: str = "crypto",
           exchange: str | None = None, cost_bps_per_side: float = 0) -> Iterator[dict]:
@@ -40,7 +66,9 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
         raise ValueError("Duplicate name or variant")
     frames = {key: universe[key].copy(deep=True) for key in sorted(universe)}
     width = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
-    for frame in frames.values():
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    inputs = {}
+    for instrument, frame in frames.items():
         if frame.empty or "expected_close_at" not in frame or frame.index.tz is None:
             raise ValueError("Missing dated input")
         closes = pd.to_datetime(frame.expected_close_at, utc=True)
@@ -48,7 +76,23 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
         if (duration.max() > width or (market == "crypto" and not duration.eq(width).all())
                 or not (frame.index >= plan.holdout).any() or not (closes <= plan.train_end).any()):
             raise ValueError("Timeframe mismatch or empty training/holdout window")
-    manifest = dict(strategy=TREND.id, version=TREND.version, engine=source_digest(),
+        checked, _ = validate_history(frame, market, exchange, interval, None, closes.iloc[-1], 0, True)
+        if len(checked) != len(frame):
+            raise ValueError("Study requires a fully confirmed input frame")
+        if market != "crypto" and (frame.attrs.get("price_basis_status") != "verified"
+                                   or frame.attrs.get("adjustment_mode") != "split_adjusted"):
+            raise ValueError("Verified split-adjusted equity history required")
+        snapshot = dataset(checked, dict(instrument=instrument, interval=interval,
+                                         dataset_revision=frame.attrs.get("dataset_revision"),
+                                         adjustment_mode=frame.attrs.get("adjustment_mode")))
+        snapshot["metadata"] = {k: frame.attrs.get(k) for k in (
+            "provider_id", "provider_symbol", "session_policy", "aggregation_version",
+            "price_basis_status", "adjustment_mode", "action_basis_revision", "dataset_revision",
+        ) if k in frame.attrs}
+        inputs[instrument] = store(directory / "inputs", snapshot)
+        frames[instrument] = restore_frame(snapshot)
+        frames[instrument].attrs.update(snapshot["metadata"])
+    manifest = dict(inputs=inputs, selection_metric="net_return_pct", strategy=TREND.id, version=TREND.version, engine=source_digest(),
                     pandas=pd.__version__, numpy=np.__version__, interval=interval, exchange=exchange,
                     market=market, cost_bps_per_side=cost_bps_per_side,
                     datasets={key: _dataset(frame) for key, frame in frames.items()},
@@ -57,7 +101,6 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
                     trial_budget=plan.trial_budget, alpha=plan.alpha)
     encoded = _encode(manifest)
     identity = hashlib.sha256(encoded.encode()).hexdigest()
-    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     with closing(sqlite3.connect(directory / (identity + ".sqlite3"))) as db:
         db.execute("CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY, manifest TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, outcome TEXT, checksum TEXT)")

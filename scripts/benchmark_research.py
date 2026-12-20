@@ -13,7 +13,11 @@ runs = int(os.getenv("TRADELY_BENCH_RUNS", "3"))
 if runs < 2:
     raise ValueError("At least two timed samples required")
 
-for n in (10000, 20000, 50000):
+sizes = tuple(int(n) for n in os.getenv("TRADELY_BENCH_SIZES", "10000,20000,50000").split(","))
+if any(n < 240 or n > 100000 for n in sizes):
+    raise ValueError("Expected 240 to 100000 observations")
+
+for n in sizes:
     x = np.arange(n)
     p = 100 + np.sin(x / 10) + x / 1000
     f = pd.DataFrame(
@@ -27,8 +31,16 @@ for n in (10000, 20000, 50000):
         times = []
         for i in range(runs + 1):
             start = time.perf_counter()
-            func(f)
+            output = func(f)
             times.append(time.perf_counter() - start)
+            if isinstance(output, dict):
+                if (not np.isclose(output["initial_capital"] + output["net_pnl"], output["final_equity"],
+                                   rtol=1e-12, atol=1e-8)
+                        or len(output["equity_curve"]) != output["effective_bars"] + 1
+                        or output["equity_curve"][-1]["equity"] != output["final_equity"]):
+                    raise RuntimeError("Simulation did not reconcile")
+            elif len(output) != n or not output.index.equals(f.index):
+                raise RuntimeError("Indicator index changed")
         print(
             n,
             "indicators" if func is compute_indicators else "backtest",

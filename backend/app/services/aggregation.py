@@ -16,6 +16,8 @@ def aggregate_candles(frame: pd.DataFrame, market: str, exchange: str, source_in
     if frame.empty:
         return frame.copy()
     index = frame.index
+    if index.tz is None or not index.is_unique or not index.is_monotonic_increasing or width % source_width:
+        raise ValueError("Invalid aggregation order, timezone or interval")
     if market == "crypto":
         segments = [(index[0].floor(width), index[-1].floor(width) + width)]
     else:
@@ -30,6 +32,7 @@ def aggregate_candles(frame: pd.DataFrame, market: str, exchange: str, source_in
             else:
                 segments.extend(((session.open, session.break_start), (session.break_end, session.close)))
     rows, openings, closes, partial, incomplete = [], [], {}, [], []
+    invalid = pd.to_datetime(frame.attrs.get("incomplete_times", []), utc=True)
     for segment_open, segment_close in segments:
         selected = frame.iloc[index.searchsorted(segment_open):index.searchsorted(segment_close)]
         if selected.empty:
@@ -39,7 +42,9 @@ def aggregate_candles(frame: pd.DataFrame, market: str, exchange: str, source_in
             opened = segment_open + int(bucket) * width
             closed = min(opened + width, segment_close)
             expected = pd.date_range(opened, closed, freq=source_width, inclusive="left")
-            if not source.index.equals(expected):
+            if (not source.index.equals(expected)
+                    or ("is_final" in source and not source.is_final.eq(True).fillna(False).all())
+                    or source.index.isin(invalid).any()):
                 incomplete.append(opened.isoformat())
             if closed - opened < width:
                 partial.append(opened.isoformat())

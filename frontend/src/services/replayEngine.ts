@@ -1,6 +1,6 @@
 import { parseTimestampToEpochSeconds } from '../components/charts/liveCandleUtils';
 import type { ReconciledCandle } from '../components/charts/candleReconcile';
-import type { DatasetIdentity } from './datasetIdentity';
+import { samePriceBasis, type DatasetIdentity } from './datasetPolicy';
 
 export type ReplayPhase = 'LIVE' | 'SELECTING_START' | 'REPLAY_PAUSED' | 'REPLAY_PLAYING' | 'REPLAY_FINISHED';
 export const replaySpeeds = [.25, .5, 1, 2, 5, 10] as const;
@@ -108,6 +108,8 @@ export function replayReducer(state: ReplayState, action: ReplayAction): ReplayS
     case 'restart':
       return { ...state, phase: 'REPLAY_PAUSED', cursor: state.start, instant: state.startInstant };
     case 'switch': {
+      if (!samePriceBasis(state.timeline.identity, action.timeline.identity)
+        || action.timeline.closeAt(action.timeline.count - 1) > state.ceiling) return state;
       const cursor = action.timeline.indexAt(state.instant);
       if (cursor < 0) return state;
       const start = Math.max(0, action.timeline.indexAt(state.startInstant));

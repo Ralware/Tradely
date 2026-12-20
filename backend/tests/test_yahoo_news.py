@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -222,13 +223,13 @@ def test_schema_v5_news_timestamps_are_additively_backfilled(tmp_path: Path):
         instrument_id="global:NASDAQ:AAPL", symbol="AAPL", articles=[article],
         attempted_at="2025-05-06T00:00:00+00:00", expires_at="2025-05-06T00:05:00+00:00",
     )
-    with db.connect() as connection:
+    with closing(db.connect()) as connection, connection:
         connection.execute("DROP INDEX idx_news_published_us")
         connection.execute("ALTER TABLE news_articles DROP COLUMN published_at_us")
         connection.execute("PRAGMA user_version = 5")
 
     migrated = Database(path)
-    with migrated.connect() as connection:
+    with closing(migrated.connect()) as connection, connection:
         row = connection.execute("SELECT published_at,published_at_us FROM news_articles").fetchone()
         version = connection.execute("PRAGMA user_version").fetchone()[0]
     assert row["published_at"] == "2025-05-06T01:38:09.123456+00:00"

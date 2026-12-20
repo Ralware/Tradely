@@ -131,10 +131,10 @@ def scan(root: Path, revisions: str | None = None) -> list[str]:
     for (relative, _), blob in zip(eligible, blobs, strict=True):
         if reason := financial_content(blob):
             findings.append(f"{relative!a}: {reason}")
-        try:
-            text = blob.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            continue
+        if blob.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = blob.decode("utf-16", errors="replace")
+        else:
+            text = blob.decode("utf-8-sig", errors="replace")
         findings.extend(scan_text(relative, text))
     return findings
 

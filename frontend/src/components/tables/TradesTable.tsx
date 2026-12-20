@@ -55,7 +55,10 @@ export function TradesTable({ trades }: { trades: BacktestTrade[] }) {
                   {formatDateTime(trade.entry_time)}
                 </td>
                 <td className="num text-terminal-muted">
-                  {formatDateTime(trade.exit_time)}
+                  {trade.exit_time ? formatDateTime(trade.exit_time)
+                    : trade.exit_earliest && trade.exit_latest
+                      ? `Intrabar · ${formatDateTime(trade.exit_earliest)} – ${formatDateTime(trade.exit_latest)}`
+                      : 'Unknown'}
                 </td>
                 <td className="num text-right text-terminal-text">
                   {formatNumber(trade.entry_price, 2)}

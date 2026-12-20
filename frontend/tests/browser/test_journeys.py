@@ -246,6 +246,8 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
     page.get_by_text("Recent experiments", exact=True).click()
     page.get_by_role("button", name=re.compile("^AAPL 2H ")).first.click()
     expect(page.get_by_text("No Backtest Run", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Reproduce from saved data").click()
+    expect(page.get_by_text("All simulation fields match the saved result.")).to_be_visible()
 
 
 def test_news_filters_secure_links_and_provider_failure(page, site):
@@ -781,3 +783,29 @@ def test_venue_rules_are_explicit_and_timeframe_drafts_are_independent(page, sit
     assert result["execution_mode"] == "venue" and result["venue_rules"]["instrument_id"] == "crypto:BINANCE:BTCUSDT"
     assert result["cost_bps_per_side"] == 0
     expect(page.get_by_text("Venue assumptions from fixture")).to_be_visible()
+
+
+def test_private_preferences_roundtrip(page, site, tmp_path):
+    page.goto(site + "/preferences.html")
+    page.evaluate("""() => {
+        localStorage.setItem('tradely.chart-drawings.v1', '{"version":1,"items":[]}');
+        localStorage.setItem('tradely.backtest.presets', '[]');
+        localStorage.setItem('tradely:pending-transaction:test', 'excluded');
+    }""")
+    with page.expect_download() as download:
+        page.get_by_text("Download browser backup").click()
+    path = tmp_path / "browser.private.json"
+    download.value.save_as(path)
+    assert "pending-transaction" not in path.read_text()
+    page.evaluate("""() => {
+        localStorage.removeItem('tradely.chart-drawings.v1');
+        localStorage.setItem('tradely.backtest.presets', '[1]');
+    }""")
+    page.locator("#file").set_input_files(path)
+    expect(page.locator("#status")).to_contain_text("1 missing settings")
+    page.locator("#restore").click()
+    assert page.evaluate("localStorage.getItem('tradely.backtest.presets')") == "[1]"
+    assert page.evaluate("JSON.parse(localStorage.getItem('tradely.chart-drawings.v1')).version") == 1
+    path.write_text("{}")
+    page.locator("#file").set_input_files(path)
+    expect(page.locator("#restore")).to_be_disabled()

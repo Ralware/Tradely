@@ -9,12 +9,14 @@ import pandas as pd
 
 from app.core.fills import FeeSchedule
 from app.core.models import RuleWindow, VenueAssumptions
-from app.core.sessions import regular_session_schedule
 from app.core.timeframes import INTERVAL_SECONDS
 from app.research.registry import STRATEGIES, TREND, required_warmup_bars
-from app.services.execution import size_order, stop_price
-from app.services.indicators import compute_indicators
+from app.services.execution import size_order, stop_price, validate_fill
+from app.services.indicators import trend_indicators as compute_indicators
 from app.services.observations import observations
+from app.services.performance_metrics import _risk_returns as _risk_returns
+from app.services.performance_metrics import _trade_streaks as _trade_streaks
+from app.services.performance_metrics import performance_metrics
 from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
 
 
@@ -88,6 +90,10 @@ def run_trend_breakout_backtest(
         raise ValueError("Backtest requires finite positive OHLC prices")
     if (ohlc[:, 1] < ohlc.max(axis=1)).any() or (ohlc[:, 2] > ohlc.min(axis=1)).any():
         raise ValueError("Inconsistent execution OHLC range")
+    if "volume" in execution:
+        volume = execution.volume.dropna().to_numpy(dtype=float)
+        if not np.isfinite(volume).all() or (volume < 0).any():
+            raise ValueError("Invalid execution volume")
     decisions = strategy.decide(signals, strategy_config, direction_mode, compute_indicators)
     long_entries, short_entries = decisions.long_entries, decisions.short_entries
     # Each execution row maps to one signal row or -1. Never forward-fill a setup.
@@ -102,13 +108,10 @@ def run_trend_breakout_backtest(
 
     schedule = FeeSchedule(taker=(cost_bps_per_side - slippage_bps_per_side) / 10_000)
 
-    def settle(open_position: dict, timestamp, price: float, reason: str) -> float:
+    def settle(open_position: dict, timestamp, price: float, reason: str, bar: int, uncertain=False) -> float:
         quantity = open_position["quantity"]
-        if rule_windows and venue_rules:
-            if Decimal(str(price)) % Decimal(str(venue_rules.price_tick)) or (
-                Decimal(str(price)) * Decimal(str(quantity)) < Decimal(str(venue_rules.min_notional))
-            ):
-                raise ValueError("Exit violates dated tick or notional constraint")
+        if venue_rules:
+            validate_fill(price, quantity, open_position["direction"], venue_rules)
         entry_price = open_position["entry"]
         entry = quantity * entry_price
         exit_value = quantity * price
@@ -124,6 +127,12 @@ def run_trend_breakout_backtest(
                      funding=0.0, entry_liquidity="taker", exit_liquidity="taker",
                      slippage=slippage, net_return_pct=100 * net / entry,
                      holding_hours=(timestamp - pd.Timestamp(open_position["entry_time"])).total_seconds() / 3600)
+        trade.update(exit_observation=data.index[bar].isoformat(),
+                     exit_earliest=timestamp.isoformat(),
+                     exit_latest=(ends[bar] if uncertain else timestamp).isoformat(),
+                     exit_precision="intrabar" if uncertain else "close" if reason == "end_of_test" else "open")
+        if uncertain:
+            trade.update(exit_time=None, holding_hours=None)
         for key in ("signal_close", "initial_stop", "initial_risk", "intended_risk", "risk_utilization"):
             trade[key] = open_position[key]
         trade["r_multiple"] = net / open_position["initial_risk"]
@@ -139,12 +148,15 @@ def run_trend_breakout_backtest(
     first_bar = max(requested_bar, warm)
     if first_bar >= len(data):
         raise ValueError("No completed evaluation candles remain after indicator warm-up.")
-    equity_curve.append({"timestamp": data.index[first_bar - 1].isoformat(), "equity": equity})
-    for i in range(first_bar, len(data)):
+    opens = pd.DatetimeIndex(data.execution_open) if "execution_open" in data else data.index
+    if (opens >= ends).any() or (ends[:-1] > opens[1:]).any():
+        raise ValueError("Invalid execution window")
+    equity_curve.append({"timestamp": opens[first_bar].isoformat(), "equity": equity})
+    windows = zip(opens[first_bar:], ends[first_bar:], strict=True)
+    for i, (ts, close_time) in enumerate(windows, first_bar):
         previous = signal_rows[i - 1]
         current = signal_rows[i]
         exited_this_bar = False
-        ts = data.index[i]
         open_price, high, low, close = ohlc[i]
         if rule_windows:
             while window_index < len(rule_windows) and ts >= rule_windows[window_index].effective_until:
@@ -175,7 +187,7 @@ def run_trend_breakout_backtest(
         if stop_hit and position is not None and not pending_exit:
             stop = float(position["stop"])
             exit_price = _stop_fill(position, open_price, stop)
-            equity += settle(position, ts, exit_price, "protective_stop")
+            equity += settle(position, ts, exit_price, "protective_stop", i, exit_price != open_price)
             position = None
             pending_exit = False
             exited_this_bar = True
@@ -183,7 +195,7 @@ def run_trend_breakout_backtest(
         # A close-based exit signal from the previous bar executes at this bar's open.
         elif position is not None and pending_exit:
             exit_price = open_price
-            equity += settle(position, ts, exit_price, decisions.exit_reason)
+            equity += settle(position, ts, exit_price, decisions.exit_reason, i)
             position = None
             pending_exit = False
             exited_this_bar = True
@@ -223,7 +235,7 @@ def run_trend_breakout_backtest(
         if entry_stop_hit and position is not None:
             # Protective stop is active immediately after an entry at today's open.
             exit_price = _stop_fill(position, open_price, float(position["stop"]))
-            equity += settle(position, ts, exit_price, "same_bar_protective_stop")
+            equity += settle(position, ts, exit_price, "same_bar_protective_stop", i, True)
             position = None
             pending_exit = False
             exited_this_bar = True
@@ -245,61 +257,16 @@ def run_trend_breakout_backtest(
         else:
             unrealized = 0.0
         marked_equity = equity + unrealized
-        equity_curve.append({"timestamp": ts.isoformat(), "equity": marked_equity})
+        equity_curve.append({"timestamp": close_time.isoformat(), "equity": marked_equity})
 
     # Close an open position on the final available close so metrics are fully realised.
     if position is not None:
         last = data.iloc[-1]
         exit_price = float(last["close"])
-        equity += settle(position, ends[-1], exit_price, "end_of_test")
+        equity += settle(position, ends[-1], exit_price, "end_of_test", len(data) - 1)
         if equity_curve:
             equity_curve[-1]["equity"] = equity
 
-    gross_values = [trade["gross_pnl"] for trade in trades]
-    gross_gains = sum(max(0, v) for v in gross_values)
-    gross_losses = sum(max(0, -v) for v in gross_values)
-    pnls = [trade["net_pnl"] for trade in trades]
-    winners = [value for value in pnls if value > 0]
-    losers = [value for value in pnls if value < 0]
-    gross_profit = sum(winners)
-    gross_loss = abs(sum(losers))
-    curve = pd.Series([point["equity"] for point in equity_curve], dtype=float)
-    running_max = curve.cummax() if not curve.empty else pd.Series(dtype=float)
-    drawdown = curve / running_max - 1 if not curve.empty else pd.Series(dtype=float)
-    risk_equity = pd.Series(curve.to_numpy(), index=data.index[first_bar - 1:])
-    returns, annualization, return_frequency = _risk_returns(risk_equity, market, exchange, interval)
-    returns = returns.to_numpy(dtype=float)
-    enough_returns = len(returns) >= 30 and (curve > 0).all()
-    annualized_volatility = (
-        float(np.sqrt(annualization) * returns.std(ddof=1))
-        if annualization is not None and enough_returns else None
-    )
-    sharpe = None
-    if annualization is not None and annualized_volatility:
-        sharpe = float(annualization * returns.mean() / annualized_volatility)
-    # Downside deviation is measured against a zero daily target across the
-    # full return series; using only negative observations understates risk.
-    downside = np.minimum(returns, 0.0)
-    sortino = None
-    downside_deviation = float(np.sqrt(np.mean(np.square(downside)))) if len(downside) else 0.0
-    if annualization is not None and enough_returns and downside_deviation > 0:
-        sortino = float(np.sqrt(annualization) * returns.mean() / downside_deviation)
-    # Annualized growth is unstable for short samples, and undefined for
-    # nonpositive ending equity. Report it only for a full calendar year.
-    elapsed_days = (ends[-1] - data.index[first_bar]).total_seconds() / 86400
-    cagr = ((equity / initial_capital) ** (365.2425 / elapsed_days) - 1
-            if elapsed_days >= 365 and equity > 0 else None)
-    max_drawdown = float(drawdown.min()) if not drawdown.empty else None
-    drawdown_amount = float((running_max - curve).max())
-    below_peak = drawdown.lt(0)
-    drawdown_bars = int(below_peak.groupby((~below_peak).cumsum()).sum().max())
-    mean_winner = float(np.mean(winners)) if winners else None
-    mean_loser = float(np.mean(losers)) if losers else None
-    consecutive_wins, consecutive_losses = _trade_streaks(pnls)
-    first_open = float(ohlc[first_bar, 0])
-    final_close = float(ohlc[-1, 3])
-    benchmark_return = (final_close * (1 - entry_cost_fraction)
-                        / (first_open * (1 + entry_cost_fraction)) - 1)
     limitations = [
         "Signals are evaluated on completed bars and executed at the next bar's "
         "open; intra-bar price paths and order-book depth are not modelled.",
@@ -334,13 +301,14 @@ def run_trend_breakout_backtest(
             f"The evaluation began after {indicator_warmup} warm-up candles became available."
         )
     return {
-        "cagr_pct": cagr * 100 if cagr is not None else None,
-        "calmar_ratio": cagr / abs(max_drawdown) if cagr is not None and max_drawdown else None,
-        "buy_hold_return_pct": 100 * benchmark_return,
-        "excess_return_pct": 100 * (equity / initial_capital - 1 - benchmark_return),
-        "two_way_turnover_over_starting_capital": sum(t["entry_notional"] + t["exit_notional"] for t in trades) / initial_capital,
-        "trading_cost_pct_initial_capital": 100 * sum(t["total_costs"] for t in trades) / initial_capital,
-        "effective_start": data.index[first_bar].isoformat(),
+        **performance_metrics(
+            trades=trades, equity_curve=equity_curve, labels=data.index[first_bar - 1:],
+            initial_capital=initial_capital, equity=equity, market=market, exchange=exchange,
+            elapsed_days=(ends[-1] - opens[first_bar]).total_seconds() / 86400,
+            interval=interval, first_open=float(ohlc[first_bar, 0]), final_close=float(ohlc[-1, 3]),
+            entry_cost_fraction=entry_cost_fraction,
+        ),
+        "effective_start": opens[first_bar].isoformat(),
         "effective_bars": len(data) - first_bar,
         "required_warmup_bars": indicator_warmup,
         "available_warmup_bars": available,
@@ -354,42 +322,11 @@ def run_trend_breakout_backtest(
         "rule_basis": "dated_assumptions" if rule_windows else "assumptions" if static_rules else "normalized",
         "rejected_entries": rejected,
         "requested_start": evaluation_start.isoformat() if evaluation_start is not None else None,
-        "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),
-        "total_maker_fees": 0.0, "total_taker_fees": sum(t["taker_fees"] for t in trades),
-        "total_fees": sum(t["taker_fees"] for t in trades),
-        "total_slippage": sum(t["slippage"] for t in trades), "total_funding": 0.0,
-        "funding_model": "UNAVAILABLE_EXCLUDED_ZERO" if market == "crypto" else "NOT_APPLICABLE",
-        "gross_return_pct": 100 * sum(gross_values) / initial_capital,
-        "gross_profit_factor": gross_gains / gross_losses if gross_losses else None,
-        "gross_win_rate_pct": 100 * sum(v > 0 for v in gross_values) / len(trades) if trades else None,
-        "average_duration_hours": np.mean([t["holding_hours"] for t in trades]) if trades else None,
         "direction_mode": direction_mode,
         "strategy_config": strategy_config.model_dump(mode="json"),
         "strategy_id": strategy.id, "strategy_revision": strategy.version,
         "strategy_indicators": decisions.indicators,
-        "initial_capital": initial_capital,
-        "final_equity": equity,
-        "net_profit_loss": equity - initial_capital,
-        "net_return_pct": (equity / initial_capital - 1) * 100,
-        "trade_count": len(trades),
-        "win_rate_pct": (len(winners) / len(trades) * 100) if trades else None,
-        "average_winning_trade": mean_winner,
-        "average_losing_trade": mean_loser,
-        "payoff_ratio": mean_winner / abs(mean_loser) if mean_winner is not None and mean_loser else None,
-        "profit_factor": gross_profit / gross_loss if gross_loss else None,
-        "expectancy_per_trade": float(np.mean(pnls)) if pnls else None,
-        "max_drawdown_pct": (float(drawdown.min()) * 100) if not drawdown.empty else None,
-        "max_drawdown_bars": drawdown_bars,
-        "recovery_factor": (equity - initial_capital) / drawdown_amount if drawdown_amount > 0 else None,
-        "max_consecutive_wins": consecutive_wins,
-        "max_consecutive_losses": consecutive_losses,
-        "annualized_volatility_pct": annualized_volatility * 100 if annualized_volatility is not None else None,
-        "sharpe_daily_annualized": sharpe,
-        "sortino_daily_annualized": sortino,
         "cost_bps_per_side": cost_bps_per_side,
-        "annualization_factor": annualization,
-        "risk_return_frequency": return_frequency,
-        "risk_return_observations": len(returns),
         "interval": interval,
         "risk_free_rate_annual": 0.0,
         "sortino_target_daily": 0.0,
@@ -397,64 +334,6 @@ def run_trend_breakout_backtest(
         "equity_curve": equity_curve,
         "limitations": limitations,
     }
-
-
-def _trade_streaks(pnls: list[float]) -> tuple[int, int]:
-    wins = losses = best_wins = best_losses = 0
-    for pnl in pnls:
-        wins = wins + 1 if pnl > 0 else 0
-        losses = losses + 1 if pnl < 0 else 0
-        best_wins = max(best_wins, wins)
-        best_losses = max(best_losses, losses)
-    return best_wins, best_losses
-
-
-def _risk_returns(
-    equity: pd.Series, market: str, exchange: str | None, interval: str,
-) -> tuple[pd.Series, float | None, str]:
-    bars_per_year = 365.2425 if market == "crypto" else 252.0
-    if interval in {"3d", "1wk", "1mo"}:
-        frequency, factor = {
-            "3d": ("three-day", bars_per_year / 3),
-            "1wk": ("weekly", 365.2425 / 7),
-            "1mo": ("monthly", 12.0),
-        }[interval]
-        return equity.pct_change(fill_method=None).dropna(), factor, frequency
-    opens = pd.to_datetime(equity.index, utc=True)
-    if interval == "1d":
-        labels = opens.normalize().tz_localize(None)
-        daily = pd.Series(equity.to_numpy(), index=labels).groupby(level=0).last()
-        if market == "crypto":
-            daily = daily.asfreq("D")
-        else:
-            schedule = regular_session_schedule(market, exchange)
-            if schedule is None:
-                return pd.Series(dtype=float), None, "daily"
-            daily = daily.reindex(schedule.loc[labels.min():labels.max()].index)
-        return daily.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
-
-    duration = pd.Timedelta(INTERVAL_SECONDS[interval], unit="s")
-    if market == "crypto":
-        dates = opens.normalize()
-        closes = dates + pd.Timedelta(1, unit="D")
-        at_close = opens + duration >= closes
-        daily = pd.Series(equity.to_numpy()[at_close], index=dates[at_close])
-        daily = daily.groupby(level=0).last().asfreq("D")
-    else:
-        schedule = regular_session_schedule(market, exchange)
-        if schedule is None:
-            return pd.Series(dtype=float), None, "daily"
-        schedule = schedule.loc[opens.min().date():opens.max().date()]
-        session_closes = pd.DatetimeIndex(schedule["close"])
-        row = session_closes.searchsorted(opens, side="right")
-        in_range = row < len(schedule)
-        bar_opens = opens[in_range]
-        row = row[in_range]
-        at_close = ((bar_opens >= pd.DatetimeIndex(schedule["open"].iloc[row]))
-                    & (bar_opens + duration >= session_closes[row]))
-        daily = pd.Series(equity.to_numpy()[in_range][at_close], index=schedule.index[row[at_close]])
-        daily = daily.groupby(level=0).last().reindex(schedule.index)
-    return daily.pct_change(fill_method=None).dropna(), bars_per_year, "daily"
 
 
 def _gross_pnl(position: dict, exit_price: float) -> float:

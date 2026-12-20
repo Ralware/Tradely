@@ -1,6 +1,7 @@
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pandas as pd
 import pytest
@@ -41,7 +42,8 @@ def test_normalize_candles_drops_invalid_rows_and_duplicates():
     normalized = normalize_candles(frame)
     assert normalized.index.is_monotonic_increasing
     assert not normalized.index.has_duplicates
-    assert normalized.iloc[-1]["close"] == 3.0
+    assert normalized.index.tolist() == [index[1]]
+    assert normalized.attrs["invalid_rows"] == 1
     assert normalized.attrs["duplicate_rows"] == 1
 
 
@@ -53,6 +55,8 @@ def test_market_cache_normalizes_identity_and_returns_copies(monkeypatch, tmp_pa
         "open": [2, 1, 3], "high": [3, 2, 4], "low": [1, 0.5, 2],
         "close": [2, 1, 3], "volume": [20, 10, 30],
     }, index=index)
+    # Identical rows at a page boundary are safe to deduplicate.
+    source_frame.iloc[0] = source_frame.iloc[2]
     source_frame.attrs["is_adjusted"] = True
 
     def fetch(*args, **kwargs):
@@ -131,7 +135,7 @@ def test_market_cache_refreshes_only_the_tail_and_reports_metrics(monkeypatch, t
     first, _ = service.candles(
         "AAPL", market="global", exchange="NASDAQ", interval="1d", full_history=False,
     )
-    with service.repository.db.connect() as connection:
+    with closing(service.repository.db.connect()) as connection, connection:
         connection.execute("UPDATE market_series SET last_success='2020-01-01T00:00:00+00:00'")
     second, _ = service.candles(
         "AAPL", market="global", exchange="NASDAQ", interval="1d", full_history=False,

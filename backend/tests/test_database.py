@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -157,7 +158,7 @@ def test_v9_fx_migration_preserves_legacy_native_ledger_and_marks_usd_unresolved
     assert all(row["realised_pnl_usd"] is None for row in rows)
     assert all(row["fees_usd"] is None for row in rows)
     assert "realised_fx_quote_time" in rows[0]
-    with db.connect() as migrated:
+    with closing(db.connect()) as migrated, migrated:
         assert migrated.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert SCHEMA_VERSION >= 10
         assert migrated.execute("SELECT COUNT(*) FROM holding_transactions").fetchone()[0] == 2

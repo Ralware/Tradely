@@ -1,3 +1,4 @@
+from contextlib import closing
 from threading import Event
 
 import pandas as pd
@@ -155,7 +156,8 @@ def test_invalid_research_plans_and_failed_trials_are_reported():
     index = pd.date_range("2025", periods=5, tz="UTC")
     frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="D")}, index=index)
     plan = Plan((StrategyConfig(),), index[2], index[3], 1, 2, 123)
-    failed = list(walk_forward({"asset": frame}, plan, Event()))
+    frame["volume"] = 100.
+    failed = list(walk_forward({"asset": frame}, plan, Event(), market="crypto"))
     assert len(failed) == 2 and all("candles are required" in r["error"] for r in failed)
     from dataclasses import replace
 
@@ -197,7 +199,79 @@ def test_checkpoint_recovery_and_isolation(interval, tmp_path, monkeypatch):
     universe["B"].attrs.clear()
     monkeypatch.setattr(studies, "run_trend_breakout_backtest", lambda *a, **kw: pytest.fail("reran trial"))
     assert complete == list(run())
-    with sqlite3.connect(tmp_path / (first["study_id"] + ".sqlite3")) as db:
+    with closing(sqlite3.connect(tmp_path / (first["study_id"] + ".sqlite3"))) as db, db:
         db.execute("UPDATE trials SET outcome='{}' WHERE id=1")
     with pytest.raises(RuntimeError, match="Corrupt"):
         next(run())
+
+
+def test_independent_candidates():
+    from app.research.registry import research_variants
+    variants = research_variants()
+    assert len(variants) == len({id(v["parameters"]) for v in variants.values()}) == 9
+    assert all(v["qualification"] == "untested" for v in variants.values())
+
+
+def test_verified_bundle_and_reproduction(tmp_path):
+    from app.core.models import BacktestRequest
+    from app.research.experiments import directory, reproduce, simulate
+    from app.research.recovery import export_bundle, restore_bundle
+    from app.research.studies import study, study_inputs
+
+    source, dest = tmp_path / "source.db", tmp_path / "dest.db"
+    index = pd.date_range("2024", periods=270, tz="UTC")
+    frame = pd.DataFrame(dict(open=100., high=101., low=99., close=100., volume=1000.,
+                              is_final=True, is_partial_duration=False,
+                              expected_close_at=index + pd.Timedelta(1, unit="D")), index=index)
+    request = BacktestRequest()
+    params = request.model_dump(mode="json")
+    result = simulate(frame, request, "crypto", "BINANCE", None)
+    result.update(market="crypto", exchange="BINANCE")
+    key = archive(source, result, params, frame)
+    archive(source, dict(result, cache_hit=True), params, frame)
+    assert len(list((directory(source) / "datasets").glob("*.gz"))) == 1
+    plan = Plan((StrategyConfig(),), index[242], index[254], 20, 8, 42)
+    studies = tmp_path / "studies"
+    original = list(study(studies, {"asset": frame}, plan, ("base",), Event()))
+    bundle = tmp_path / "test.research-bundle"
+    export_bundle(source, bundle, studies)
+    assert restore_bundle(dest, bundle) == dict(datasets=1, experiments=2, studies=1)
+    assert not directory(dest).exists()
+    restore_bundle(dest, bundle, apply=True)
+    inputs = study_inputs(tmp_path / "dest.db.studies", original[0]["study_id"])
+    assert inputs["asset"].close.tolist() == frame.close.tolist()
+    assert list(study(tmp_path / "dest.db.studies", inputs, plan, ("base",), Event())) == original
+    frame.iloc[0, 0] = 999
+    assert reproduce(dest, key)["matches"]
+    next((directory(dest) / "datasets").glob("*.gz")).write_bytes(b"damaged")
+    with pytest.raises(OSError):
+        reopen(dest, key)
+    bundle.write_bytes(b"broken")
+    with pytest.raises(OSError):
+        restore_bundle(dest, bundle, apply=True)
+    assert reproduce(source, key)["matches"]
+
+
+def test_legacy_reproduction_and_bundle_reference_failures(tmp_path):
+    from app.research.experiments import encode, reproduce
+    from app.research.recovery import digest, verify
+
+    database = tmp_path / "test.db"
+    key = archive(database, {"trades": []}, {})
+    with pytest.raises(ValueError, match="Legacy"):
+        reproduce(database, key)
+    with pytest.raises(ValueError, match="Unsupported"):
+        verify({"version": 999})
+    record = {"dataset_id": "a"*64}
+    bundle = dict(version=1, datasets={}, experiments={digest(encode(record)): record}, studies={})
+    with pytest.raises(ValueError, match="Missing experiment dataset"):
+        verify(bundle)
+    record["dataset_id"] = "b"*64
+    with pytest.raises(ValueError, match="checksum"):
+        verify(bundle)
+    bundle.update(experiments={}, studies={"a"*64: {"manifest": "{}"}})
+    with pytest.raises(ValueError, match="Study identity"):
+        verify(bundle)
+    bundle["studies"] = {digest(b"{}"): {"manifest": "{}", "trials": [[1, "{}", "bad"]]}}
+    with pytest.raises(ValueError, match="Study trial"):
+        verify(bundle)

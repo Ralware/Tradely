@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +15,21 @@ if (backendTarget.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].i
 // Forward the browser's Host so FastAPI can validate the original origin.
 export default defineConfig({
   plugins: [react(), {
+    name: 'tradely-public-files',
+    buildStart() {
+      const allowed = new Set(['manus-routes.json', 'licenses/lightweight-charts-LICENSE.txt',
+        'licenses/lightweight-charts-NOTICE.txt']);
+      const root = resolve(dirname(fileURLToPath(import.meta.url)), 'public');
+      if (lstatSync(root).isSymbolicLink()) this.error('Linked public directory');
+      for (const entry of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+        const stat = lstatSync(resolve(root, entry));
+        const path = entry.replaceAll('\\', '/');
+        if (stat.isSymbolicLink() || !(stat.isDirectory() ? path === 'licenses' : allowed.has(path))) {
+          this.error('Unapproved public asset. Keep private data outside frontend/public.');
+        }
+      }
+    },
+  }, {
     name: 'tradely-launcher-identity',
     configureServer(server) {
       const path = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..')).replaceAll('\\', '/');
@@ -52,6 +67,7 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     rollupOptions: {
+      input: { index: resolve('index.html'), preferences: resolve('preferences.html') },
       output: {
         manualChunks: {
           charts: ['lightweight-charts'],

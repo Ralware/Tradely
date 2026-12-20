@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -465,7 +466,7 @@ def test_decimal_input_and_legacy_retry_fingerprint_are_preserved(api):
     legacy = transaction_payload(amount=120, fees=0)
     saved = success(trade(api.client, **legacy))["transaction"]
     model = AmountTransactionRequest.model_validate(legacy)
-    with api.db.connect() as connection:
+    with closing(api.db.connect()) as connection, connection:
         connection.execute("UPDATE holding_transactions SET request_fingerprint=? WHERE id=?",
                            (request_fingerprint(model, "USDT", legacy=True), saved["id"]))
     retry = api.client.post("/api/portfolio/transactions", json=legacy)

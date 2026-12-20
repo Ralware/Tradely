@@ -82,11 +82,11 @@ async def create_backup(request: Request, body: CreateRequest) -> dict[str, Any]
             reason=body.reason,
         )
     except BackupLimitExceeded as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
+        raise HTTPException(status_code=413, detail="Backup exceeds configured limits") from exc
     except BackupBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail="Another backup operation is active") from exc
     except (BackupError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail="Could not create backup") from exc
     return {"results": [result.as_dict() for result in results]}
 
 
@@ -97,7 +97,7 @@ def verify_backup(request: Request, body: PathRequest) -> dict[str, Any]:
     try:
         return manager.verify(path)
     except BackupError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail="Backup validation or restore failed") from exc
 
 
 @router.post("/restore")
@@ -118,9 +118,9 @@ async def restore_backup_endpoint(request: Request, body: RestoreRequest) -> dic
             create_safety=not body.dry_run,
         )
     except BackupBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail="Another backup operation is active") from exc
     except BackupError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail="Backup validation or restore failed") from exc
 
 
 @router.post("/prune")
@@ -129,7 +129,7 @@ def prune_backups(request: Request) -> dict[str, Any]:
     try:
         return manager.prune()
     except BackupBusy as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail="Another backup operation is active") from exc
 
 
 @router.get("/storage")

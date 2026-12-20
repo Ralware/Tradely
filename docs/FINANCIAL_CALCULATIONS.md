@@ -7,3 +7,7 @@ The Portfolio forms send decimal strings for amounts, fees, and custom close qua
 Portfolio performance keeps INR, USD, and USDT results separate. Position responses include exact decimal text fields for the current mark, valuation and P&L. Native-currency totals aggregate exact unrealized values before formatting the compatibility fields. A missing eligible mark makes net P&L unavailable for that currency. The compatibility field `net_profit_pct` is also available as `pnl_over_lifetime_opening_notional_pct`. The denominator is the gross lifetime opening notional for that currency.
 
 The combined profit factor shown in Portfolio divides the sum of winning closed-trade percentage returns by the absolute sum of losing closed-trade percentage returns. It does not convert currencies. Cash-flow-based investment returns and historical currency conversions remain open. The ledger records manual exposures.
+
+## Simulation timestamps and metric names
+
+The close-marked performance module is documented in the [financial verification report](verification/FINANCIAL_CORRECTNESS.md). New clients should use sharpe_annualized and sortino_annualized with risk_return_frequency. The historical daily-named fields are compatible aliases and can represent weekly sampling.

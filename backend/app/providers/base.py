@@ -31,9 +31,10 @@ def normalize_candles(
     original_rows = len(result)
     result.index = pd.to_datetime(result.index, utc=True, errors="coerce")
     result["volume"] = result["volume"] if "volume" in result.columns else np.nan
+    supplied_volume = result["volume"].notna()
     for column in ("open", "high", "low", "close", "volume"):
         result[column] = pd.to_numeric(result[column], errors="coerce")
-    result = result.loc[~result.index.isna()]
+    result = result.loc[~result.index.isna() & ~(supplied_volume & result.volume.isna())]
     result = result.dropna(subset=["open", "high", "low", "close"])
     # Reject non-finite prices and impossible OHLC relationships instead of
     # letting them reach indicators, the price axis or a backtest.
@@ -47,8 +48,15 @@ def normalize_candles(
         valid_ohlc &= (result[["open", "high", "low", "close"]] > 0).all(axis=1)
         result = result.loc[valid_ohlc & valid_volume]
     duplicates = int(result.index.duplicated(keep="last").sum())
-    result = result.loc[~result.index.duplicated(keep="last")]
+    if duplicates:
+        # Identical pagination overlaps are harmless. Conflicting prices are ambiguous.
+        repeated = result.loc[result.index.duplicated(keep=False), ["open", "high", "low", "close", "volume"]]
+        distinct = repeated.groupby(level=0).nunique(dropna=False)
+        conflicts = distinct.index[distinct.gt(1).any(axis=1)]
+        result = result.loc[~result.index.isin(conflicts)]
+        result = result.loc[~result.index.duplicated(keep="last")]
     result = result.sort_index(kind="stable")
+    invalid_rows = max(0, original_rows - len(result) - duplicates)
     truncated = max_candles is not None and len(result) > max_candles
     if truncated:
         result = result.tail(max_candles)
@@ -57,7 +65,7 @@ def normalize_candles(
     result = result[["open", "high", "low", "close", "volume"]]
     result.attrs.update(attrs)
     result.attrs["normalized_rows"] = len(result)
-    result.attrs["invalid_rows"] = max(0, original_rows - len(result) - duplicates)
+    result.attrs["invalid_rows"] = invalid_rows
     result.attrs["duplicate_rows"] = duplicates
     if truncated:
         result.attrs["history_truncated"] = True

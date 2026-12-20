@@ -32,7 +32,12 @@ flowchart LR
   API --> MARKET
   API --> ANALYTICS
   API --> PORT
-  API --> BT
+  API --> GATE[Calendar and coverage checks]
+  GATE --> BT
+  BT --> METRICS[Close-marked metrics]
+  BT --> ARCHIVE[(Local experiment and dataset files)]
+  ARCHIVE --> REPRO[Offline reproduction]
+  REPRO --> BT
   API --> NEWS
   API --> BACKUP
   MARKET --> DB

@@ -216,7 +216,14 @@ def test_real_algo_indexeddb_close_timestamp_migration(playwright_browser):
         expect(section.locator(".research-readout")).to_contain_text("C ", timeout=15_000)
         expect(section.get_by_role("button", name="Replay", exact=True)).to_be_disabled()
         expect(section.get_by_text("Preparing replay history…", exact=True)).to_be_visible()
-        page.wait_for_function("window.replayMetadataRequested === true")
+        # Playwright's string predicate can invoke eval under the production CSP.
+        assert page.evaluate("""async () => {
+          const deadline = performance.now() + 30000;
+          while (!window.replayMetadataRequested && performance.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          return window.replayMetadataRequested === true;
+        }""")
         page.evaluate("window.releaseReplayMetadata()")
         expect(section.get_by_role("button", name="Replay", exact=True)).to_be_enabled(timeout=30_000)
         metadata = page.evaluate("""async ([id, fingerprint]) => {

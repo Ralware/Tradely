@@ -23,6 +23,20 @@ export function validateQuote(row: unknown, label = 'quote') {
   if (!record(row) || typeof row.instrument_id !== 'string' || !row.instrument_id) invalid(label + '.instrument_id');
   if (row.price !== null && !(typeof row.price === 'number' && Number.isFinite(row.price) && row.price > 0))
     invalid(label + '.price');
+  if (!row.symbol || !row.market || !row.exchange || !row.currency ||
+      row.instrument_id !== [row.market, row.exchange, row.symbol].join(':')) invalid(label + '.identity');
+  for (const key of ['retrieved_at', 'quote_time']) {
+    const stamp = row[key];
+    if (key === 'quote_time' && stamp == null && row.price === null) continue;
+    if (typeof stamp !== 'string' || !/(Z|[+-]\d{2}:\d{2})$/.test(stamp) ||
+        !Number.isFinite(Date.parse(stamp))) invalid(label + '.' + key);
+  }
+  for (const key of ['volume', 'previous_close', 'day_high', 'day_low', 'day_change', 'day_change_pct']) {
+    const value = row[key];
+    if (value != null && (typeof value !== 'number' || !Number.isFinite(value) ||
+        (key === 'volume' && value < 0) ||
+        (['previous_close', 'day_high', 'day_low'].includes(key) && value <= 0))) invalid(label + '.' + key);
+  }
 }
 
 function candles(value: unknown) {
@@ -57,6 +71,12 @@ export function validateFinancialResponse(path: string, value: unknown, method: 
   }
   if (path === '/api/portfolio/transactions' && method === 'GET') {
     rows(value.transactions, 'transactions', (row, label) => numbers(row, label, ['quantity', 'price', 'fees']));
+  }
+  if (path.startsWith('/api/backtests/experiments/') && path.endsWith('/reproduce')) {
+    if (typeof value.matches !== 'boolean' || !Array.isArray(value.differences)
+      || value.differences.some(field => typeof field !== 'string')
+      || value.matches !== (value.differences.length === 0)) invalid('reproduction');
+    return;
   }
   if (path.startsWith('/api/backtests/')) {
     numbers(value, 'backtest', ['initial_capital', 'final_equity', 'net_profit_loss', 'trade_count', 'net_return_pct']);
