@@ -3,14 +3,21 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { SelectedInstrumentProvider } from './contexts/SelectedInstrumentContext';
-import { snapshotHydrator } from './services/snapshotHydrator';
+import { portfolioService } from './services/portfolioService';
 import './styles/index.css';
 import './styles/workstation.css';
 import './styles/overlays.css';
 import './styles/symbol-selector.css';
 
 // Hydration runs outside route/component lifecycles and does not block app startup.
-void snapshotHydrator.start();
+const unsubscribeWarmup = portfolioService.subscribeWatchlist(() => {
+  if (!portfolioService.getCachedWatchlist()?.items.length) return;
+  void import('./services/snapshotHydrator').then(({ snapshotHydrator }) => {
+    unsubscribeWarmup();
+    return snapshotHydrator.start();
+  }).catch(error => console.warn('Could not warm watchlist analytics', error));
+});
+void portfolioService.getWatchlist().catch(error => console.warn('Watchlist unavailable', error));
 
 const container = document.getElementById('root');
 if (!container) {

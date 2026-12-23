@@ -20,6 +20,7 @@ from app.providers.base import (
     ProviderRateLimited,
     normalize_candles,
 )
+from app.research.jobs import check_cancelled
 
 REST_ORIGIN = "https://data-api.binance.vision"
 STREAM_ORIGIN = "wss://data-stream.binance.vision/stream"
@@ -153,6 +154,7 @@ class BinanceProvider(MarketDataProvider):
         end_ms = int(pd.to_datetime(end, utc=True).timestamp() * 1000) - 1 if end else None
         rows: list[list] = []
         while True:
+            check_cancelled()
             params: dict[str, Any] = {"symbol": symbol, "interval": capability.upstream, "limit": 1000}
             if start_ms is not None:
                 params["startTime"] = start_ms

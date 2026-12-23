@@ -153,7 +153,7 @@ class CandleRepository:
     def read(self, series_id: int, start: int, end: int) -> pd.DataFrame:
         with closing(self.db.connect()) as con:
             rows = con.execute(
-                """SELECT opened,open,high,low,close,volume,partial,closed FROM market_candles
+                """SELECT opened,open,high,low,close,volume,partial,closed,provider_observed FROM market_candles
                    WHERE market_candles.series_id=? AND opened>=? AND opened<? AND closed<=?
                      AND action_basis=coalesce((SELECT action_revision FROM market_price_basis WHERE series_id=market_candles.series_id),0)
                    ORDER BY opened""",
@@ -164,7 +164,7 @@ class CandleRepository:
     def recent(self, series_id: int, limit: int) -> pd.DataFrame:
         with closing(self.db.connect()) as con:
             rows = con.execute(
-                """SELECT opened,open,high,low,close,volume,partial,closed FROM market_candles
+                """SELECT opened,open,high,low,close,volume,partial,closed,provider_observed FROM market_candles
                    WHERE market_candles.series_id=?
                      AND action_basis=coalesce((SELECT action_revision FROM market_price_basis WHERE series_id=market_candles.series_id),0)
                    ORDER BY opened DESC LIMIT ?""", (series_id, limit)
@@ -173,13 +173,17 @@ class CandleRepository:
 
     @staticmethod
     def _frame(rows) -> pd.DataFrame:
-        frame = pd.DataFrame.from_records(rows, columns=["opened", *COLUMNS, "partial", "closed"])
+        frame = pd.DataFrame.from_records(rows, columns=["opened", *COLUMNS, "partial", "closed", "provider_observed"])
         frame.index = pd.to_datetime(frame.pop("opened"), unit="ms", utc=True)
         frame.attrs["partial_times"] = [str(ts.isoformat()) for ts in frame.index[frame.pop("partial").astype(bool)]]
         closes = frame.pop("closed")
+        observed = frame.pop("provider_observed").dropna()
         if not frame.empty:
             frame.attrs["latest_close_at"] = stamp(int(closes.iloc[-1])).isoformat()
             frame.attrs["closed_epochs"] = dict(zip(frame.index.as_unit("ns").asi8.tolist(), closes.tolist(), strict=True))
+            if len(observed):
+                frame.attrs["provider_observed_epochs"] = dict(
+                    zip(observed.index.as_unit("ns").asi8.tolist(), observed.astype("int64").tolist(), strict=True))
         return frame.astype(float)
 
     def bounds(self, series_id: int) -> tuple[int | None, int | None]:
@@ -284,7 +288,7 @@ class CandleRepository:
               coverage: tuple[int, int] | None = None, available_start: int | None = None,
               dependency: tuple[int, int] | None = None,
               issues: tuple[tuple[int, int, str, int], ...] = (), action_basis: int = 0,
-              basis_reason: str | None = None) -> None:
+              basis_reason: str | None = None, repair_immediately: bool = False) -> None:
         now = pd.Timestamp.now(tz="UTC").isoformat()
         attrs = frame.attrs
         close_times = attrs.get("close_times", {})
@@ -346,7 +350,7 @@ class CandleRepository:
                        VALUES (?,?,?,?,?) ON CONFLICT(series_id,start,end) DO UPDATE SET
                        expected_count=excluded.expected_count,status='pending',attempts=0,retry_at=excluded.retry_at
                        WHERE market_gap_repairs.status='repaired'""",
-                    ((series_id, start, end, count, epoch(pd.Timestamp(now)) + 120_000)
+                    ((series_id, start, end, count, epoch(pd.Timestamp(now)) + (0 if repair_immediately else 120_000))
                      for start, end, kind, count in issues
                      if kind in {"missing_observations", "incomplete_aggregation"} and start < end and count),
                 )
@@ -374,7 +378,7 @@ class CandleRepository:
                        WHERE gap.series_id=? AND gap.status!='repaired' AND gap.end>? AND gap.start<=?
                        AND (SELECT count(*) FROM market_candles AS candle
                             WHERE candle.series_id=gap.series_id AND candle.opened>=gap.start
-                            AND candle.opened<gap.end AND candle.partial=0
+                            AND candle.opened<gap.end
                             AND candle.action_basis=?)>=gap.expected_count""",
                     (series_id, first, last, action_basis),
                 )

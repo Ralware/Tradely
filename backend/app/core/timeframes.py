@@ -39,6 +39,12 @@ class TimeframeCapability:
     history_days: int | None = None
 
 
+def retention_start(instant: pd.Timestamp, capability: TimeframeCapability) -> pd.Timestamp | None:
+    if capability.history_days is None:
+        return None
+    return instant.ceil("min") - pd.Timedelta(capability.history_days, unit="D") + pd.Timedelta(1, unit="min")
+
+
 BINANCE_TIMEFRAMES = {
     interval: TimeframeCapability("NATIVE", {"1wk": "1w", "1mo": "1M"}.get(interval, interval))
     for interval in INTERVAL_SECONDS if interval != "45m"

@@ -117,12 +117,12 @@ def test_route_aliases_keep_canonical_sidebar_selection(page, site, alias, canon
     expect(page.get_by_role("navigation").get_by_role("link", name=label, exact=True)).to_have_attribute("aria-current", "page")
 
 
-def test_market_sync_verifies_in_background_without_a_status_panel(page, site):
-    with page.expect_response(lambda response: response.request.method == "POST"
-                              and "/api/market/synchronization?verify=true" in response.url) as verification:
-        page.goto(site + "/analysis?instrument=global%3ANASDAQ%3AAAPL")
-    assert verification.value.ok
+def test_server_owns_market_sync_without_duplicate_launch_post(page, site):
+    writes = []
+    page.on("request", lambda request: writes.append(request.url) if request.method == "POST" else None)
+    page.goto(site + "/analysis?instrument=global%3ANASDAQ%3AAAPL")
     expect(page.get_by_role("heading", name="Technical Analysis", exact=True)).to_be_visible()
+    assert not any("/api/market/synchronization" in url for url in writes)
     expect(page.get_by_role("region", name="Market sync")).to_have_count(0)
     expect(page.get_by_role("progressbar", name="Market synchronization")).to_have_count(0)
     summary = page.request.get(site + "/api/market/synchronization?summary=true")

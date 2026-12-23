@@ -143,3 +143,17 @@ it('bypasses a warm portfolio snapshot and shares simultaneous manual refreshes'
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1][0]).toContain('/api/portfolio/snapshot?force=true');
 });
+
+it('keeps the same symbol on a different exchange after removal', async () => {
+  stubBrowser();
+  portfolioService.invalidateWatchlist();
+  const items = ['NSE', 'BSE'].map(exchange => ({
+    instrument_id: 'india:' + exchange + ':ABC', exchange, symbol: 'ABC', market: 'india',
+  }));
+  stubFetch({ items });
+  await portfolioService.getWatchlist();
+  stubFetch({ removed: true });
+  await portfolioService.removeWatchlist({ instrumentId: items[0].instrument_id, symbol: 'ABC', market: 'india' });
+  expect(portfolioService.getCachedWatchlist()?.items).toEqual([items[1]]);
+  portfolioService.invalidateWatchlist();
+});

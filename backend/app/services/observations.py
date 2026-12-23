@@ -5,6 +5,18 @@ import pandas as pd
 from app.core.timeframes import INTERVAL_SECONDS
 
 
+def execution_prices(frame: pd.DataFrame) -> np.ndarray:
+    columns = ["open", "high", "low", "close"]
+    if not set(columns).issubset(frame.columns):
+        raise ValueError("Backtest requires all four OHLC price fields")
+    prices = frame[columns].to_numpy(dtype=float)
+    if not np.isfinite(prices).all() or (prices <= 0).any():
+        raise ValueError("Backtest requires finite positive OHLC prices")
+    if (prices[:, 1] < prices.max(axis=1)).any() or (prices[:, 2] > prices.min(axis=1)).any():
+        raise ValueError("Inconsistent execution OHLC range")
+    return prices
+
+
 def observations(frame: pd.DataFrame, interval: str, market: str):
     valid = ~frame.index.isin(pd.to_datetime(frame.attrs.get("incomplete_times", []), utc=True))
     if "is_final" in frame:

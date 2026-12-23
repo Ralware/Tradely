@@ -65,6 +65,8 @@ def test_stop_gap_reproduction_and_precision(monkeypatch):
 
 @pytest.mark.parametrize("gap", [False, True])
 def test_equivalent_impossible_exits(monkeypatch, gap):
+    from app.services.execution import ExecutionIncomplete
+
     frame = _bullish_flat_fixture(monkeypatch)
     rules = VenueAssumptions(quantity_step=1, min_quantity=1, min_notional=190, fractional=False,
                              source="fixture", instrument_id="test", price_tick=.05, short_allowed=False)
@@ -75,8 +77,14 @@ def test_equivalent_impossible_exits(monkeypatch, gap):
     window = RuleWindow(effective_from=frame.index[0], effective_until=frame.index[-1]+pd.Timedelta(1, unit="D"),
                         rules=rules)
     for kwargs in (dict(venue_rules=rules), dict(rule_windows=(window,))):
-        with pytest.raises(ValueError, match="Unexecutable"):
+        with pytest.raises(ExecutionIncomplete, match="Unexecutable") as failed:
             run(frame, **kwargs)
+        report = failed.value.report
+        assert report["code"] == "incomplete_execution"
+        assert report["event"] == ("protective_stop" if gap else "end_of_test")
+        assert report["position"]["quantity"] == 2
+        assert report["realized_equity"] == 1000
+        assert report["marked_equity"] == pytest.approx(960 if gap else 1000.02)
 
 
 def test_strategy_specific_columns_equal_full_calculation_and_preserve_prefix():

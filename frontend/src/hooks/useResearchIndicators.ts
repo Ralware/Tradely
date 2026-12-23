@@ -22,7 +22,18 @@ export function useResearchIndicators() {
     void apiRequest<unknown>(preferencesPath, { signal: controller.signal, timeoutMs: 10_000 }).then(payload => {
       if (controller.signal.aborted) return;
       try {
-        setPersisted(parseResearchPreferences(payload));
+        const loaded = parseResearchPreferences(payload);
+        // Matching server defaults must not reset incremental calculators
+        // after the initial chart has already consumed the full history.
+        setPersisted(previous => {
+          const next = { ...loaded };
+          for (const kind of researchKinds) {
+            if (Object.keys(loaded[kind]).every(key => loaded[kind][key] === previous[kind][key])) {
+              next[kind] = previous[kind];
+            }
+          }
+          return next;
+        });
         setStatus({ phase: 'ready' });
       } catch (error) {
         setStatus({ phase: 'incompatible', reason: reason(error) });

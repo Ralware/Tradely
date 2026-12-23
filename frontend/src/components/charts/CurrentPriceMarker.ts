@@ -45,16 +45,17 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
         if (y == null) return;
         target.useMediaCoordinateSpace(({ context, mediaSize }) => {
           const height = 16;
-          if (y < height / 2 || y > mediaSize.height - height / 2) return;
+          if (y < 0 || y > mediaSize.height || mediaSize.height < height) return;
+          const center = Math.max(height / 2, Math.min(y, mediaSize.height - height / 2));
           context.save();
           context.font = '11px monospace';
           const width = context.measureText(this.text).width + 10;
           context.fillStyle = state.color;
-          context.fillRect(mediaSize.width - width, y - height / 2, width, height);
+          context.fillRect(mediaSize.width - width, center - height / 2, width, height);
           context.fillStyle = state.foreground;
           context.textBaseline = 'middle';
           context.textAlign = 'right';
-          context.fillText(this.text, mediaSize.width - 5, y);
+          context.fillText(this.text, mediaSize.width - 5, center);
           context.restore();
         });
       },
@@ -110,7 +111,7 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
     window.clearTimeout(this.timer);
     this.timer = undefined;
     const remaining = this.close === null ? null : remainingAt(this.close, Date.now(), this.clockOffset);
-    const next = remaining === null ? '' : formatRemaining(remaining);
+    const next = remaining === null || remaining <= 0 ? '' : formatRemaining(remaining);
     if (next !== this.text) {
       this.text = next;
       this.invalidate?.();

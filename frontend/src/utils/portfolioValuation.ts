@@ -67,3 +67,15 @@ export function estimatePositionSize(amount: string, marketPrice: string, rules:
     return null;
   }
 }
+
+// Ledger snapshots are immutable. Keep only the most recent mark per position,
+// leaving expiry and currency checks to the caller on every observation.
+const marks = new WeakMap<Position, { price: number; exact?: string; value: PositionValuation }>();
+
+export function latestValuation(position: Position, price: number, exact?: string) {
+  const previous = marks.get(position);
+  if (previous && previous.price === price && previous.exact === exact) return previous.value;
+  const value = valuePositionAtPrice(position, price, exact);
+  marks.set(position, { price, exact, value });
+  return value;
+}

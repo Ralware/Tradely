@@ -4,9 +4,9 @@
 
 @layer base {
   :root {
-    --surface-ambient: theme('backgroundImage.ambient');
-    --surface-highlight: theme('backgroundImage.highlight');
-    --surface-selected: theme('backgroundImage.selected');
+    --surface-ambient: theme('colors.terminal.bg');
+    --surface-highlight: theme('colors.terminal.surface2');
+    --surface-selected: theme('colors.terminal.selected');
     --shadow-panel: theme('boxShadow.panel');
     --shadow-overlay: theme('boxShadow.overlay');
     --radius-panel: theme('borderRadius.panel');
@@ -18,7 +18,7 @@
     --motion-fast: 120ms;
     --motion-standard: 150ms;
     --motion-moderate: 200ms;
-    --motion-panel: 240ms;
+    --motion-panel: 180ms;
     --motion-spinner-cycle: 700ms;
     --ease-standard: cubic-bezier(.2, 0, 0, 1);
     --ease-enter: cubic-bezier(.22, 1, .36, 1);

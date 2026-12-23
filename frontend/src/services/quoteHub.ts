@@ -67,6 +67,8 @@ class QuoteHub {
   private quotes = new Map<string, Quote>();
   private listeners = new Set<Listener>();
   private eventSource: EventSource | null = null;
+  private reconnectTimer: number | null = null;
+  private reconnectAttempts = 0;
   private streamSignature = '';
   private restController: AbortController | null = null;
   private restInflight = false;
@@ -209,6 +211,7 @@ class QuoteHub {
     this.restController?.abort();
     const controller = new AbortController();
     this.restController = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
     try {
       const url = buildApiUrl(QUOTES_PATH, { instrument_id: ids, force });
       const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
@@ -229,18 +232,17 @@ class QuoteHub {
         this.notify();
       }
       this.startPolling();
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        this.startPolling();
-      }
+    } catch {
+      if (controller === this.restController) this.startPolling();
     } finally {
-      this.restInflight = false;
-      if (this.restController === controller) {
+      window.clearTimeout(timeout);
+      if (controller === this.restController) {
+        this.restInflight = false;
         this.restController = null;
-      }
-      if (this.restQueued) {
-        this.restQueued = false;
-        this.scheduleRefresh(0);
+        if (this.restQueued) {
+          this.restQueued = false;
+          this.scheduleRefresh(0);
+        }
       }
     }
   }
@@ -302,16 +304,32 @@ class QuoteHub {
         if (this.eventSource === source) this.startPolling();
       }
     });
-    source.onopen = () => { if (this.eventSource === source) this.stopPolling(); };
+    source.onopen = () => {
+      if (this.eventSource !== source) return;
+      this.reconnectAttempts = 0;
+      this.stopPolling();
+    };
     source.onerror = () => {
       if (this.eventSource !== source) return;
-      // Native EventSource retries automatically. Keep a slow REST poll alive so
-      // the UI still recovers if the stream endpoint is unavailable.
       this.startPolling();
+      // A CONNECTING stream already has a browser-managed retry. A CLOSED
+      // stream does not, so retry it explicitly while consumers remain.
+      if (source.readyState !== EventSource.CLOSED || this.reconnectTimer !== null) return;
+      const delay = Math.min(30_000, 1000 * 2 ** Math.min(5, this.reconnectAttempts++));
+      this.reconnectTimer = window.setTimeout(() => {
+        this.reconnectTimer = null;
+        if (this.eventSource !== source) return;
+        this.closeStream();
+        this.ensureStream();
+      }, delay * (0.8 + Math.random() * 0.2));
     };
   }
 
   private closeStream(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.eventSource) {
       this.eventSource.close();
       this.eventSource = null;
@@ -349,8 +367,10 @@ class QuoteHub {
     }
     this.closeStream();
     this.stopPolling();
+    this.reconnectAttempts = 0;
     this.restController?.abort();
     this.restController = null;
+    this.restInflight = false;
     this.restQueued = this.queuedForce = false;
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);

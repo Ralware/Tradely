@@ -22,6 +22,40 @@ def calendar_name(market: str, exchange: str | None) -> str | None:
     return venues.get(exchange.upper())
 
 
+@lru_cache(maxsize=24)
+def _schedule(name: str, exchange: str | None) -> pd.DataFrame:
+    schedule = _calendar(name).schedule
+    if exchange not in {"NSE", "BSE"}:
+        return schedule
+    # Use the latest possible continuous close to avoid making any bar
+    # available early. Intraday bars on this session are signal-ineligible.
+    session = pd.Timestamp("2026-11-08")
+    schedule = schedule.copy()
+    schedule.loc[session, ["open", "close"]] = (
+        pd.Timestamp("2026-11-08 08:50", tz="UTC"),
+        pd.Timestamp("2026-11-08 10:00", tz="UTC"),
+    )
+    if exchange == "NSE":
+        holidays = pd.to_datetime([
+            "2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31", "2026-04-03",
+            "2026-04-14", "2026-05-01", "2026-05-28", "2026-06-26", "2026-09-14", "2026-10-02",
+            "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25",
+        ])
+        schedule = schedule.drop(holidays, errors="ignore")
+    return schedule.sort_index()
+
+
+def calendar_estimated(exchange: str | None, start=None, end=None) -> bool:
+    if exchange == "NSE":
+        return True
+    return bool(exchange == "BSE" and start is not None and end is not None
+                and start <= pd.Timestamp("2026-11-08 08:50", tz="UTC") <= end)
+
+
+def uncertain_intraday_session(exchange: str | None, opened: pd.Timestamp) -> bool:
+    return bool(exchange in {"NSE", "BSE"} and opened.date().isoformat() == "2026-11-08")
+
+
 def session_status(market: str, now: datetime | None = None, exchange: str | None = None) -> str:
     if market == "crypto":
         return "24/7"
@@ -33,9 +67,10 @@ def session_status(market: str, now: datetime | None = None, exchange: str | Non
     day = timestamp.tz_convert(calendar.tz).normalize().tz_localize(None)
     if day < calendar.first_session or day > calendar.last_session:
         return "unknown"
-    if day not in calendar.schedule.index:
+    schedule = _schedule(name, exchange)
+    if day not in schedule.index:
         return "closed"
-    row = calendar.schedule.loc[day]
+    row = schedule.loc[day]
     return ("open" if row["open"] <= timestamp < row["close"]
             and not (row["break_start"] <= timestamp < row["break_end"]) else "closed")
 
@@ -45,12 +80,12 @@ def daily_close_times(index: pd.DatetimeIndex, market: str, exchange: str | None
     name = calendar_name(market, exchange)
     if not name:
         return pd.DatetimeIndex([pd.NaT] * len(labels), tz="UTC")
-    return pd.DatetimeIndex(_calendar(name).schedule["close"].reindex(labels))
+    return pd.DatetimeIndex(_schedule(name, exchange)["close"].reindex(labels))
 
 
 def regular_session_schedule(market: str, exchange: str | None) -> pd.DataFrame | None:
     name = calendar_name(market, exchange)
-    return _calendar(name).schedule if name else None
+    return _schedule(name, exchange) if name else None
 
 
 def regular_session_windows(market: str, exchange: str, start: int, end: int) -> dict:
@@ -62,7 +97,7 @@ def regular_session_windows(market: str, exchange: str, start: int, end: int) ->
     timezone = calendar.tz
     left, right = (pd.Timestamp(value, unit="s", tz="UTC").tz_convert(timezone) for value in (start, end))
     first, last = (value.normalize().tz_localize(None) for value in (left, right))
-    schedule = calendar.schedule.loc[first:last]
+    schedule = _schedule(name, exchange).loc[first:last]
     status = ("partial" if first < calendar.first_session - pd.Timedelta(3, unit="D")
               or last > calendar.last_session + pd.Timedelta(3, unit="D") else "available")
     windows = []
@@ -89,7 +124,7 @@ def has_regular_session(market: str, exchange: str | None, start: pd.Timestamp, 
     right = end.tz_convert(calendar.tz).tz_localize(None).normalize()
     if left < calendar.first_session.normalize() - pd.Timedelta(7, unit="D") or right > calendar.last_session + pd.Timedelta(7, unit="D"):
         return True
-    window = calendar.schedule.loc[left:right]
+    window = _schedule(name, exchange).loc[left:right]
     active = window[(window.open < end) & (window.close > start)]
     during_break = (active.break_start <= start) & (active.break_end >= end)
     return bool((~during_break).any())

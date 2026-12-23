@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class StrategyConfig(BaseModel):
     """The Trend + Donchian strategy's actual rule parameters."""
+    model_config = ConfigDict(extra="forbid")
     sma_fast_period: int = Field(default=50, ge=2, le=500)
     sma_slow_period: int = Field(default=200, ge=3, le=1000)
     rsi_period: int = Field(default=14, ge=2, le=100)
@@ -17,6 +18,7 @@ class StrategyConfig(BaseModel):
     donchian_entry_period: int = Field(default=20, ge=2, le=500)
     rvol_period: int = Field(default=20, ge=2, le=500)
     min_rvol: float = Field(default=1.0, ge=0, le=100)
+    use_volume_filter: bool = True
     donchian_exit_period: int = Field(default=10, ge=2, le=500)
 
     @model_validator(mode="after")

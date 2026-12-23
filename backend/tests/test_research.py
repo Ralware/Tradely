@@ -48,6 +48,22 @@ def test_blind_holdout_uses_only_closed_training_rows_and_all_trials():
     assert not list(walk_forward({"test": frame}, plan, stop, run))
 
 
+def test_training_rank_excludes_a_bar_published_after_its_cutoff():
+    index = pd.date_range("2025", periods=7, tz="UTC")
+    close = index + pd.Timedelta(1, unit="D")
+    frame = pd.DataFrame({"expected_close_at": close,
+                          "signal_available_at": close + pd.Timedelta(20, unit="min")}, index=index)
+    plan = Plan((StrategyConfig(),), index[3], index[5], 2, 2, 42)
+
+    def run(data, strategy_config, evaluation_start=None):
+        return {"last_label": data.index[-1], "net_return_pct": 0, "trades": []}
+
+    outcomes = list(walk_forward({"test": frame}, plan, Event(), run))
+    assert outcomes[0]["result"]["last_label"] == index[1]
+    assert outcomes[-1]["stage"] == "holdout"
+    assert outcomes[-1]["result"]["last_label"] == index[-1]
+
+
 def test_independent_wilder_seeding_cci_and_channel_period():
     from app.services.indicators import cci, compute_indicators, wilder_smooth
 
@@ -90,9 +106,9 @@ def test_lot_tick_and_cost_limits():
     assert stop_price(101.012, "SHORT", rules) == 101.05
     assert size_order(1000, .01, 1, 100, 98, .001, "LONG", rules)["quantity"] == 1.25
     capital = size_order(1000, .02, .5, 100, 99.99, .001, "LONG", None)
-    assert capital["quantity"] == 4.99500499
+    assert capital["quantity"] == pytest.approx(500 / (100 * 1.001))
     short = size_order(1000, .01, 1, 100, 102, .001, "SHORT", None)
-    assert short["quantity"] == 4.54132606
+    assert short["quantity"] == pytest.approx(10 / (2 + 0.001 * (100 + 102)))
     for equity, entry, stop, side, error in [
         (0, 100, 98, "LONG", "equity"), (1000, 100, 100, "LONG", "stop"),
         (1000, 100, 102, "SHORT", "Short"), (1000, 100.01, 98, "LONG", "tick"),
@@ -156,7 +172,7 @@ def test_invalid_research_plans_and_failed_trials_are_reported():
     index = pd.date_range("2025", periods=5, tz="UTC")
     frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="D")}, index=index)
     plan = Plan((StrategyConfig(),), index[2], index[3], 1, 2, 123)
-    frame["volume"] = 100.
+    frame[["open", "high", "low", "close", "volume"]] = 100.
     failed = list(walk_forward({"asset": frame}, plan, Event(), market="crypto"))
     assert len(failed) == 2 and all("candles are required" in r["error"] for r in failed)
     from dataclasses import replace

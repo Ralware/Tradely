@@ -4,6 +4,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 from threading import Event
 
@@ -13,10 +14,18 @@ import pandas as pd
 from app.core.timeframes import INTERVAL_SECONDS
 from app.research.coverage import validate_history
 from app.research.experiments import dataset, load, restore_frame, source_digest, store
+from app.research.jobs import check_cancelled
 from app.research.registry import TREND
 from app.research.validation import Plan, walk_forward
 from app.services.backtest import run_trend_breakout_backtest
 from app.services.strategy_config import StrategyConfig
+
+
+@lru_cache(maxsize=1)
+def study_engine_digest() -> str:
+    runner = Path(__file__)
+    return hashlib.sha256(source_digest().encode() + runner.read_bytes()
+                          + runner.with_name("validation.py").read_bytes()).hexdigest()
 
 
 def _encode(value: object) -> str:
@@ -57,7 +66,8 @@ def study_inputs(directory: Path, identity: str) -> dict[str, pd.DataFrame]:
 
 def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names: tuple[str, ...],
           cancel: Event, *, interval: str = "1d", market: str = "crypto",
-          exchange: str | None = None, cost_bps_per_side: float = 0) -> Iterator[dict]:
+          exchange: str | None = None, cost_bps_per_side: float = 0,
+          execution_settings: dict | None = None, compact_trials: bool = False) -> Iterator[dict]:
     """Run or resume one immutable named family. Inputs must have JSON-compatible metadata."""
     if interval not in {"1d", "4h", "1h"} or len(names) != len(plan.variants) or any(not n.strip() for n in names):
         raise ValueError("Expected one name per variant and a supported timeframe")
@@ -69,6 +79,7 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     inputs = {}
     for instrument, frame in frames.items():
+        check_cancelled()
         if frame.empty or "expected_close_at" not in frame or frame.index.tz is None:
             raise ValueError("Missing dated input")
         closes = pd.to_datetime(frame.expected_close_at, utc=True)
@@ -76,7 +87,8 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
         if (duration.max() > width or (market == "crypto" and not duration.eq(width).all())
                 or not (frame.index >= plan.holdout).any() or not (closes <= plan.train_end).any()):
             raise ValueError("Timeframe mismatch or empty training/holdout window")
-        checked, _ = validate_history(frame, market, exchange, interval, None, closes.iloc[-1], 0, True)
+        checked, _ = validate_history(frame, market, exchange, interval, None, closes.iloc[-1], 0, True,
+                                      require_volume=any(config.use_volume_filter for config in plan.variants))
         if len(checked) != len(frame):
             raise ValueError("Study requires a fully confirmed input frame")
         if market != "crypto" and (frame.attrs.get("price_basis_status") != "verified"
@@ -92,9 +104,11 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
         inputs[instrument] = store(directory / "inputs", snapshot)
         frames[instrument] = restore_frame(snapshot)
         frames[instrument].attrs.update(snapshot["metadata"])
-    manifest = dict(inputs=inputs, selection_metric="net_return_pct", strategy=TREND.id, version=TREND.version, engine=source_digest(),
+    manifest = dict(inputs=inputs, selection_metric=plan.selection_metric, minimum_trades=plan.minimum_trades,
+                    training_days=plan.training_days, strategy=TREND.id, version=TREND.version, engine=study_engine_digest(),
                     pandas=pd.__version__, numpy=np.__version__, interval=interval, exchange=exchange,
-                    market=market, cost_bps_per_side=cost_bps_per_side,
+                    market=market, cost_bps_per_side=cost_bps_per_side, execution_settings=execution_settings,
+                    compact_trials=compact_trials,
                     datasets={key: _dataset(frame) for key, frame in frames.items()},
                     variants=list(zip(names, variants, strict=True)), train_end=plan.train_end.isoformat(),
                     holdout=plan.holdout.isoformat(), seed=plan.seed, step_days=plan.step_days,
@@ -112,6 +126,7 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
 
         def checkpoint(frame: pd.DataFrame, strategy_config: StrategyConfig, **settings) -> dict:
             nonlocal serial
+            check_cancelled()
             serial += 1
             db.execute("BEGIN IMMEDIATE")
             with db:
@@ -127,6 +142,12 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
                     except ValueError as error:
                         outcome = {"error": str(error)}
                     else:
+                        if compact_trials:
+                            keep = ("net_return_pct", "max_drawdown_pct", "trade_count", "profit_factor",
+                                    "sharpe_annualized", "calmar_ratio", "effective_start", "effective_end",
+                                    "trade_distribution")
+                            result = {**{key: result[key] for key in keep},
+                                      "trades": [{"net_pnl": trade["net_pnl"]} for trade in result["trades"]]}
                         outcome = {"result": result}
                     raw = _encode(outcome)
                     db.execute("INSERT INTO trials VALUES (?, ?, ?)",
@@ -136,6 +157,6 @@ def study(directory: Path, universe: dict[str, pd.DataFrame], plan: Plan, names:
             return outcome["result"]
 
         for record in walk_forward(frames, plan, cancel, checkpoint, interval=interval, market=market,
-                                   exchange=exchange, cost_bps_per_side=cost_bps_per_side):
+                                   exchange=exchange, cost_bps_per_side=cost_bps_per_side, **(execution_settings or {})):
             yield dict(record, study_id=identity, trial=serial, interval=interval,
                        variant=names[variants.index(_encode(record["config"]))])

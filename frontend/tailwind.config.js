@@ -8,7 +8,6 @@ export default {
     borderRadius: tokens.radius,
     spacing: tokens.spacing,
     fontFamily: tokens.fontFamily,
-    backgroundImage: tokens.backgroundImage,
     fontSize: { '2xs': ['11px', '16px'] },
     transitionDuration: { DEFAULT: 'var(--motion-standard)' },
     transitionTimingFunction: { DEFAULT: 'var(--ease-standard)' },

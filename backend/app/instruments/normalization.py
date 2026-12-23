@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 # Normalisation is deliberately conservative. It removes formatting noise but
 # never rewrites a legitimate ticker (for example BRK.B or BAJAJ-AUTO).
@@ -33,21 +34,25 @@ def normalize_query(value: str) -> str:
     return text
 
 
+@lru_cache(maxsize=2048)
 def upper(value: str) -> str:
     return normalize_query(value).upper()
 
 
+@lru_cache(maxsize=2048)
 def compact_symbol(value: str) -> str:
     """Uppercase alphanumeric projection used for crypto pair detection."""
     return _COMPACT.sub("", upper(value))
 
 
+@lru_cache(maxsize=2048)
 def normalized_name(value: str) -> str:
     text = unicodedata.normalize("NFKC", value or "").casefold().replace("&", " and ")
     text = _NON_NAME.sub(" ", text)
     return _WHITESPACE.sub(" ", text).strip()
 
 
+@lru_cache(maxsize=2048)
 def name_core(value: str) -> str:
     """Name with generic corporate suffixes removed for alias comparisons."""
     words = normalized_name(value).split()

@@ -351,7 +351,7 @@ export function SuperViewPage() {
     </header>
     <div className="research-main" data-drawing-tools={drawing.open || undefined}>
       <DrawingRail model={drawing} />
-      <ResearchChart ref={controls} source={source} contextKey={viewKey} viewKey={viewKey + (session ? '.replay' : '')}
+      {selected.symbol && <ResearchChart ref={controls} source={source} contextKey={viewKey} viewKey={viewKey + (session ? '.replay' : '')}
         instrument={selected.symbol ? [compactTimeframe(interval), selected.exchange].filter(Boolean).join(' · ') : ''}
         timeframe={interval} market={market} exchange={selected.exchange} grid={preferences.grid !== false} timezone={clockZone}
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
@@ -363,7 +363,7 @@ export function SuperViewPage() {
           if (index < 0 || index >= selectionBars.length) return;
           setMessage(undefined);
           dispatch({ type: 'start', index });
-        }} />
+        }} />}
       {!source.candles.length && <div className="research-empty">
         <div className="research-empty-panel">
           {selected.loading || live.loading ? <strong role="status">Loading chart…</strong>

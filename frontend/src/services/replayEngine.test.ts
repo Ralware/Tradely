@@ -67,3 +67,12 @@ describe('completed-bar replay', () => {
     expect(higher.count).toBe(2);
   });
 });
+
+it('excludes malformed final bars and opens after the frozen clock', () => {
+  const timeline = freezeTimeline([bar(0, 60), { ...bar(60, 60), low: 12 },
+    { ...bar(120, 60), volume: Infinity }, bar(180, 60), bar(240, 60)], basis, (base + 240) * 1000);
+  expect(timeline.count).toBe(2);
+  expect(timeline.indexOfOpen(base + 180)).toBe(1);
+  expect(timeline.indexOfOpen(base + 60)).toBe(-1);
+  expect(timeline.indexOfOpen(base + 240)).toBe(-1);
+});

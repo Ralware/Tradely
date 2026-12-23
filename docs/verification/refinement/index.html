@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tradely workspace comparison</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui;background:#000;color:#f5f5f5}
+body{margin:0 auto;padding:24px;max-width:2200px}
+h1{font-size:22px;letter-spacing:-.02em;margin:0}
+p{color:#a1a1aa;font-size:14px;line-height:1.55}
+header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;padding-bottom:16px;border-bottom:1px solid #292929}
+button,select{background:#0c0c0c;color:#ccc;border:1px solid #292929;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#191919;color:white;border-color:#666}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+figure{margin:0;min-width:0}
+figcaption{padding:16px 0;font-weight:600}
+a{display:block}
+img{display:block;width:100%;height:auto;outline:1px solid #292929}
+.mobile img{max-width:390px}
+@media(max-width:750px){section{grid-template-columns:1fr}body{padding:12px}}
+</style>
+<header><h1>Tradely workspace comparison</h1>
+<select aria-label="Viewport"><option value="1366">Desktop · 1366 × 768</option><option value="390">Mobile · 390 × 844</option></select></header>
+<p>Chromium captures from disposable databases. Choose a workspace, then open either image at full size. The chart example uses 10,000 simulated BTCUSDT bars at 1280 × 850.</p>
+<nav aria-label="Workspaces"></nav>
+<section aria-live="polite">
+<figure><figcaption>Before · edae99f</figcaption><a><img alt=""></a></figure>
+<figure><figcaption>After · local build</figcaption><a><img alt=""></a></figure>
+</section>
+<script>
+const pick=document.querySelector('select')
+const routes=['Watchlist','Analysis','SuperView','Portfolio','Backtesting','News','Chart example']
+let active=0
+const tabs=routes.map((label,i)=>{
+ const button=document.createElement('button')
+ button.textContent=label
+ button.onclick=()=>{active=i;show()}
+ document.querySelector('nav').append(button)
+ return button
+})
+function show(){
+ const chart=active===6
+ pick.disabled=chart
+ tabs.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===active)))
+ document.querySelector('section').classList.toggle('mobile',!chart&&pick.value==='390')
+ document.querySelectorAll('img').forEach((img,i)=>{
+  const phase=i?'after':'before'
+  const name=chart?'superview-populated':routes[active].toLowerCase()+'-'+pick.value
+  img.alt=routes[active]+' '+phase
+  img.parentElement.href=img.src=phase+'/'+name+'.png'
+ })
+}
+pick.onchange=show
+show()
+</script></html>

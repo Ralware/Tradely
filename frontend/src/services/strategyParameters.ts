@@ -6,7 +6,8 @@ export const DEFAULT_STRATEGY: StrategyConfig = {
   trailing_stop_atr: 3, donchian_entry_period: 20, rvol_period: 20,
   min_rvol: 1, donchian_exit_period: 10,
 };
-export const STRATEGY_FIELDS: Array<{ key: keyof StrategyConfig; label: string; min: number; max: number; step: number; hint: string }> = [
+export type NumericStrategyField = Exclude<keyof StrategyConfig, 'use_volume_filter'>;
+export const STRATEGY_FIELDS: Array<{ key: NumericStrategyField; label: string; min: number; max: number; step: number; hint: string }> = [
   { key: 'sma_fast_period', label: 'Fast SMA Period', min: 2, max: 500, step: 1, hint: 'Medium term trend filter.' },
   { key: 'sma_slow_period', label: 'Slow SMA Period', min: 3, max: 1000, step: 1, hint: 'Long term trend filter.' },
   { key: 'rsi_period', label: 'RSI Period', min: 2, max: 100, step: 1, hint: 'Momentum lookback.' },
@@ -27,7 +28,8 @@ export function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function validConfig(value: unknown): value is StrategyConfig {
-  return record(value) && STRATEGY_FIELDS.every(({ key, min, max, step }) => {
+  return record(value) && (value.use_volume_filter === undefined || typeof value.use_volume_filter === 'boolean')
+    && STRATEGY_FIELDS.every(({ key, min, max, step }) => {
     const n = value[key];
     return typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max
       && (step !== 1 || Number.isInteger(n));

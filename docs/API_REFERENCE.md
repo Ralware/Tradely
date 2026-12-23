@@ -8,9 +8,19 @@ The API schema served by the running application is authoritative. Route names a
 
 ## Research operations
 
+`GET /api/backtests/strategies` returns strategy metadata, parameter schemas and candidate defaults. `POST /api/backtests/preflight` accepts a backtest request and reads local metadata for the selected period, calendar, price basis and retention. It returns estimates, blockers and corrective information before a provider download.
+
+`POST /api/backtests/jobs` queues the configuration and returns a job ID. Poll `GET /api/backtests/jobs/{id}` for status or request cancellation with `DELETE /api/backtests/jobs/{id}`. Queued jobs are bounded to four active or waiting requests and one worker. The completed status contains a compact result. The final save is atomic once its stage begins. Restarting the local server clears in-memory jobs. Completed experiments and checkpointed study trials remain on disk.
+
 `POST /api/backtests/trend-breakout` defaults to zero fees and slippage and normalized fractional quantities. The legacy cost field supplies commission when an explicit commission is absent. The client can request `execution_mode=venue` with `venue_rules` matching the canonical instrument ID. Missing rules or mismatched identities return 422. Incompatible price bases return 409. Rejected setups are listed in `rejected_entries`. See [methodology](BACKTESTING_METHODOLOGY.md).
 
 Successful responses include an experiment ID, policy and availability metadata, effective range, execution assumptions and trade diagnostics. `GET /api/backtests/experiments/{identity}` retrieves the original result. A missing digest returns 404. Invalid or damaged records return 422.
+
+Use `GET /api/backtests/experiments` for 30 records per page. Query parameters include `offset`, `query`, `interval`, `strategy`, `variant` and the UTC evaluation dates `start` and `end`. Add `compact=true` to a detail request for sampled chart data. The `/trades` suffix supports pages, direction, outcome, exit reason, text search, entry dates and sorting. The `/trades.csv` suffix exports the full trade ledger. The `/prices` suffix returns a bounded window of exact archived candles around an optional UTC `anchor`.
+
+Use `POST /api/backtests/experiments/{identity}/metadata` to update an experiment's display name and notes. The `/export` suffix produces a portable input, result and annotation bundle. `DELETE /api/backtests/experiments/{identity}` moves the manifest to the archive's `removed` directory.
+
+`POST /api/backtests/studies` queues a study from strict saved experiment IDs. The request fixes candidate search, training cutoff, validation window, untouched holdout start, ranking criterion and trial budget. Repeating the original plan and inputs resumes its checkpoints.
 
 ## Research verification
 

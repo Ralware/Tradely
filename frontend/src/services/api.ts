@@ -13,7 +13,7 @@ export const API_BASE_URL = configuredBase.replace(/\/+$/, '');
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(message: string, status = 0, readonly code?: string) {
+  constructor(message: string, status = 0, readonly code?: string, readonly detail?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -102,12 +102,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       let detail = `HTTP ${response.status} ${response.statusText}`;
       if (isRecord(payload) && typeof payload.detail === 'string') {
         detail = payload.detail;
+      } else if (isRecord(payload) && Array.isArray(payload.detail)) {
+        const fields = payload.detail.flatMap(item => isRecord(item) && Array.isArray(item.loc)
+          ? [item.loc.slice(1).join('.') || 'configuration'] : []);
+        if (fields.length) detail = 'Check the configuration fields ' + [...new Set(fields)].join(', ') + '.';
       } else if (isRecord(payload) && isRecord(payload.detail)) {
         const info = payload.detail;
         if (info.watchlist_saved === true && info.prefetch_registration === 'failed') {
           detail = `Instrument saved to the watchlist, but prefetch registration failed. Retry Add to Watchlist to reconcile it. ${String(info.error ?? '')}`.trim();
         } else if (typeof info.message === 'string') {
-          throw new ApiError(info.message, response.status, typeof info.code === 'string' ? info.code : undefined);
+          throw new ApiError(info.message, response.status, typeof info.code === 'string' ? info.code : undefined, info);
         } else {
           detail = JSON.stringify(info);
         }

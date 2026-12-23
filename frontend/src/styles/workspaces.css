@@ -79,7 +79,7 @@
   border-block-end: 1px solid theme('colors.terminal.border');
   background: theme('colors.terminal.surface2');
   color: theme('colors.terminal.muted');
-  font-size: .625rem;
+  font-size: .6875rem;
   font-weight: 650;
   letter-spacing: .06em;
   text-transform: uppercase;
@@ -238,7 +238,7 @@
   transition: grid-template-rows var(--motion-panel) var(--ease-standard),
     visibility var(--motion-instant) var(--motion-panel);
 }
-.backtest-disclosure-body > div { min-block-size: 0; overflow: clip; }
+.backtest-disclosure-body > :is(div, fieldset) { min-block-size: 0; overflow: clip; }
 .backtest-disclosure summary {
   border-radius: var(--radius-control);
   list-style: none;

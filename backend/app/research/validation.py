@@ -2,12 +2,16 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from threading import Event
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 
 from app.research.coverage import validate_history
+from app.research.jobs import check_cancelled
+from app.research.registry import required_warmup_bars
 from app.services.backtest import run_trend_breakout_backtest
+from app.services.observations import observations
 from app.services.strategy_config import StrategyConfig
 
 
@@ -20,6 +24,9 @@ class Plan:
     trial_budget: int
     seed: int
     alpha: float = .05
+    training_days: int | None = None
+    selection_metric: Literal["net_return_pct", "sharpe_annualized", "calmar_ratio"] = "net_return_pct"
+    minimum_trades: int = 0
 
 
 def resample(pnls: list[float], seed: int, draws: int = 1000) -> list[float] | None:
@@ -35,16 +42,18 @@ def resample(pnls: list[float], seed: int, draws: int = 1000) -> list[float] | N
 
 def walk_forward(universe: dict[str, pd.DataFrame], plan: Plan, cancel: Event,
                  run: Callable = run_trend_breakout_backtest, **settings) -> Iterator[dict]:
-    """Choose by train net return only. The final holdout is evaluated once per instrument."""
+    """Score only training data and evaluate one selected configuration per out-of-sample window."""
     if not universe or not plan.variants or plan.train_end >= plan.holdout or plan.step_days < 1:
         raise ValueError("Invalid research windows or empty universe")
-    if not 0 < plan.alpha < 1 or not 1 <= plan.trial_budget <= 10000:
+    if (not 0 < plan.alpha < 1 or not 1 <= plan.trial_budget <= 10000 or plan.minimum_trades < 0
+            or (plan.training_days is not None and plan.training_days < 1)):
         raise ValueError("Invalid trial budget or family error rate")
     folds = 1 + int(np.ceil((plan.holdout - plan.train_end) / pd.Timedelta(plan.step_days, unit="D")))
     trials = folds * len(universe) * len(plan.variants)
     if trials > plan.trial_budget:
         raise ValueError("Preregistered trial budget exceeded")
     variants = tuple(v.model_copy(deep=True) for v in plan.variants)
+    common_warmup = max(map(required_warmup_bars, variants))
     for identity, frame in universe.items():
         if not frame.index.is_monotonic_increasing or not frame.index.is_unique:
             raise ValueError("Expected unique chronological data")
@@ -55,13 +64,21 @@ def walk_forward(universe: dict[str, pd.DataFrame], plan: Plan, cancel: Event,
             raise ValueError("Invalid closing times")
         if run is run_trend_breakout_backtest:
             frame, _ = validate_history(frame, settings.get("market", "global"), settings.get("exchange"),
-                                        settings.get("interval", "1d"), None, closes.iloc[-1], 0, True)
+                                        settings.get("interval", "1d"), None, closes.iloc[-1], 0, True,
+                                        require_volume=any(config.use_volume_filter for config in variants))
+            closes = pd.to_datetime(frame.expected_close_at, utc=True)
+        decision_times = pd.to_datetime(frame.get("signal_available_at", closes), utc=True)
+        if decision_times.isna().any() or (decision_times < closes).any() or not decision_times.is_monotonic_increasing:
+            raise ValueError("Invalid study publication times")
+        _, full_bars, _ = observations(frame, settings.get("interval", "1d"), settings.get("market", "crypto"))
+        common_start = full_bars.index[common_warmup] if len(full_bars) > common_warmup else None
         boundary = plan.train_end
         for fold in range(folds):
             if cancel.is_set():
                 return
+            check_cancelled()
             final = boundary == plan.holdout
-            end = closes.iloc[-1] if final else min(plan.holdout, boundary + pd.Timedelta(plan.step_days, unit="D"))
+            end = decision_times.iloc[-1] if final else min(plan.holdout, boundary + pd.Timedelta(plan.step_days, unit="D"))
             info = dict(instrument_id=identity, fold=fold, boundary=boundary.isoformat(),
                         corrected_alpha=plan.alpha / trials, seed=plan.seed)
             scores = []
@@ -69,22 +86,34 @@ def walk_forward(universe: dict[str, pd.DataFrame], plan: Plan, cancel: Event,
                 if cancel.is_set():
                     return
                 record = dict(**info, stage="train", config=config.model_dump())
+                start = common_start
+                if plan.training_days is not None:
+                    rolling_start = boundary - pd.Timedelta(plan.training_days, unit="D")
+                    start = max(rolling_start, start) if start is not None else rolling_start
+                train = frame.loc[decision_times <= boundary]
                 try:
-                    result = run(frame.loc[closes <= boundary].copy(), strategy_config=config, **settings)
+                    if start is None and len(variants) > 1 and run is run_trend_breakout_backtest:
+                        raise ValueError("Insufficient history for the longest configured lookback")
+                    result = run(train, strategy_config=config, **settings,
+                                 **({"evaluation_start": start} if start is not None else {}))
                 except ValueError as exc:
                     yield {**record, "error": str(exc)}
                 else:
-                    scores.append((result["net_return_pct"], config))
+                    score = result.get(plan.selection_metric)
+                    if score is not None and result.get("trade_count", 0) >= plan.minimum_trades:
+                        scores.append((score, config, result["net_return_pct"]))
                     yield {**record, "result": result}
             if scores and not cancel.is_set():
-                selected = max(scores, key=lambda pair: pair[0])[1]
-                record = dict(**info, stage="holdout" if final else "validation", config=selected.model_dump())
+                score, selected, training_return = max(scores, key=lambda pair: pair[0])
+                record = dict(**info, stage="holdout" if final else "validation", config=selected.model_dump(),
+                              training_score=score, training_net_return_pct=training_return)
                 try:
-                    result = run(frame.loc[closes <= end].copy(), evaluation_start=boundary,
+                    result = run(frame.loc[decision_times <= end].copy(), evaluation_start=boundary,
                                  strategy_config=selected, **settings)
                 except ValueError as exc:
                     yield {**record, "error": str(exc)}
                 else:
-                    yield {**record, "result": result, "iid_net_pnl_quantiles": resample(
-                        [trade["net_pnl"] for trade in result["trades"]], plan.seed)}
+                    yield {**record, "result": result,
+                           "out_of_sample_change_pct_points": result["net_return_pct"] - training_return,
+                           "iid_net_pnl_quantiles": resample([trade["net_pnl"] for trade in result["trades"]], plan.seed)}
             boundary = end

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import Any
 
@@ -93,6 +94,7 @@ class InstrumentResolver:
     def __init__(self, settings: Settings, db: Any, market_service: Any = None):
         self.settings = settings
         self.db = db
+        self._catalogue_lock = threading.RLock()
         self._snapshot: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None
         self._snapshot_at = 0.0
         self.market_service = market_service
@@ -124,26 +126,32 @@ class InstrumentResolver:
     # Catalogue
     # ------------------------------------------------------------------
     def ensure_catalogue(self, *, force: bool = False) -> None:
-        stored_version = self.db.catalogue_version()
-        count = self.db.catalogue_count()
-        if force or stored_version != CATALOGUE_VERSION or count == 0:
-            self.db.seed_catalogue(
-                seeded_instruments(),
-                version=CATALOGUE_VERSION,
-                source=CATALOGUE_SOURCE,
-            )
-            self.invalidate_cache()
+        with self._catalogue_lock:
+            stored_version = self.db.catalogue_version()
+            count = self.db.catalogue_count()
+            if force or stored_version != CATALOGUE_VERSION or count == 0:
+                self.db.seed_catalogue(
+                    seeded_instruments(),
+                    version=CATALOGUE_VERSION,
+                    source=CATALOGUE_SOURCE,
+                )
+                self.invalidate_cache()
 
     def invalidate_cache(self) -> None:
-        self._snapshot = None
-        self._snapshot_at = 0.0
+        with self._catalogue_lock:
+            self._snapshot = None
+            self._snapshot_at = 0.0
 
     def snapshot(self, *, max_age_seconds: float = 30.0) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        now = time.monotonic()
-        if self._snapshot is None or now - self._snapshot_at > max_age_seconds:
-            self._snapshot = (self.db.list_instruments(), self.db.list_aliases())
-            self._snapshot_at = now
-        return self._snapshot
+        # Check catalogue version and count once per snapshot. Serialize rebuilds
+        # with invalidation so a concurrent discovery cannot restore older rows.
+        with self._catalogue_lock:
+            now = time.monotonic()
+            if self._snapshot is None or now - self._snapshot_at >= max_age_seconds:
+                self.ensure_catalogue()
+                self._snapshot = (self.db.list_instruments(), self.db.list_aliases())
+                self._snapshot_at = now
+            return self._snapshot
 
     def _aliases_for(self, instrument_id: str, aliases: list[dict[str, Any]]) -> list[str]:
         return [
@@ -171,7 +179,6 @@ class InstrumentResolver:
         limit: int = 25,
         market: str | None = None,
     ) -> dict[str, Any]:
-        self.ensure_catalogue()
         clean = normalize_query(query)
         rows, aliases = self.snapshot()
         ranked = rank_instruments(rows, aliases, clean, limit=limit, market=market)
@@ -223,7 +230,6 @@ class InstrumentResolver:
         market: str | None = None,
         allow_legacy: bool = False,
     ) -> dict[str, Any]:
-        self.ensure_catalogue()
         rows, aliases = self.snapshot()
 
         if instrument_id:
@@ -363,7 +369,6 @@ class InstrumentResolver:
     # Direct lookup / capabilities
     # ------------------------------------------------------------------
     def get(self, instrument_id: str) -> dict[str, Any] | None:
-        self.ensure_catalogue()
         rows, aliases = self.snapshot()
         row = next(
             (item for item in rows if str(item.get("instrument_id")) == instrument_id),

@@ -315,6 +315,9 @@ class BacktestRequest(BaseModel):
     days: int | None = Field(default=None, ge=240, le=3650)
     evaluation_start: date | None = None
     evaluation_end: date | None = None
+    history_mode: Literal["configured", "available"] = "configured"
+    strategy_id: str = "trend-donchian"
+    variant: Literal["A", "B", "C"] = "A"
     provider: str = "auto"
     data_quality_policy: BacktestDataQualityPolicy = "strict_verified"
     initial_capital: float = Field(default=1000, gt=0)
@@ -338,6 +341,8 @@ class BacktestRequest(BaseModel):
             raise ValueError("Venue mode requires explicit instrument trading assumptions")
         if self.evaluation_start and self.days is not None:
             raise ValueError("Choose an evaluation start date or a history duration")
+        if self.history_mode == "available" and (self.evaluation_start or self.days is not None):
+            raise ValueError("Maximum history cannot be combined with a fixed evaluation start")
         today = datetime.now(UTC).date()
         end = self.evaluation_end or today
         if end > today or (self.evaluation_start and not 0 <= (end - self.evaluation_start).days <= 3650):
@@ -350,4 +355,8 @@ class BacktestRequest(BaseModel):
             raise ValueError("commission_bps_per_side must be finite")
         if commission + self.slippage_bps_per_side > 500:
             raise ValueError("Combined commission and slippage cannot exceed 500 bps per side")
+        if self.commission_bps_per_side is not None and self.cost_bps_per_side and (
+            not math.isclose(self.cost_bps_per_side, commission + self.slippage_bps_per_side, abs_tol=1e-9)
+        ):
+            raise ValueError("Legacy cost total conflicts with explicit commission and slippage")
         return self

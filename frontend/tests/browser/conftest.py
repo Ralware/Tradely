@@ -29,7 +29,8 @@ def independent_write_window(write_window):
 
 @pytest.fixture(scope="session")
 def site(tmp_path_factory, write_window):
-    if not (ROOT / "frontend/dist/index.html").exists():
+    dist = Path(os.environ.get("TRADELY_TEST_FRONTEND_DIST", str(ROOT / "frontend/dist"))).resolve()
+    if not (dist / "index.html").exists():
         pytest.fail("Build the frontend before running browser tests")
     folder = tmp_path_factory.mktemp("tradely-browser")
     with pytest.MonkeyPatch.context() as patch:
@@ -42,8 +43,15 @@ def site(tmp_path_factory, write_window):
         }.items():
             patch.setenv(key, value)
 
+        from app import main
         from app.core.local_access import LocalAccessMiddleware
-        from app.main import app
+
+        patch.setattr(main, "FRONTEND_DIST", dist)
+        app = main.create_http_app()
+        original = main.app
+        for name in ("db", "backup_manager", "market_service", "analytics_precompute", "news_service",
+                     "market_stream", "quote_service", "price_ranges", "instrument_resolver", "binance_futures"):
+            setattr(app.state, name, getattr(original.state, name))
 
         access = next(middleware for middleware in app.user_middleware if middleware.cls is LocalAccessMiddleware)
         patch.setitem(access.kwargs, "monotonic", lambda: time.monotonic() + write_window["offset"])
@@ -55,11 +63,18 @@ def site(tmp_path_factory, write_window):
             freq = {"1m": "min", "1h": "h", "2h": "2h", "4h": "4h", "1wk": "7D", "1mo": "30D"}.get(kwargs.get("interval"), "D")
             index = pd.date_range(end=pd.Timestamp.now(tz="UTC").floor(freq) - pd.tseries.frequencies.to_offset(freq),
                                   periods=n, freq=freq)
-            if symbol == "AAPL" and kwargs.get("full_history") and kwargs["interval"] in ("1d", "2h"):
+            if kwargs.get("repair_history") and symbol == "ETHUSDT":
+                from app.research.jobs import check_cancelled
+
+                for _ in range(50):
+                    time.sleep(0.05)
+                    check_cancelled()
+            if kwargs.get("repair_history") and kwargs.get("market") != "crypto":
                 from app.research.coverage import windows
+
                 now = pd.Timestamp.now(tz="UTC")
                 n = 360
-                bars = windows("global", "NASDAQ", kwargs["interval"], now - pd.Timedelta(days=600), now)
+                bars = windows(kwargs["market"], kwargs["exchange"], kwargs["interval"], now - pd.Timedelta(600, unit="D"), now)
                 index = bars.index[bars.closed <= now][-n:]
             price = 100 + np.arange(n) * 0.1 + np.sin(np.arange(n))
             frame = pd.DataFrame({"open": price, "high": price + 2, "low": price - 2,

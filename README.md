@@ -27,7 +27,7 @@ Built around a React and TypeScript interface and a Python-powered analytical ba
 | Technical ratings and seasonality | Drawing tools and bar replay | Risk and performance analysis |
 | Financial news | Comparative indicators | Portfolio and transaction accounting |
 
-Use Analytics to inspect instruments and SuperView to replay closed candles, adjust studies or annotate a chart. Portfolio tracks manually entered long and short FIFO lots in their own currencies. Backtesting runs Trend + Donchian on one timeframe at a time; saved experiments retain the data fingerprint, assumptions and trades. See [research methods](docs/research/README.md) and the [verification report](docs/verification/OVERHAUL_2026_12.md).
+Use Analytics to inspect instruments and SuperView to replay closed candles, adjust studies or annotate a chart. Portfolio tracks manually entered long and short FIFO lots in their own currencies. Backtesting runs Trend + Donchian on one timeframe at a time with historical date selection, data preflight and cancellable local jobs. Saved experiments retain their actual observations, assumptions and trades. The research workspace supports checkpointed parameter searches and walk-forward testing. See [research methods](docs/research/README.md) and the [backtesting engineering report](docs/verification/BACKTESTING_OVERHAUL.md).
 
 ## Workspaces
 

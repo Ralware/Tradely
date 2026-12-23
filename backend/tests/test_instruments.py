@@ -532,3 +532,17 @@ def test_catalogue_discovery_filters_remote_listings_and_refreshes_snapshot(reso
     assert not resolver._live_search("NONEUSDT", market="crypto")
     assert len(calls) == 1
     assert resolver.db.catalogue_version() == CATALOGUE_VERSION
+
+
+def test_catalogue_checks_follow_snapshot_lifetime(resolver, monkeypatch):
+    from unittest.mock import Mock
+
+    check = Mock(wraps=resolver.db.catalogue_version)
+    monkeypatch.setattr(resolver.db, "catalogue_version", check)
+    first = resolver.search("BTCUSDT")
+    assert first["candidates"]
+    assert resolver.search("BTCUSDT") == first
+    assert check.call_count == 1
+    resolver.invalidate_cache()
+    assert resolver.search("BTCUSDT") == first
+    assert check.call_count == 2

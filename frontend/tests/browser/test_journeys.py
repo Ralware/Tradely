@@ -234,17 +234,19 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
         timeframe.click()
         options.get_by_role("option", name=label, exact=True).click()
         page.get_by_label("Initial Capital", exact=True).fill(capital)
-        with page.expect_response(lambda r: r.url.endswith("/trend-breakout")) as result:
+        with page.expect_response(lambda r: r.url.endswith("/api/backtests/jobs") and r.request.method == "POST") as result:
             run.click()
         assert result.value.ok, result.value.text()
         assert result.value.request.post_data_json["instrument_id"] == "global:NASDAQ:AAPL"
         assert result.value.request.post_data_json["interval"] == interval
+        assert result.value.request.post_data_json["evaluation_end"]
         assert "days" not in result.value.request.post_data_json
+        expect(page.get_by_text(f"AAPL · {label} · Variant A", exact=False)).to_be_visible()
     expect(page.get_by_text("Backtest Comparison", exact=True)).to_be_visible()
     page.reload()
     expect(page.get_by_text("No Backtest Run", exact=True)).to_be_visible()
     page.get_by_text("Recent experiments", exact=True).click()
-    page.get_by_role("button", name=re.compile("^AAPL 2H ")).first.click()
+    page.get_by_role("button", name=re.compile(r"^AAPL · 2H ·")).first.click()
     expect(page.get_by_text("No Backtest Run", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Reproduce from saved data").click()
     expect(page.get_by_text("All simulation fields match the saved result.")).to_be_visible()
@@ -614,7 +616,7 @@ def test_binance_countdown_and_open_comparison_survive_timeframe_switch(page, si
     assert not re.search(r"live|confirmed", daily.inner_text(), re.I)
     expect(panel.locator("svg, [role=tooltip]")).to_have_count(0)
     expect(panel).to_have_css("border-top-width", "1px")
-    expect(panel).to_have_css("border-top-left-radius", "15px")
+    expect(panel).to_have_css("border-top-left-radius", "10px")
     expect(opening).to_have_css("border-top-width", "0px")
     expect(opening).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     track = daily.get_by_test_id("daily-range-track")
@@ -776,12 +778,14 @@ def test_venue_rules_are_explicit_and_timeframe_drafts_are_independent(page, sit
     for label, value in [("Rule source", "fixture"), ("Quantity step (lot)", "1"), ("Price tick", "0.01"),
                          ("Minimum quantity", "1"), ("Minimum notional", "10")]:
         page.get_by_label(label, exact=True).fill(value)
-    with page.expect_response(lambda response: response.url.endswith("trend-breakout")) as completed:
+    with page.expect_response(lambda response: "/backtests/jobs/" in response.url and response.ok
+                              and response.json()["stage"] in ("completed", "failed")) as completed:
         page.get_by_role("button", name="Run Backtest").click()
     assert completed.value.ok, completed.value.text()
-    result = completed.value.json()
+    result = completed.value.json()["result"]
     assert result["execution_mode"] == "venue" and result["venue_rules"]["instrument_id"] == "crypto:BINANCE:BTCUSDT"
     assert result["cost_bps_per_side"] == 0
+    page.get_by_text(re.compile(r"^Trades ·")).click()
     expect(page.get_by_text("Venue assumptions from fixture")).to_be_visible()
 
 

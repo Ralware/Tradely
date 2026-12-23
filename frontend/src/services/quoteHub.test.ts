@@ -163,3 +163,36 @@ it('keeps a second forced refresh and rejects the whole malformed first batch', 
     vi.unstubAllGlobals();
   }
 });
+
+it('reconnects a permanently closed stream once and cancels retries on release', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ quotes: [] })));
+  const streams: Stream[] = [];
+  class Stream extends EventTarget {
+    static CLOSED = 2;
+    readyState = 2;
+    onerror?: () => void;
+    close = vi.fn();
+    constructor() { super(); streams.push(this); }
+  }
+  vi.stubGlobal('EventSource', Stream);
+  const release = quoteHub.retain([quote()]);
+  try {
+    streams[0].onerror?.();
+    streams[0].onerror?.();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(streams).toHaveLength(2);
+    expect(streams[0].close).toHaveBeenCalledOnce();
+    streams[1].onerror?.();
+    release();
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(streams).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    release();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

@@ -1,15 +1,29 @@
+const formats = new Map<string, Intl.NumberFormat>();
+
+export function decimalFormatter(minimum: number, maximum: number, locale?: string) {
+  const key = [locale, minimum, maximum].join('/');
+  let formatter = formats.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: minimum, maximumFractionDigits: maximum,
+    });
+    if (formats.size >= 48) formats.delete(formats.keys().next().value!);
+    formats.set(key, formatter);
+  }
+  return formatter;
+}
+
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 });
+
 export function cn(...values: Array<string | false | null | undefined>): string {
   return values.filter(Boolean).join(' ');
 }
 
 export function formatNumber(value: number | null | undefined, maximumFractionDigits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return new Intl.NumberFormat(undefined, {
-    maximumFractionDigits,
-    minimumFractionDigits: 0,
-  }).format(value);
+  return decimalFormatter(0, maximumFractionDigits).format(value);
 }
 
 export function formatPrice(
@@ -34,27 +48,21 @@ export function formatMoney(
 }
 
 export function formatCompact(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return new Intl.NumberFormat(undefined, {
-    notation: 'compact',
-    maximumFractionDigits: 2,
-  }).format(value);
+  return compact.format(value);
 }
 
 export function formatFixed(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  return new Intl.NumberFormat(undefined, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(value);
+  return decimalFormatter(digits, digits).format(value);
 }
 
 export function formatSignedFixed(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
   if (value > 0) {
@@ -74,7 +82,7 @@ export function changeDigits(
   if (typeof pricePrecision === 'number' && Number.isFinite(pricePrecision)) {
     return Math.max(0, Math.min(12, Math.trunc(pricePrecision)));
   }
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return 2;
   }
   return Math.abs(value) >= 1 ? 2 : 6;
@@ -85,7 +93,7 @@ export function formatPercent(
   digits = 2,
   withSign = false,
 ): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
   const sign = withSign && value > 0 ? '+' : '';
@@ -126,7 +134,7 @@ export function formatTime(value: string | null | undefined): string {
 }
 
 export function toneForNumber(value: number | null | undefined): 'positive' | 'negative' | 'neutral' {
-  if (value === null || value === undefined || Number.isNaN(value) || value === 0) {
+  if (value === null || value === undefined || !Number.isFinite(value) || value === 0) {
     return 'neutral';
   }
   return value > 0 ? 'positive' : 'negative';

@@ -39,7 +39,7 @@ export function DateField({ value, onChange, label, className }: {
       className={cn('control flex items-center justify-between gap-3 num', className)}>
       <span>{value || 'Choose date'}</span><Icon name="calendar" size={13} />
     </button>
-    <Dialog open={open} title={label} onClose={() => setOpen(false)} className="max-w-xs" initialFocus="[data-calendar-focused]">
+    {open && <Dialog title={label} onClose={() => setOpen(false)} className="max-w-xs" initialFocus="[data-calendar-focused]">
       <div className="mb-3 flex items-center justify-between">
         <Button aria-label="Previous month" icon="chevronLeft" onClick={() => setFocused(new Date(year, month - 1, 1))} />
         <span className="text-xs font-semibold" aria-live="polite">{focused.toLocaleDateString('en', { month: 'long', year: 'numeric' })}</span>
@@ -67,6 +67,6 @@ export function DateField({ value, onChange, label, className }: {
       <div className="mt-3 flex justify-between gap-2 border-t border-terminal-border pt-3">
         <Button onClick={() => select(new Date())}>Today</Button><Button onClick={() => setOpen(false)}>Cancel</Button>
       </div>
-    </Dialog>
+    </Dialog>}
   </div>;
 }

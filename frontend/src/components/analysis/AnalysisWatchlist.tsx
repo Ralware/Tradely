@@ -47,6 +47,8 @@ export function AnalysisWatchlist({
     if (addOpen) document.getElementById(addInput)?.focus();
   }, [addOpen, addInput]);
   const [adding, setAdding] = useState(false);
+  const pendingAdd = useRef(false);
+  const pendingRemovals = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
 
   const items = useMemo(() => watchlist.data?.items ?? [], [watchlist.data]);
@@ -60,6 +62,8 @@ export function AnalysisWatchlist({
   }, [filter, items, quotes, sort]);
 
   async function handleAdd(instrument: Instrument) {
+    if (pendingAdd.current) return;
+    pendingAdd.current = true;
     setAdding(true);
     setError(null);
     try {
@@ -86,12 +90,16 @@ export function AnalysisWatchlist({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not add instrument');
     } finally {
+      pendingAdd.current = false;
       setAdding(false);
     }
   }
 
   async function handleRemove(e: React.MouseEvent, item: WatchlistItem) {
     e.stopPropagation();
+    const key = item.instrument_id ?? [item.market, item.exchange, item.symbol].join(':');
+    if (pendingRemovals.current.has(key)) return;
+    pendingRemovals.current.add(key);
     try {
       await portfolioService.removeWatchlist({
         instrumentId: item.instrument_id,
@@ -103,6 +111,8 @@ export function AnalysisWatchlist({
       watchlist.reload();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not remove instrument');
+    } finally {
+      pendingRemovals.current.delete(key);
     }
   }
 

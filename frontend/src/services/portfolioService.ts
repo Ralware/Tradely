@@ -153,6 +153,8 @@ function cachedQuery<T>(
   request = load()
     .then((data) => {
       if (generation === portfolioGeneration && inFlight.get(requestKey) === request) {
+        cache.delete(key);
+        if (cache.size >= 64) cache.delete(cache.keys().next().value!);
         cache.set(key, { data, fetchedAt: Date.now() });
         cacheEvent('store', { kind: 'portfolio', key });
       }
@@ -201,14 +203,12 @@ function removeWatchlistItem(payload: {
   exchange?: string | null;
 }): void {
   if (!watchlistCache) return;
-  const key = payload.instrumentId
-    ?? `${payload.market ?? ''}:${payload.exchange ?? ''}:${payload.symbol ?? ''}`;
+  const key = payload.instrumentId ?? [payload.market, payload.exchange, payload.symbol].join(':');
   watchlistCache = {
-    items: watchlistCache.items.filter((item) => {
-      if (payload.instrumentId && item.instrument_id === payload.instrumentId) return false;
-      if (payload.symbol && item.symbol === payload.symbol
-        && (!payload.market || item.market === payload.market)) return false;
-      return watchlistKey(item) !== key;
+    items: watchlistCache.items.filter(item => {
+      if (payload.instrumentId) return item.instrument_id !== payload.instrumentId;
+      return item.symbol !== payload.symbol || item.market !== payload.market
+        || Boolean(payload.exchange && item.exchange !== payload.exchange);
     }),
   };
   watchlistFetchedAt = Date.now();

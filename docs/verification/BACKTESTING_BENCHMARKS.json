@@ -1,0 +1,1585 @@
+{
+  "baseline_commit": "edae99fe6372470970f16c3f1ef4d1439af2153e",
+  "repetitions": 3,
+  "pipeline_baseline": [
+    {
+      "candles": 1000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 48441,
+      "compact_bytes": 48441,
+      "archive_bytes": 42576,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 89702400,
+      "median_p95_ms": {
+        "sqlite": [
+          8.47,
+          8.53
+        ],
+        "coverage": [
+          11.05,
+          13.11
+        ],
+        "indicators": [
+          95.74,
+          119.87
+        ],
+        "cold_simulation_cache": [
+          171.59,
+          190.18
+        ],
+        "warm_simulation_cache": [
+          1.41,
+          2.78
+        ],
+        "full_serialization": [
+          0.57,
+          1.1
+        ],
+        "dataset_serialization": [
+          7.05,
+          7.5
+        ],
+        "dataset_encoding": [
+          3.16,
+          4.31
+        ],
+        "archive": [
+          27.62,
+          51.64
+        ],
+        "repeated_archive": [
+          46.69,
+          47.25
+        ],
+        "reopen": [
+          8.0,
+          9.41
+        ]
+      }
+    },
+    {
+      "candles": 1000,
+      "fixture": "high",
+      "trades": 17,
+      "full_bytes": 73640,
+      "compact_bytes": 73640,
+      "archive_bytes": 20942,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 90775552,
+      "median_p95_ms": {
+        "sqlite": [
+          7.59,
+          8.27
+        ],
+        "coverage": [
+          8.57,
+          12.22
+        ],
+        "indicators": [
+          78.24,
+          83.19
+        ],
+        "cold_simulation_cache": [
+          131.11,
+          150.68
+        ],
+        "warm_simulation_cache": [
+          1.9,
+          2.33
+        ],
+        "full_serialization": [
+          1.11,
+          1.25
+        ],
+        "dataset_serialization": [
+          4.56,
+          4.69
+        ],
+        "dataset_encoding": [
+          1.25,
+          2.02
+        ],
+        "archive": [
+          23.38,
+          24.7
+        ],
+        "repeated_archive": [
+          31.09,
+          32.85
+        ],
+        "reopen": [
+          5.16,
+          5.23
+        ]
+      }
+    },
+    {
+      "candles": 5000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 280440,
+      "compact_bytes": 280440,
+      "archive_bytes": 224907,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 102633472,
+      "median_p95_ms": {
+        "sqlite": [
+          29.26,
+          37.2
+        ],
+        "coverage": [
+          35.68,
+          40.16
+        ],
+        "indicators": [
+          302.53,
+          345.04
+        ],
+        "cold_simulation_cache": [
+          729.82,
+          731.35
+        ],
+        "warm_simulation_cache": [
+          10.75,
+          13.3
+        ],
+        "full_serialization": [
+          3.51,
+          5.93
+        ],
+        "dataset_serialization": [
+          44.79,
+          49.35
+        ],
+        "dataset_encoding": [
+          24.84,
+          25.51
+        ],
+        "archive": [
+          70.96,
+          82.58
+        ],
+        "repeated_archive": [
+          82.98,
+          85.26
+        ],
+        "reopen": [
+          23.94,
+          24.19
+        ]
+      }
+    },
+    {
+      "candles": 5000,
+      "fixture": "high",
+      "trades": 100,
+      "full_bytes": 433372,
+      "compact_bytes": 433372,
+      "archive_bytes": 96118,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 103448576,
+      "median_p95_ms": {
+        "sqlite": [
+          29.49,
+          31.98
+        ],
+        "coverage": [
+          39.88,
+          44.77
+        ],
+        "indicators": [
+          352.25,
+          442.51
+        ],
+        "cold_simulation_cache": [
+          715.77,
+          770.63
+        ],
+        "warm_simulation_cache": [
+          13.81,
+          14.64
+        ],
+        "full_serialization": [
+          8.29,
+          8.77
+        ],
+        "dataset_serialization": [
+          36.2,
+          38.77
+        ],
+        "dataset_encoding": [
+          7.36,
+          10.86
+        ],
+        "archive": [
+          60.55,
+          61.81
+        ],
+        "repeated_archive": [
+          69.96,
+          79.86
+        ],
+        "reopen": [
+          23.25,
+          28.49
+        ]
+      }
+    },
+    {
+      "candles": 10000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 570440,
+      "compact_bytes": 570440,
+      "archive_bytes": 442170,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 119795712,
+      "median_p95_ms": {
+        "sqlite": [
+          63.75,
+          65.49
+        ],
+        "coverage": [
+          63.07,
+          70.59
+        ],
+        "indicators": [
+          589.8,
+          725.05
+        ],
+        "cold_simulation_cache": [
+          1105.04,
+          1127.11
+        ],
+        "warm_simulation_cache": [
+          17.37,
+          22.01
+        ],
+        "full_serialization": [
+          7.07,
+          13.46
+        ],
+        "dataset_serialization": [
+          57.76,
+          58.64
+        ],
+        "dataset_encoding": [
+          26.47,
+          36.03
+        ],
+        "archive": [
+          95.06,
+          110.36
+        ],
+        "repeated_archive": [
+          105.8,
+          118.93
+        ],
+        "reopen": [
+          29.63,
+          39.57
+        ]
+      }
+    },
+    {
+      "candles": 10000,
+      "fixture": "high",
+      "trades": 205,
+      "full_bytes": 883729,
+      "compact_bytes": 883729,
+      "archive_bytes": 186863,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 120430592,
+      "median_p95_ms": {
+        "sqlite": [
+          40.71,
+          64.84
+        ],
+        "coverage": [
+          50.58,
+          74.72
+        ],
+        "indicators": [
+          588.09,
+          865.13
+        ],
+        "cold_simulation_cache": [
+          1331.67,
+          1651.0
+        ],
+        "warm_simulation_cache": [
+          32.39,
+          40.22
+        ],
+        "full_serialization": [
+          16.74,
+          20.51
+        ],
+        "dataset_serialization": [
+          57.04,
+          68.85
+        ],
+        "dataset_encoding": [
+          14.68,
+          18.18
+        ],
+        "archive": [
+          88.69,
+          90.32
+        ],
+        "repeated_archive": [
+          117.45,
+          183.52
+        ],
+        "reopen": [
+          34.21,
+          48.61
+        ]
+      }
+    },
+    {
+      "candles": 25000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 1440446,
+      "compact_bytes": 1440446,
+      "archive_bytes": 1090735,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 170291200,
+      "median_p95_ms": {
+        "sqlite": [
+          103.64,
+          159.39
+        ],
+        "coverage": [
+          142.09,
+          171.44
+        ],
+        "indicators": [
+          1604.23,
+          1618.85
+        ],
+        "cold_simulation_cache": [
+          2666.68,
+          2703.28
+        ],
+        "warm_simulation_cache": [
+          54.55,
+          54.93
+        ],
+        "full_serialization": [
+          19.03,
+          19.75
+        ],
+        "dataset_serialization": [
+          136.7,
+          156.35
+        ],
+        "dataset_encoding": [
+          71.31,
+          74.55
+        ],
+        "archive": [
+          207.74,
+          240.79
+        ],
+        "repeated_archive": [
+          225.09,
+          232.46
+        ],
+        "reopen": [
+          88.89,
+          94.88
+        ]
+      }
+    },
+    {
+      "candles": 25000,
+      "fixture": "high",
+      "trades": 517,
+      "full_bytes": 2265158,
+      "compact_bytes": 2265158,
+      "archive_bytes": 441391,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 173867008,
+      "median_p95_ms": {
+        "sqlite": [
+          105.57,
+          112.05
+        ],
+        "coverage": [
+          128.34,
+          132.8
+        ],
+        "indicators": [
+          1578.88,
+          1639.09
+        ],
+        "cold_simulation_cache": [
+          2960.2,
+          3313.09
+        ],
+        "warm_simulation_cache": [
+          74.56,
+          76.38
+        ],
+        "full_serialization": [
+          44.02,
+          48.01
+        ],
+        "dataset_serialization": [
+          128.96,
+          135.94
+        ],
+        "dataset_encoding": [
+          37.35,
+          38.1
+        ],
+        "archive": [
+          157.32,
+          200.53
+        ],
+        "repeated_archive": [
+          196.82,
+          262.44
+        ],
+        "reopen": [
+          55.19,
+          94.06
+        ]
+      }
+    },
+    {
+      "candles": 50000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 2890444,
+      "compact_bytes": 2890444,
+      "archive_bytes": 2164222,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 253435904,
+      "median_p95_ms": {
+        "sqlite": [
+          212.99,
+          352.19
+        ],
+        "coverage": [
+          241.09,
+          260.36
+        ],
+        "indicators": [
+          3532.62,
+          3667.3
+        ],
+        "cold_simulation_cache": [
+          5181.3,
+          7537.51
+        ],
+        "warm_simulation_cache": [
+          96.6,
+          195.82
+        ],
+        "full_serialization": [
+          53.29,
+          62.6
+        ],
+        "dataset_serialization": [
+          262.56,
+          405.32
+        ],
+        "dataset_encoding": [
+          133.26,
+          135.84
+        ],
+        "archive": [
+          384.87,
+          417.28
+        ],
+        "repeated_archive": [
+          371.86,
+          837.26
+        ],
+        "reopen": [
+          157.8,
+          312.97
+        ]
+      }
+    },
+    {
+      "candles": 50000,
+      "fixture": "high",
+      "trades": 733,
+      "full_bytes": 5064553,
+      "compact_bytes": 5064553,
+      "archive_bytes": 780217,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 262950912,
+      "median_p95_ms": {
+        "sqlite": [
+          319.02,
+          335.1
+        ],
+        "coverage": [
+          351.06,
+          364.43
+        ],
+        "indicators": [
+          3687.29,
+          3801.89
+        ],
+        "cold_simulation_cache": [
+          7262.84,
+          7855.99
+        ],
+        "warm_simulation_cache": [
+          195.29,
+          310.16
+        ],
+        "full_serialization": [
+          137.5,
+          179.29
+        ],
+        "dataset_serialization": [
+          405.55,
+          533.12
+        ],
+        "dataset_encoding": [
+          104.12,
+          138.81
+        ],
+        "archive": [
+          448.92,
+          623.87
+        ],
+        "repeated_archive": [
+          533.15,
+          563.81
+        ],
+        "reopen": [
+          163.47,
+          175.48
+        ]
+      }
+    },
+    {
+      "candles": 100000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 5790441,
+      "compact_bytes": 5790441,
+      "archive_bytes": 4311277,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 416174080,
+      "median_p95_ms": {
+        "sqlite": [
+          427.41,
+          838.17
+        ],
+        "coverage": [
+          482.44,
+          882.78
+        ],
+        "indicators": [
+          7377.06,
+          7475.29
+        ],
+        "cold_simulation_cache": [
+          11200.1,
+          12800.27
+        ],
+        "warm_simulation_cache": [
+          176.93,
+          222.82
+        ],
+        "full_serialization": [
+          68.69,
+          71.41
+        ],
+        "dataset_serialization": [
+          454.12,
+          581.91
+        ],
+        "dataset_encoding": [
+          232.74,
+          430.86
+        ],
+        "archive": [
+          715.5,
+          906.61
+        ],
+        "repeated_archive": [
+          712.01,
+          1223.67
+        ],
+        "reopen": [
+          289.49,
+          646.74
+        ]
+      }
+    },
+    {
+      "candles": 100000,
+      "fixture": "high",
+      "trades": 733,
+      "full_bytes": 11302704,
+      "compact_bytes": 11302704,
+      "archive_bytes": 1395119,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 447279104,
+      "median_p95_ms": {
+        "sqlite": [
+          405.78,
+          473.94
+        ],
+        "coverage": [
+          476.35,
+          504.76
+        ],
+        "indicators": [
+          6797.94,
+          7141.43
+        ],
+        "cold_simulation_cache": [
+          12456.65,
+          12703.93
+        ],
+        "warm_simulation_cache": [
+          318.32,
+          331.07
+        ],
+        "full_serialization": [
+          218.07,
+          229.75
+        ],
+        "dataset_serialization": [
+          502.93,
+          655.43
+        ],
+        "dataset_encoding": [
+          120.87,
+          142.95
+        ],
+        "archive": [
+          587.18,
+          592.45
+        ],
+        "repeated_archive": [
+          742.07,
+          948.41
+        ],
+        "reopen": [
+          240.55,
+          286.67
+        ]
+      }
+    }
+  ],
+  "pipeline_release": [
+    {
+      "candles": 1000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 78471,
+      "compact_bytes": 93222,
+      "archive_bytes": 52141,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 98365440,
+      "median_p95_ms": {
+        "sqlite": [
+          12.15,
+          15.0
+        ],
+        "coverage": [
+          15.4,
+          16.54
+        ],
+        "indicators": [
+          90.66,
+          106.97
+        ],
+        "cold_simulation_cache": [
+          161.54,
+          210.65
+        ],
+        "warm_simulation_cache": [
+          0.01,
+          0.28
+        ],
+        "full_serialization": [
+          1.23,
+          2.13
+        ],
+        "compact_serialization": [
+          3.96,
+          4.1
+        ],
+        "dataset_serialization": [
+          6.76,
+          10.48
+        ],
+        "dataset_encoding": [
+          2.19,
+          4.45
+        ],
+        "archive": [
+          29.77,
+          32.62
+        ],
+        "repeated_archive": [
+          25.51,
+          28.91
+        ],
+        "reopen": [
+          17.88,
+          25.51
+        ]
+      }
+    },
+    {
+      "candles": 1000,
+      "fixture": "high",
+      "trades": 21,
+      "full_bytes": 131156,
+      "compact_bytes": 95164,
+      "archive_bytes": 28828,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 98955264,
+      "median_p95_ms": {
+        "sqlite": [
+          11.23,
+          12.8
+        ],
+        "coverage": [
+          12.24,
+          13.13
+        ],
+        "indicators": [
+          78.48,
+          116.94
+        ],
+        "cold_simulation_cache": [
+          169.9,
+          179.76
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.01
+        ],
+        "full_serialization": [
+          3.03,
+          3.67
+        ],
+        "compact_serialization": [
+          5.33,
+          6.52
+        ],
+        "dataset_serialization": [
+          5.1,
+          6.03
+        ],
+        "dataset_encoding": [
+          1.17,
+          1.24
+        ],
+        "archive": [
+          20.88,
+          22.75
+        ],
+        "repeated_archive": [
+          26.89,
+          41.99
+        ],
+        "reopen": [
+          12.84,
+          15.1
+        ]
+      }
+    },
+    {
+      "candles": 5000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 461866,
+      "compact_bytes": 102932,
+      "archive_bytes": 279162,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 110292992,
+      "median_p95_ms": {
+        "sqlite": [
+          26.67,
+          30.25
+        ],
+        "coverage": [
+          42.22,
+          46.59
+        ],
+        "indicators": [
+          300.36,
+          449.95
+        ],
+        "cold_simulation_cache": [
+          769.87,
+          776.51
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.01
+        ],
+        "full_serialization": [
+          8.11,
+          8.84
+        ],
+        "compact_serialization": [
+          10.99,
+          11.78
+        ],
+        "dataset_serialization": [
+          27.33,
+          36.87
+        ],
+        "dataset_encoding": [
+          14.86,
+          16.34
+        ],
+        "archive": [
+          65.13,
+          81.38
+        ],
+        "repeated_archive": [
+          42.39,
+          47.78
+        ],
+        "reopen": [
+          35.42,
+          35.76
+        ]
+      }
+    },
+    {
+      "candles": 5000,
+      "fixture": "high",
+      "trades": 104,
+      "full_bytes": 651223,
+      "compact_bytes": 112310,
+      "archive_bytes": 123297,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 112984064,
+      "median_p95_ms": {
+        "sqlite": [
+          29.6,
+          30.74
+        ],
+        "coverage": [
+          40.37,
+          42.85
+        ],
+        "indicators": [
+          355.25,
+          356.89
+        ],
+        "cold_simulation_cache": [
+          736.96,
+          765.84
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.01
+        ],
+        "full_serialization": [
+          13.33,
+          15.58
+        ],
+        "compact_serialization": [
+          9.03,
+          13.68
+        ],
+        "dataset_serialization": [
+          24.34,
+          35.92
+        ],
+        "dataset_encoding": [
+          6.45,
+          9.06
+        ],
+        "archive": [
+          50.28,
+          61.2
+        ],
+        "repeated_archive": [
+          52.45,
+          71.24
+        ],
+        "reopen": [
+          25.74,
+          30.58
+        ]
+      }
+    },
+    {
+      "candles": 10000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 940908,
+      "compact_bytes": 110791,
+      "archive_bytes": 552619,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 125104128,
+      "median_p95_ms": {
+        "sqlite": [
+          58.06,
+          59.3
+        ],
+        "coverage": [
+          62.75,
+          89.55
+        ],
+        "indicators": [
+          691.48,
+          699.1
+        ],
+        "cold_simulation_cache": [
+          1287.22,
+          1419.65
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.01
+        ],
+        "full_serialization": [
+          19.05,
+          19.34
+        ],
+        "compact_serialization": [
+          12.27,
+          14.73
+        ],
+        "dataset_serialization": [
+          45.89,
+          66.82
+        ],
+        "dataset_encoding": [
+          31.43,
+          35.22
+        ],
+        "archive": [
+          132.31,
+          144.18
+        ],
+        "repeated_archive": [
+          75.34,
+          87.45
+        ],
+        "reopen": [
+          61.53,
+          61.99
+        ]
+      }
+    },
+    {
+      "candles": 10000,
+      "fixture": "high",
+      "trades": 209,
+      "full_bytes": 1303435,
+      "compact_bytes": 122182,
+      "archive_bytes": 240480,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 127942656,
+      "median_p95_ms": {
+        "sqlite": [
+          78.63,
+          96.57
+        ],
+        "coverage": [
+          87.64,
+          111.26
+        ],
+        "indicators": [
+          785.7,
+          938.43
+        ],
+        "cold_simulation_cache": [
+          1606.15,
+          1625.09
+        ],
+        "warm_simulation_cache": [
+          0.01,
+          0.01
+        ],
+        "full_serialization": [
+          40.97,
+          46.19
+        ],
+        "compact_serialization": [
+          24.24,
+          29.12
+        ],
+        "dataset_serialization": [
+          74.41,
+          83.19
+        ],
+        "dataset_encoding": [
+          23.76,
+          24.34
+        ],
+        "archive": [
+          125.49,
+          138.34
+        ],
+        "repeated_archive": [
+          122.74,
+          123.89
+        ],
+        "reopen": [
+          60.9,
+          72.78
+        ]
+      }
+    },
+    {
+      "candles": 25000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 2378004,
+      "compact_bytes": 140199,
+      "archive_bytes": 1369988,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 182837248,
+      "median_p95_ms": {
+        "sqlite": [
+          166.61,
+          167.97
+        ],
+        "coverage": [
+          191.54,
+          201.58
+        ],
+        "indicators": [
+          1767.91,
+          1899.23
+        ],
+        "cold_simulation_cache": [
+          3868.02,
+          4443.89
+        ],
+        "warm_simulation_cache": [
+          0.01,
+          0.01
+        ],
+        "full_serialization": [
+          45.82,
+          61.9
+        ],
+        "compact_serialization": [
+          26.25,
+          31.17
+        ],
+        "dataset_serialization": [
+          152.51,
+          166.44
+        ],
+        "dataset_encoding": [
+          79.81,
+          81.97
+        ],
+        "archive": [
+          332.35,
+          377.65
+        ],
+        "repeated_archive": [
+          155.15,
+          172.73
+        ],
+        "reopen": [
+          129.43,
+          137.37
+        ]
+      }
+    },
+    {
+      "candles": 25000,
+      "fixture": "high",
+      "trades": 521,
+      "full_bytes": 3289910,
+      "compact_bytes": 126432,
+      "archive_bytes": 590111,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 186445824,
+      "median_p95_ms": {
+        "sqlite": [
+          125.5,
+          155.95
+        ],
+        "coverage": [
+          160.5,
+          206.05
+        ],
+        "indicators": [
+          1347.43,
+          1441.21
+        ],
+        "cold_simulation_cache": [
+          2842.27,
+          2974.44
+        ],
+        "warm_simulation_cache": [
+          0.01,
+          0.01
+        ],
+        "full_serialization": [
+          60.8,
+          79.56
+        ],
+        "compact_serialization": [
+          30.07,
+          38.53
+        ],
+        "dataset_serialization": [
+          126.0,
+          182.63
+        ],
+        "dataset_encoding": [
+          30.22,
+          44.13
+        ],
+        "archive": [
+          224.27,
+          243.96
+        ],
+        "repeated_archive": [
+          175.91,
+          226.85
+        ],
+        "reopen": [
+          100.3,
+          101.79
+        ]
+      }
+    },
+    {
+      "candles": 50000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 4773216,
+      "compact_bytes": 141265,
+      "archive_bytes": 2724381,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 262094848,
+      "median_p95_ms": {
+        "sqlite": [
+          241.59,
+          307.75
+        ],
+        "coverage": [
+          298.19,
+          331.91
+        ],
+        "indicators": [
+          3297.46,
+          3718.66
+        ],
+        "cold_simulation_cache": [
+          5752.15,
+          6711.78
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.01
+        ],
+        "full_serialization": [
+          79.42,
+          89.5
+        ],
+        "compact_serialization": [
+          45.62,
+          53.59
+        ],
+        "dataset_serialization": [
+          239.66,
+          360.08
+        ],
+        "dataset_encoding": [
+          137.91,
+          171.11
+        ],
+        "archive": [
+          513.95,
+          908.93
+        ],
+        "repeated_archive": [
+          270.25,
+          408.6
+        ],
+        "reopen": [
+          202.19,
+          254.88
+        ]
+      }
+    },
+    {
+      "candles": 50000,
+      "fixture": "high",
+      "trades": 1042,
+      "full_bytes": 6659905,
+      "compact_bytes": 140425,
+      "archive_bytes": 1174953,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 271425536,
+      "median_p95_ms": {
+        "sqlite": [
+          222.26,
+          477.59
+        ],
+        "coverage": [
+          264.82,
+          621.82
+        ],
+        "indicators": [
+          2656.25,
+          4233.19
+        ],
+        "cold_simulation_cache": [
+          5734.02,
+          6549.84
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.0
+        ],
+        "full_serialization": [
+          105.76,
+          115.74
+        ],
+        "compact_serialization": [
+          43.36,
+          62.29
+        ],
+        "dataset_serialization": [
+          216.62,
+          226.81
+        ],
+        "dataset_encoding": [
+          56.68,
+          57.23
+        ],
+        "archive": [
+          386.86,
+          411.51
+        ],
+        "repeated_archive": [
+          333.45,
+          693.99
+        ],
+        "reopen": [
+          144.82,
+          201.43
+        ]
+      }
+    },
+    {
+      "candles": 100000,
+      "fixture": "low",
+      "trades": 0,
+      "full_bytes": 9563322,
+      "compact_bytes": 144385,
+      "archive_bytes": 5432985,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 422809600,
+      "median_p95_ms": {
+        "sqlite": [
+          510.3,
+          701.66
+        ],
+        "coverage": [
+          743.47,
+          878.95
+        ],
+        "indicators": [
+          6623.94,
+          7207.26
+        ],
+        "cold_simulation_cache": [
+          12698.75,
+          13099.44
+        ],
+        "warm_simulation_cache": [
+          0.0,
+          0.01
+        ],
+        "full_serialization": [
+          200.77,
+          204.3
+        ],
+        "compact_serialization": [
+          94.0,
+          94.12
+        ],
+        "dataset_serialization": [
+          577.62,
+          715.25
+        ],
+        "dataset_encoding": [
+          266.82,
+          400.91
+        ],
+        "archive": [
+          1106.65,
+          1365.23
+        ],
+        "repeated_archive": [
+          481.36,
+          756.06
+        ],
+        "reopen": [
+          429.0,
+          622.31
+        ]
+      }
+    },
+    {
+      "candles": 100000,
+      "fixture": "high",
+      "trades": 2083,
+      "full_bytes": 13398506,
+      "compact_bytes": 205007,
+      "archive_bytes": 2330852,
+      "cache_hits": 1,
+      "cache_requests": 2,
+      "provider_requests": 0,
+      "process_peak_bytes": 440877056,
+      "median_p95_ms": {
+        "sqlite": [
+          462.64,
+          509.39
+        ],
+        "coverage": [
+          534.19,
+          589.72
+        ],
+        "indicators": [
+          5201.69,
+          6027.32
+        ],
+        "cold_simulation_cache": [
+          10416.09,
+          10775.32
+        ],
+        "warm_simulation_cache": [
+          0.01,
+          0.01
+        ],
+        "full_serialization": [
+          221.22,
+          234.35
+        ],
+        "compact_serialization": [
+          81.62,
+          88.28
+        ],
+        "dataset_serialization": [
+          463.24,
+          616.74
+        ],
+        "dataset_encoding": [
+          123.6,
+          222.57
+        ],
+        "archive": [
+          785.14,
+          818.72
+        ],
+        "repeated_archive": [
+          746.76,
+          822.44
+        ],
+        "reopen": [
+          288.6,
+          296.72
+        ]
+      }
+    }
+  ],
+  "browser": [
+    {
+      "candles": 1000,
+      "result": "full",
+      "median_ms": 109.4,
+      "p95_ms": 122.9,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 6347205
+    },
+    {
+      "candles": 1000,
+      "result": "compact",
+      "median_ms": 109.7,
+      "p95_ms": 110.3,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 7296663
+    },
+    {
+      "candles": 5000,
+      "result": "full",
+      "median_ms": 192.7,
+      "p95_ms": 207.7,
+      "longest_task_ms": 65,
+      "max_js_heap_bytes": 10212986
+    },
+    {
+      "candles": 5000,
+      "result": "compact",
+      "median_ms": 105.9,
+      "p95_ms": 108.5,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 7246283
+    },
+    {
+      "candles": 10000,
+      "result": "full",
+      "median_ms": 342.1,
+      "p95_ms": 372.1,
+      "longest_task_ms": 115,
+      "max_js_heap_bytes": 11300630
+    },
+    {
+      "candles": 10000,
+      "result": "compact",
+      "median_ms": 109,
+      "p95_ms": 109.8,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 7354520
+    },
+    {
+      "candles": 25000,
+      "result": "full",
+      "median_ms": 577.1,
+      "p95_ms": 667.3,
+      "longest_task_ms": 174,
+      "max_js_heap_bytes": 19526581
+    },
+    {
+      "candles": 25000,
+      "result": "compact",
+      "median_ms": 108.4,
+      "p95_ms": 110.0,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 7469724
+    },
+    {
+      "candles": 50000,
+      "result": "full",
+      "median_ms": 1143.1,
+      "p95_ms": 1157.7,
+      "longest_task_ms": 312,
+      "max_js_heap_bytes": 19997597
+    },
+    {
+      "candles": 50000,
+      "result": "compact",
+      "median_ms": 123.7,
+      "p95_ms": 124.6,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 7803719
+    },
+    {
+      "candles": 100000,
+      "result": "full",
+      "median_ms": 2459.5,
+      "p95_ms": 2796.7,
+      "longest_task_ms": 834,
+      "max_js_heap_bytes": 50608524
+    },
+    {
+      "candles": 100000,
+      "result": "compact",
+      "median_ms": 173.1,
+      "p95_ms": 174.2,
+      "longest_task_ms": 0,
+      "max_js_heap_bytes": 9114194
+    }
+  ],
+  "queue_and_study": {
+    "queued_jobs": 4,
+    "bars": 10000,
+    "concurrent_submission_seconds": 1.468,
+    "per_job_elapsed_seconds": [
+      0.5,
+      0.7,
+      0.9,
+      1.2
+    ],
+    "warm_seconds": 0.196,
+    "warm_result_cache_hit": true,
+    "result_cache": {
+      "entries": 4,
+      "in_flight": 0,
+      "hits": 1,
+      "misses": 4,
+      "max_entries": 8
+    },
+    "decision_cache": {
+      "entries": 1,
+      "in_flight": 0,
+      "hits": 3,
+      "misses": 1,
+      "max_entries": 16
+    },
+    "study": [
+      {
+        "seconds": 1.869,
+        "trials": 9,
+        "failures": []
+      },
+      {
+        "seconds": 0.274,
+        "trials": 9,
+        "failures": []
+      }
+    ]
+  }
+}

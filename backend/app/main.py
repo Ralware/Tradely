@@ -20,6 +20,7 @@ from app.core.database import Database
 from app.core.local_access import LocalAccessMiddleware
 from app.instruments.resolver import InstrumentResolver
 from app.providers.binance_futures import BinanceFuturesPublic
+from app.research.jobs import ResearchJobs
 from app.services.analytics_precompute import AnalyticsPrecompute
 from app.services.chart_indicators import router as indicator_router
 from app.services.database_maintenance import checkpoint, optimize_database
@@ -39,6 +40,8 @@ if settings.host not in {"127.0.0.1", "localhost", "::1"}:
 async def lifespan(app: FastAPI):
     # The durable queue survives restarts; only one bounded worker is started
     # in this process. Expired leases are recovered when jobs are claimed.
+    if not getattr(app.state, "research_jobs", None):
+        app.state.research_jobs = ResearchJobs()
     if settings.analytics_snapshot_retention_enabled:
         try:
             optimize_database(
@@ -62,6 +65,8 @@ async def lifespan(app: FastAPI):
     finally:
         app.state.market_stream.stop()
         app.state.market_service.stop_requests()
+        app.state.research_jobs.close()
+        del app.state.research_jobs
         app.state.analytics_precompute.stop()
         app.state.news_service.close()
         if settings.maintenance_checkpoint_on_shutdown:
@@ -89,6 +94,7 @@ def create_http_app() -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=3)
     app.add_middleware(LocalAccessMiddleware)
     app.state.settings = settings
+    app.state.research_jobs = ResearchJobs()
     app.include_router(router)
     app.include_router(market_intelligence_router)
     app.include_router(indicator_router)

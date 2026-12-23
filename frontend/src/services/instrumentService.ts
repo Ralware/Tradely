@@ -55,91 +55,87 @@ function cacheEventFor(kind: string, key: string, event: 'hit' | 'request' | 'de
   cacheEvent(event, { kind, key });
 }
 
+const searches = new Map<string, TimedEntry<InstrumentSearchResponse>>();
+const searching = new Map<string, Pending<InstrumentSearchResponse>>();
+
+function fresh<T>(cache: Map<string, TimedEntry<T>>, key: string, ttl: number) {
+  const entry = cache.get(key);
+  if (!entry) return;
+  const age = Date.now() - entry.fetchedAt;
+  if (age >= 0 && age < ttl) return entry.data;
+  cache.delete(key);
+}
+
+function lookup<T>(
+  kind: string, key: string, path: string, query: Record<string, string | number>,
+  cache: Map<string, TimedEntry<T>>, requests: Map<string, Pending<T>>,
+  ttl: number, signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Instrument request aborted', 'AbortError'));
+  const cached = fresh(cache, key, ttl);
+  if (cached !== undefined) {
+    cacheEventFor(kind, key, 'hit');
+    return Promise.resolve(cached);
+  }
+  const pending = requests.get(key);
+  if (pending && !pending.controller.signal.aborted) {
+    cacheEventFor(kind, key, 'dedupe');
+    return subscribe(pending, signal);
+  }
+  cacheEventFor(kind, key, 'request');
+  const controller = new AbortController();
+  const promise = apiRequest<T>(path, { query, signal: controller.signal, timeoutMs: SHORT_TIMEOUT })
+    .then(data => {
+      if (requests.get(key) === request && !controller.signal.aborted) {
+        cache.delete(key);
+        if (cache.size >= 128) cache.delete(cache.keys().next().value!);
+        cache.set(key, { data, fetchedAt: Date.now() });
+        cacheEventFor(kind, key, 'store');
+      }
+      return data;
+    }).finally(() => {
+      if (requests.get(key) === request) requests.delete(key);
+    });
+  const request = { controller, promise, consumers: 0 };
+  requests.set(key, request);
+  return subscribe(request, signal);
+}
+
 export const instrumentService = {
-  /** Unified recognition: exact symbols, names, aliases and crypto pairs. */
-  search(
-    query: string,
-    signal?: AbortSignal,
-    options: { limit?: number } = {},
-  ): Promise<InstrumentSearchResponse> {
-    return apiRequest<InstrumentSearchResponse>('/api/instruments/search', {
-      query: { q: query, limit: options.limit ?? 20 },
-      signal,
-      timeoutMs: SHORT_TIMEOUT,
-    });
+  search(query: string, signal?: AbortSignal, options: { limit?: number } = {}) {
+    const limit = options.limit ?? 20;
+    const q = query.trim();
+    return lookup('instrument-search', JSON.stringify([q, limit]), '/api/instruments/search',
+      { q, limit }, searches, searching, 30_000, signal);
   },
 
-  resolve(query: string, signal?: AbortSignal): Promise<InstrumentResolutionResponse> {
-    const key = query.trim().toLowerCase();
-    const cached = resolutionCache.get(key);
-    if (cached && Date.now() - cached.fetchedAt < RESOLUTION_TTL) {
-      cacheEventFor('instrument-resolution', key, 'hit');
-      return Promise.resolve(cached.data);
-    }
-    const pending = resolutionInFlight.get(key);
-    if (pending && !pending.controller.signal.aborted) {
-      cacheEventFor('instrument-resolution', key, 'dedupe');
-      return subscribe(pending, signal);
-    }
-    cacheEventFor('instrument-resolution', key, 'request');
-    const controller = new AbortController();
-    const promise = apiRequest<InstrumentResolutionResponse>('/api/instruments/resolve', {
-      query: { query },
-      signal: controller.signal,
-      timeoutMs: SHORT_TIMEOUT,
-    }).then((response) => {
-      resolutionCache.set(key, { data: response, fetchedAt: Date.now() });
-      cacheEventFor('instrument-resolution', key, 'store');
-      return response;
-    }).finally(() => {
-      if (resolutionInFlight.get(key) === request) resolutionInFlight.delete(key);
-    });
-    const request = { controller, promise, consumers: 0 };
-    resolutionInFlight.set(key, request);
-    return subscribe(request, signal);
+  resolve(query: string, signal?: AbortSignal) {
+    return lookup('instrument-resolution', query.trim().toLowerCase(), '/api/instruments/resolve',
+      { query }, resolutionCache, resolutionInFlight, RESOLUTION_TTL, signal);
   },
 
-  get(instrumentId: string, signal?: AbortSignal): Promise<Instrument> {
-    const cached = instrumentCache.get(instrumentId);
-    if (cached && Date.now() - cached.fetchedAt < INSTRUMENT_TTL) {
-      cacheEventFor('instrument', instrumentId, 'hit');
-      return Promise.resolve(cached.data);
-    }
-    const pending = instrumentInFlight.get(instrumentId);
-    if (pending && !pending.controller.signal.aborted) {
-      cacheEventFor('instrument', instrumentId, 'dedupe');
-      return subscribe(pending, signal);
-    }
-    cacheEventFor('instrument', instrumentId, 'request');
-    const controller = new AbortController();
-    const promise = apiRequest<Instrument>(
-      `/api/instruments/${encodeURIComponent(instrumentId)}`,
-      { timeoutMs: SHORT_TIMEOUT, signal: controller.signal },
-    ).then((instrument) => {
-      instrumentCache.set(instrumentId, { data: instrument, fetchedAt: Date.now() });
-      cacheEventFor('instrument', instrumentId, 'store');
-      return instrument;
-    }).finally(() => {
-      if (instrumentInFlight.get(instrumentId) === request) instrumentInFlight.delete(instrumentId);
-    });
-    const request = { controller, promise, consumers: 0 };
-    instrumentInFlight.set(instrumentId, request);
-    return subscribe(request, signal);
+  get(instrumentId: string, signal?: AbortSignal) {
+    return lookup('instrument', instrumentId, '/api/instruments/' + encodeURIComponent(instrumentId),
+      {}, instrumentCache, instrumentInFlight, INSTRUMENT_TTL, signal);
   },
 
   getCached(instrumentId: string): Instrument | null {
-    return instrumentCache.get(instrumentId)?.data ?? null;
+    return fresh(instrumentCache, instrumentId, INSTRUMENT_TTL) ?? null;
   },
 
   invalidate(instrumentId?: string): void {
-    if (instrumentId) {
-      instrumentCache.delete(instrumentId);
-      return;
-    }
-    instrumentCache.clear();
-    instrumentInFlight.clear();
+    // Search and resolution results can both contain the changed listing.
+    searches.clear();
+    searching.clear();
     resolutionCache.clear();
     resolutionInFlight.clear();
+    if (instrumentId) {
+      instrumentCache.delete(instrumentId);
+      instrumentInFlight.delete(instrumentId);
+    } else {
+      instrumentCache.clear();
+      instrumentInFlight.clear();
+    }
     cacheEvent('invalidate', { kind: 'instrument' });
   },
 };

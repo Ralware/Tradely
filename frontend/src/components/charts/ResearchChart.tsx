@@ -117,7 +117,7 @@ export function ResearchChart({
   const viewport = useRef<'follow' | 'manual'>('follow');
   const initialized = useRef('');
   const wasSession = useRef(false);
-  const [hovered, setHovered] = useState<number>();
+  const readout = useRef<ReadoutHandle>(null);
   const { candles } = source;
   const latest = candles.at(-1) ?? null;
   const digits = pricePrecisionFor(latest?.close, metadata);
@@ -184,9 +184,6 @@ export function ResearchChart({
   const structure = useMemo(() => calcSmc?.(candles), [calcSmc, candles]);
   const trend = useMemo(() => calcTrend?.(candles) ?? [], [calcTrend, candles]);
   const momentum = useMemo(() => calcSqueeze?.(candles) ?? emptySqueeze, [calcSqueeze, candles]);
-  const barsByTime = useMemo(() => new Map(candles.map(row => [row.time, row])), [candles]);
-  const display = (hovered === undefined ? null : barsByTime.get(hovered)) ?? latest;
-
   useImperativeHandle(ref, () => ({
     fit: () => {
       const axis = chart.current?.timeScale();
@@ -262,7 +259,7 @@ export function ResearchChart({
     drawingCallback.current?.({ chart: api, pane: api.panes()[0], priceScale: {
       coordinateToPrice: y => series.coordinateToPrice(y), priceToCoordinate: price => series.priceToCoordinate(price),
     } });
-    const hover = (event: MouseEventParams) => setHovered(typeof event.time === 'number' ? event.time : undefined);
+    const hover = (event: MouseEventParams) => readout.current?.hover(typeof event.time === 'number' ? event.time : undefined);
     const gesture = { x: 0, y: 0, active: false, dragged: false, suppress: false, pointers: new Set<number>() };
     const pointerDown = (event: PointerEvent) => {
       gesture.pointers.add(event.pointerId);
@@ -368,7 +365,6 @@ export function ResearchChart({
     };
   }, [publishAxis, selectManual]);
 
-  useLayoutEffect(() => { setHovered(undefined); }, [viewKey]);
   useLayoutEffect(() => {
     // Replay viewports are owned by the explicit FOLLOW/MANUAL controller: an
     // appended candle must never drag the chart along by itself.
@@ -516,14 +512,12 @@ export function ResearchChart({
     data-crosshair={selecting ? 'selection' : 'default'} data-chart-type={chartType}>
     <div className="research-readout">
       {instrument && <span className="research-context">{instrument}</span>}
-      {display && <span className="num">
-        O {formatNumber(display.open, digits)} · H {formatNumber(display.high, digits)} · L {formatNumber(display.low, digits)} · C {formatNumber(display.close, digits)}
-      </span>}
+      <PriceReadout key={viewKey} ref={readout} candles={candles} digits={digits} />
       {invalidTrend && <span>SuperTrend timeframe unavailable</span>}
       {invalidFvg && <span>FVG timeframe unavailable</span>}
-      {calcTrend && !invalidTrend && !lastTrend?.atr && <span>SuperTrend warming up</span>}
+      {latest && calcTrend && !invalidTrend && lastTrend?.atr == null && <span>SuperTrend warming up</span>}
       {lastTrend?.provisional && <span>SuperTrend provisional</span>}
-      {squeeze.enabled && momentum.at(-1)?.momentum == null && <span>Squeeze warming up</span>}
+      {latest && squeeze.enabled && momentum.at(-1)?.momentum == null && <span>Squeeze warming up</span>}
       {indicatorOptions?.comparisonStatus && <span>{indicatorOptions.comparisonStatus}</span>}
     </div>
     <div ref={container} className="research-canvas" aria-label="SuperView price and indicator chart" />
@@ -568,4 +562,22 @@ function chartTime(time: Time | null | undefined): number | null {
 function moveToCursor(axis: ReturnType<IChartApi['timeScale']>, index: number, previous = axis.getVisibleLogicalRange()) {
   const span = previous ? previous.to - previous.from : 90;
   axis.setVisibleLogicalRange(logicalRange(index + 6 - span, index + 6));
+}
+
+interface ReadoutHandle {
+  hover: (time?: number) => void;
+}
+
+// Crosshair changes only affect these four values. Search the ordered bars
+// without allocating a new history-sized index on each quote or replay step.
+function PriceReadout({ ref, candles, digits }: {
+  ref: Ref<ReadoutHandle>; candles: ReconciledCandle[]; digits: number;
+}) {
+  const [hovered, setHovered] = useState<number>();
+  useImperativeHandle(ref, () => ({ hover: setHovered }), []);
+  const index = hovered === undefined ? -1 : exactTimeIndex(candles, hovered);
+  const display = candles[index] ?? candles.at(-1);
+  return display && <span className="num">
+    O {formatNumber(display.open, digits)} · H {formatNumber(display.high, digits)} · L {formatNumber(display.low, digits)} · C {formatNumber(display.close, digits)}
+  </span>;
 }

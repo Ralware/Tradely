@@ -1,4 +1,6 @@
 """Statistics on realized trades and close-marked account values."""
+from math import fsum
+
 import numpy as np
 import pandas as pd
 
@@ -7,6 +9,7 @@ from app.core.timeframes import INTERVAL_SECONDS
 
 
 def performance_metrics(*, trades: list[dict], equity_curve: list[dict], labels: pd.DatetimeIndex,
+                        valuation_times: pd.DatetimeIndex,
                         initial_capital: float, equity: float, elapsed_days: float, market: str,
                         exchange: str | None, interval: str, first_open: float, final_close: float,
                         entry_cost_fraction: float) -> dict:
@@ -17,8 +20,8 @@ def performance_metrics(*, trades: list[dict], equity_curve: list[dict], labels:
     pnls = [trade["net_pnl"] for trade in trades]
     winners = [value for value in pnls if value > 0]
     losers = [value for value in pnls if value < 0]
-    gross_profit = sum(winners)
-    gross_loss = abs(sum(losers))
+    net_gains = fsum(winners)
+    net_losses = -fsum(losers)
     curve = pd.Series([point["equity"] for point in equity_curve], dtype=float)
     running_max = curve.cummax() if not curve.empty else pd.Series(dtype=float)
     drawdown = curve / running_max - 1 if not curve.empty else pd.Series(dtype=float)
@@ -48,25 +51,37 @@ def performance_metrics(*, trades: list[dict], equity_curve: list[dict], labels:
     drawdown_amount = float((running_max - curve).max())
     below_peak = drawdown.lt(0)
     drawdown_bars = int(below_peak.groupby((~below_peak).cumsum()).sum().max())
+    valuation = pd.Series(valuation_times)
+    peak_times = valuation.where(~below_peak).ffill()
+    drawdown_seconds = (valuation - peak_times).dt.total_seconds()
     mean_winner = float(np.mean(winners)) if winners else None
     mean_loser = float(np.mean(losers)) if losers else None
     consecutive_wins, consecutive_losses = _trade_streaks(pnls)
     benchmark_return = (final_close * (1 - entry_cost_fraction)
                         / (first_open * (1 + entry_cost_fraction)) - 1)
+    costs = fsum(t["total_costs"] for t in trades)
+    duration = elapsed_days * 24
+    held = [(
+        (pd.Timestamp(t["exit_earliest"]) - pd.Timestamp(t["entry_time"])).total_seconds() / 3600,
+        (pd.Timestamp(t["exit_latest"]) - pd.Timestamp(t["entry_time"])).total_seconds() / 3600,
+    ) for t in trades]
+    exposure_min = fsum(low for low, _ in held)
+    exposure_max = fsum(high for _, high in held)
     return {
         "cagr_pct": cagr * 100 if cagr is not None else None,
         "calmar_ratio": cagr / abs(max_drawdown) if cagr is not None and max_drawdown else None,
         "buy_hold_return_pct": 100 * benchmark_return,
         "excess_return_pct": 100 * (equity / initial_capital - 1 - benchmark_return),
         "two_way_turnover_over_starting_capital": sum(t["entry_notional"] + t["exit_notional"] for t in trades) / initial_capital,
-        "trading_cost_pct_initial_capital": 100 * sum(t["total_costs"] for t in trades) / initial_capital,
-        "gross_pnl": sum(gross_values), "net_pnl": sum(pnls),
+        "trading_cost_pct_initial_capital": 100 * costs / initial_capital,
+        "total_execution_costs": costs, "gross_pnl": fsum(gross_values), "net_pnl": fsum(pnls),
+        "gross_profit": gross_gains, "gross_loss": gross_losses,
         "total_maker_fees": 0.0, "total_taker_fees": sum(t["taker_fees"] for t in trades),
         "total_fees": sum(t["taker_fees"] for t in trades),
         "total_slippage": sum(t["slippage"] for t in trades), "total_funding": 0.0,
         "funding_model": "UNAVAILABLE_EXCLUDED_ZERO" if market == "crypto" else "NOT_APPLICABLE",
         "gross_return_pct": 100 * sum(gross_values) / initial_capital,
-        "gross_profit_factor": gross_gains / gross_losses if gross_losses else None,
+        "gross_profit_factor": gross_gains / gross_losses if gross_losses else "infinite" if gross_gains else None,
         "gross_win_rate_pct": 100 * sum(v > 0 for v in gross_values) / len(trades) if trades else None,
         "average_duration_hours": np.mean([t["holding_hours"] for t in trades]) if trades and all(t["holding_hours"] is not None for t in trades) else None,
         "initial_capital": initial_capital,
@@ -78,14 +93,25 @@ def performance_metrics(*, trades: list[dict], equity_curve: list[dict], labels:
         "average_winning_trade": mean_winner,
         "average_losing_trade": mean_loser,
         "payoff_ratio": mean_winner / abs(mean_loser) if mean_winner is not None and mean_loser else None,
-        "profit_factor": gross_profit / gross_loss if gross_loss else None,
+        "profit_factor": net_gains / net_losses if net_losses else "infinite" if net_gains else None,
         "expectancy_per_trade": float(np.mean(pnls)) if pnls else None,
         "max_drawdown_pct": (float(drawdown.min()) * 100) if not drawdown.empty else None,
         "max_drawdown_amount": drawdown_amount,
         "loss_rate_pct": len(losers) * 100 / len(trades) if trades else None,
         "break_even_count": len(trades) - len(winners) - len(losers),
+        "win_count": len(winners), "loss_count": len(losers),
+        "exposure_pct_min": 100 * exposure_min / duration if duration > 0 else None,
+        "exposure_pct_max": 100 * exposure_max / duration if duration > 0 else None,
+        "by_direction": {
+            direction: {"trade_count": len(subset), "net_pnl": fsum(t["net_pnl"] for t in subset)}
+            for direction in ("LONG", "SHORT")
+            for subset in ([t for t in trades if t["direction"] == direction],)
+        },
         "trade_distribution": distribution(trades),
         "max_drawdown_bars": drawdown_bars,
+        "max_drawdown_days": float(drawdown_seconds.max() / 86400),
+        "monthly_returns": period_returns(risk_equity.iloc[1:], initial_capital, "M"),
+        "annual_returns": period_returns(risk_equity.iloc[1:], initial_capital, "Y"),
         "recovery_factor": (equity - initial_capital) / drawdown_amount if drawdown_amount > 0 else None,
         "max_consecutive_wins": consecutive_wins,
         "max_consecutive_losses": consecutive_losses,
@@ -98,6 +124,17 @@ def performance_metrics(*, trades: list[dict], equity_curve: list[dict], labels:
         "risk_return_frequency": return_frequency,
         "risk_return_observations": len(returns),
     }
+
+
+def period_returns(equity: pd.Series, capital: float, frequency: str) -> list[dict]:
+    index = equity.index.tz_convert("UTC").tz_localize(None).to_period(frequency)
+    last = pd.Series(equity.to_numpy(), index=index).groupby(level=0).last().sort_index()
+    if last.empty:
+        return []
+    last = last.reindex(pd.period_range(last.index[0], last.index[-1], freq=frequency))
+    returns = last.pct_change(fill_method=None)
+    returns.iloc[0] = last.iloc[0] / capital - 1
+    return [{"period": str(period), "return_pct": float(100 * value)} for period, value in returns.dropna().items()]
 
 
 def distribution(trades: list[dict], exclude: int = 3) -> dict:

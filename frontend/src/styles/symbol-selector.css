@@ -46,7 +46,7 @@
 .symbol-categories button[aria-pressed=true] {
   color: theme('colors.terminal.text');
   border-color: theme('colors.terminal.borderActive');
-  background: theme('colors.terminal.selected') var(--surface-selected);
+  background: var(--surface-selected);
 }
 .symbol-status, .symbol-group { padding: 7px; color: theme('colors.terminal.muted'); }
 .symbol-group { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }

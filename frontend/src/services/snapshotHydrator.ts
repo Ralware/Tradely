@@ -123,6 +123,7 @@ async function synchronize(force: boolean): Promise<void> {
         && sameDataset(cached.provenance, expected)
         && (cached.snapshot_id ?? cached.fingerprint) === (item.snapshot_id ?? item.fingerprint) };
     }));
+    if (currentGeneration !== generation) return;
     const work = checked.filter(({ reuse }) => !reuse);
     completed += checked.length - work.length;
 
@@ -221,10 +222,11 @@ async function synchronize(force: boolean): Promise<void> {
 
 function synchronizeOnce(force = false): Promise<void> {
   if (syncing) return syncing;
-  syncing = synchronize(force).finally(() => {
-    syncing = undefined;
+  const request = synchronize(force).finally(() => {
+    if (syncing === request) syncing = undefined;
   });
-  return syncing;
+  syncing = request;
+  return request;
 }
 
 function onVisibilityChange(): void {

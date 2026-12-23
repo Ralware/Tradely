@@ -44,17 +44,10 @@ def _alias_index(aliases: Iterable[dict[str, Any]]) -> dict[str, list[str]]:
 
 def _score(
     instrument: dict[str, Any],
-    query: str,
+    terms: tuple[str, str, str, str],
     aliases: list[str],
 ) -> tuple[float, str] | None:
-    q_raw = normalize_query(query)
-    q_upper = upper(q_raw)
-    q_compact = compact_symbol(q_raw)
-    q_name = normalized_name(q_raw)
-    q_core = name_core(q_raw)
-    if not q_upper and not q_name:
-        return None
-
+    q_upper, q_compact, q_name, q_core = terms
     instrument_id = str(instrument.get("instrument_id") or "")
     symbol = upper(str(instrument.get("symbol") or ""))
     provider_symbol = upper(str(instrument.get("provider_symbol") or ""))
@@ -126,12 +119,21 @@ def rank_instruments(
     limit: int = 25,
     market: str | None = None,
 ) -> list[RankedInstrument]:
+    q_raw = normalize_query(query)
+    q_upper = upper(q_raw)
+    q_compact = compact_symbol(q_raw)
+    q_name = normalized_name(q_raw)
+    q_core = name_core(q_raw)
+    if not q_upper and not q_name:
+        return []
+
+    terms = q_upper, q_compact, q_name, q_core
     alias_map = _alias_index(aliases)
     results: list[RankedInstrument] = []
     for instrument in instruments:
         if market and str(instrument.get("market")) != market:
             continue
-        scored = _score(instrument, query, alias_map.get(str(instrument.get("instrument_id")), []))
+        scored = _score(instrument, terms, alias_map.get(str(instrument.get("instrument_id")), []))
         if scored is None:
             continue
         results.append(_row(instrument, score=scored[0], match_type=scored[1]))

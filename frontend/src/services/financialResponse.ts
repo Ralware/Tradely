@@ -78,12 +78,32 @@ export function validateFinancialResponse(path: string, value: unknown, method: 
       || value.matches !== (value.differences.length === 0)) invalid('reproduction');
     return;
   }
-  if (path.startsWith('/api/backtests/')) {
+  if (path.startsWith('/api/backtests/jobs')) {
+    if (typeof value.id !== 'string' || typeof value.stage !== 'string') invalid('research job');
+    if (value.result != null && !(record(value.result) && value.result.kind === 'study')) {
+      validateFinancialResponse('/api/backtests/trend-breakout', value.result, method);
+    }
+    return;
+  }
+  if (path.endsWith('/trades') && path.startsWith('/api/backtests/experiments/')) {
+    numbers(value, 'trade page', ['total']);
+    rows(value.trades, 'trades', (row, label) => numbers(row, label, ['quantity', 'entry_price', 'exit_price', 'net_pnl']));
+    return;
+  }
+  if (path.endsWith('/prices') && path.startsWith('/api/backtests/experiments/')) {
+    candles(value.candles);
+    return;
+  }
+  if (path.endsWith('/metadata') && path.startsWith('/api/backtests/experiments/')) {
+    if (typeof value.id !== 'string' || typeof value.title !== 'string' || typeof value.notes !== 'string') invalid('experiment metadata');
+    return;
+  }
+  if (path === '/api/backtests/trend-breakout' || path.startsWith('/api/backtests/experiments/')) {
     numbers(value, 'backtest', ['initial_capital', 'final_equity', 'net_profit_loss', 'trade_count', 'net_return_pct']);
     if (!validConfig(value.strategy_config) || value.strategy_config.sma_fast_period >= value.strategy_config.sma_slow_period)
       invalid('strategy_config');
     rows(value.trades, 'trades', (row, label) => numbers(row, label, ['quantity', 'entry_price', 'exit_price', 'net_pnl']));
-    if (!Array.isArray(value.trades) || value.trades.length !== value.trade_count) invalid('trade_count');
+    if (!Array.isArray(value.trades) || (value.compact !== true && value.trades.length !== value.trade_count)) invalid('trade_count');
     rows(value.equity_curve, 'equity_curve', (row, label) => numbers(row, label, ['equity']));
   }
 }

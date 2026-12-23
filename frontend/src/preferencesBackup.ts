@@ -1,6 +1,7 @@
 // Runs only on the standalone, same-origin browser backup page.
 const keys = new Set([
   'tradely.backtest.experiments', 'tradely.backtest.presets', 'tradely.chart-drawings.v1',
+  'tradely.backtest.drafts', 'tradely.backtest.lastStudy', 'tradely.backtest.configuration',
   'tradely.chart-alerts.v1', 'tradely.chart-studies.v1', 'tradely.superview.indicators.v1',
   'tradely.superview.v1', 'tradely:sidebar-expanded:v1', 'tradely.analytics.watchlist.v1',
   'tradely.analytics.watchlist.width', 'tradely.optional-intervals', 'tradely.range-overlays',

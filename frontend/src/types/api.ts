@@ -367,6 +367,11 @@ export interface BacktestRequest {
   exchange?: string | null;
   interval?: BacktestInterval;
   days?: number;
+  evaluation_start?: string;
+  evaluation_end?: string;
+  history_mode?: 'configured' | 'available';
+  strategy_id?: string;
+  variant?: 'A' | 'B' | 'C';
   provider?: string;
   data_quality_policy?: BacktestDataQualityPolicy;
   initial_capital?: number;
@@ -384,11 +389,17 @@ export interface StrategyConfig {
   adx_period: number; min_adx: number; atr_period: number; initial_stop_atr: number;
   trailing_stop_atr: number; donchian_entry_period: number; rvol_period: number;
   min_rvol: number; donchian_exit_period: number;
+  use_volume_filter?: boolean;
 }
 
 export interface BacktestTrade {
   signal_close?: string;
+  signal_available_at?: string;
+  entry_observation?: string;
+  exit_observation?: string;
   initial_risk?: number;
+  initial_stop?: number;
+  holding_hours?: number | null;
   intended_risk?: number;
   r_multiple?: number;
   gap_excess_loss?: number;
@@ -412,9 +423,35 @@ export interface BacktestTrade {
 export interface EquityPoint {
   timestamp: string;
   equity: number;
+  drawdown_pct?: number;
+  benchmark_equity?: number;
 }
 
 export interface BacktestResult {
+  compact?: boolean;
+  variant?: 'A' | 'B' | 'C';
+  effective_end?: string;
+  comparison_identity?: Record<string, unknown>;
+  signal_diagnostics?: Record<string, number>;
+  max_drawdown_days?: number;
+  max_consecutive_losses?: number;
+  average_duration_hours?: number | null;
+  exposure_pct_min?: number | null;
+  exposure_pct_max?: number | null;
+  by_direction?: Record<string, { trade_count: number; net_pnl: number }>;
+  trade_distribution?: {
+    percentiles?: number[];
+    net_return_pct?: number[];
+    r_multiple?: number[];
+    largest_gain?: number | null;
+    largest_loss?: number | null;
+    top_share_positive_pnl?: number | null;
+    net_without_largest?: number;
+    net_without_top?: number;
+    excluded_winners?: number;
+  };
+  monthly_returns?: { period: string; return_pct: number }[];
+  annual_returns?: { period: string; return_pct: number }[];
   venue_rules?: VenueRules | null;
   dataset_revision?: string | number;
   fingerprint?: string;
@@ -424,6 +461,7 @@ export interface BacktestResult {
   dataset_id?: string;
   validation?: { issues: string[]; missing_ranges: [string, string][]; missing_count: number };
   adjustment_mode?: string;
+  currency?: string | null;
   calendar_estimated?: boolean;
   execution_mode?: 'venue' | 'normalized';
   interval?: BacktestInterval;
@@ -479,6 +517,70 @@ export interface BacktestResult {
   adjustment_status?: AdjustmentStatus;
   data_quality_policy?: BacktestDataQualityPolicy;
   data_quality_warning?: string | null;
+}
+
+export interface BacktestPreflight {
+  runnable: boolean;
+  blocking_issues: string[];
+  warnings: string[];
+  required_warmup: number;
+  minimum_observations: number;
+  estimated_available_observations: number | null;
+  earliest_local: string | null;
+  latest_confirmed: string | null;
+  provider_retention_start: string | null;
+  recommended_start: string | null;
+}
+
+export interface BacktestJob<Result = BacktestResult> {
+  id: string;
+  stage: string;
+  label: string;
+  elapsed_seconds: number;
+  trials_processed?: number | null;
+  result: Result | null;
+  error: { status: number; detail: unknown } | null;
+}
+
+export interface StudyResult {
+  kind: 'study';
+  trial_budget: number;
+  criterion: string;
+  qualification: 'untested';
+  failures: { experiment_id: string; message: string }[];
+  trials: {
+    study_id: string; experiment_id: string; instrument_id: string; fold: number; trial: number;
+    stage: 'train' | 'validation' | 'holdout'; variant: string; error?: string;
+    boundary: string; corrected_alpha: number;
+    out_of_sample_change_pct_points?: number;
+    config: StrategyConfig;
+    metrics?: { net_return_pct: number; max_drawdown_pct: number; trade_count: number; sharpe_annualized: number | null };
+  }[];
+}
+
+export interface BacktestRegistry {
+  strategies: {
+    id: string; name: string; version: string; intervals: BacktestInterval[];
+    parameters: { properties: Record<string, {
+      type: string; title?: string; default?: number | boolean; minimum?: number;
+      exclusiveMinimum?: number; maximum?: number; description?: string;
+    }> };
+  }[];
+  variants: Record<string, { parameters: StrategyConfig; qualification: string }>;
+}
+
+export interface ExperimentRecord {
+  id: string;
+  symbol?: string;
+  interval?: string;
+  variant?: string;
+  strategy_id?: string;
+  strategy_version?: string;
+  effective_start?: string;
+  effective_end?: string;
+  title?: string | null;
+  notes?: string | null;
+  damaged?: boolean;
 }
 
 export interface Transaction {

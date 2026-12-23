@@ -6,6 +6,17 @@ from app.core.models import VenueAssumptions
 from app.core.trading_rules import _floor_to_step
 
 
+class ExecutionIncomplete(ValueError):
+    def __init__(self, reason: str, *, timestamp: str, event: str, position: dict | None,
+                 realized_equity: float, marked_equity: float) -> None:
+        super().__init__(reason)
+        self.report = {
+            "code": "incomplete_execution", "message": reason, "timestamp": timestamp,
+            "event": event, "position": position, "realized_equity": realized_equity,
+            "marked_equity": marked_equity,
+        }
+
+
 def stop_price(value: float, direction: str, rules: VenueAssumptions | None) -> float:
     if not rules or not isfinite(value):
         return value
@@ -36,7 +47,6 @@ def size_order(equity: float, risk: float, allocation: float, entry: float, stop
     budget = capital * fraction
     loss = abs(price - protective) + (price + protective) * cost
     quantity = min(budget / loss, capital * limit / (price * (1 + cost)))
-    step = Decimal("1e-8")
     if rules:
         if direction == "SHORT" and not rules.short_allowed:
             raise ValueError("Short selling unavailable")
@@ -44,8 +54,7 @@ def size_order(equity: float, risk: float, allocation: float, entry: float, stop
             raise ValueError("Entry off price tick")
         if rules.max_quantity is not None:
             quantity = min(quantity, Decimal(str(rules.max_quantity)))
-        step = Decimal(str(rules.quantity_step))
-    quantity = _floor_to_step(quantity, step)
+        quantity = _floor_to_step(quantity, Decimal(str(rules.quantity_step)))
     if quantity <= 0 or (rules and quantity < Decimal(str(rules.min_quantity))):
         raise ValueError("Below quantity minimum or step")
     if rules and quantity * min(price, protective) < Decimal(str(rules.min_notional)):

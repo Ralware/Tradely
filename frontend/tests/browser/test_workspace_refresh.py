@@ -86,24 +86,28 @@ def test_news_keeps_the_latest_filter_identity_across_pagination_and_history(pag
     expect(page.get_by_text("Apple fixture headline")).to_be_visible()
 
 
-def test_backtest_configuration_is_keyboard_collapsible_and_cancels_on_exit(page, site):
+def test_backtest_configuration_is_keyboard_collapsible_and_job_survives_navigation(page, site):
     page.goto(site + "/backtesting")
+    search = page.locator("form").get_by_role("combobox", name="Instrument Search")
+    search.fill("ETHUSDT")
+    expect(page.get_by_role("option").first).to_contain_text("ETHUSDT")
+    search.press("Enter")
     toggle = page.get_by_role("button", name="Hide configuration")
     toggle.focus()
     toggle.press("Enter")
     expect(page.get_by_role("button", name="Show configuration")).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_label("Initial Capital", exact=True)).to_be_hidden()
     expect(page.get_by_role("button", name="Run Backtest")).to_be_enabled()
-    held = []
-    page.route("**/api/backtests/trend-breakout", lambda route: held.append(route))
-    with page.expect_request(lambda request: request.url.endswith("/trend-breakout")):
+    with page.expect_response(lambda response: response.url.endswith("/api/backtests/jobs")) as accepted:
         page.get_by_role("button", name="Run Backtest").click()
-    expect(page.get_by_text("Running Backtest", exact=True)).to_be_visible()
+    identity = accepted.value.json()["id"]
+    expect(page.get_by_role("button", name="Cancel Backtest")).to_be_visible()
     page.get_by_role("link", name="News", exact=True).first.click()
     expect(page.get_by_role("heading", name="News", exact=True)).to_be_visible()
-    held[0].abort()
     page.go_back()
-    expect(page.get_by_text("No Backtest Run", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Cancel Backtest").click()
+    expect(page.get_by_text("Backtest cancelled", exact=True)).to_be_visible()
+    assert page.request.get(site + "/api/backtests/jobs/" + identity).json()["stage"] == "cancelled"
 
 
 def test_portfolio_holds_chart_selection_and_dialog_input_during_refresh(page, site):

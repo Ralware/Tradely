@@ -117,3 +117,15 @@ describe('candle validation', () => {
     expect(isPlausibleLivePrice(0, null)).toBe(false);
   });
 });
+
+it('retains offset semantics and validity across a full timestamp cache rotation', () => {
+  const source = '2026-11-27T18:00:00+05:30';
+  const expected = Date.parse(source) / 1000;
+  expect(parseTimestampToEpochSeconds(source)).toBe(expected);
+  for (let n = 0; n < 17_000; n++) {
+    const timestamp = new Date((expected + n) * 1000).toISOString();
+    if (parseTimestampToEpochSeconds(timestamp) !== expected + n) throw new Error(timestamp);
+  }
+  expect(parseTimestampToEpochSeconds(source)).toBe(expected);
+  expect(parseTimestampToEpochSeconds('2026-11-31T18:00:00+05:30')).toBeNull();
+});

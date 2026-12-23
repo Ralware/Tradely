@@ -1,0 +1,115 @@
+Working tree relative to edae99f. D and ?? in frontend/dist are Vite output replacements.
+
+ M backend/app/instruments/normalization.py
+ M backend/app/instruments/resolver.py
+ M backend/app/instruments/search.py
+ M backend/app/providers/yahoo_finance.py
+ M backend/tests/test_instruments.py
+ D frontend/dist/assets/AnalysisPage-B-in9oF3.css
+ D frontend/dist/assets/AnalysisPage-D9yhck8B.js
+ D frontend/dist/assets/BacktestingPage-BFk-pD2J.js
+ D frontend/dist/assets/Badge-ndm8MiEo.js
+ D frontend/dist/assets/DateField-BV4gi6oR.js
+ D frontend/dist/assets/Field-jqsz4KHu.js
+ D frontend/dist/assets/NewsPage-GFDA1q5G.js
+ D frontend/dist/assets/PortfolioPage-Be3elApU.js
+ D frontend/dist/assets/Select-Ddq52OHU.js
+ D frontend/dist/assets/Stat-CEOHFL6F.js
+ D frontend/dist/assets/SuperViewPage-BOEy7oWW.css
+ D frontend/dist/assets/SuperViewPage-DHha0JQ2.js
+ D frontend/dist/assets/chartDisplay-DLII-ISn.js
+ D frontend/dist/assets/index-DYA34KGV.js
+ D frontend/dist/assets/index-DecXA1B9.css
+ D frontend/dist/assets/newsService-BZJ81fJy.js
+ M frontend/dist/index.html
+ M frontend/src/App.tsx
+ M frontend/src/components/analysis/AnalysisWatchlist.tsx
+ M frontend/src/components/charts/CurrentPriceMarker.ts
+ M frontend/src/components/charts/ResearchChart.tsx
+ M frontend/src/components/charts/liveCandleUtils.test.ts
+ M frontend/src/components/charts/liveCandleUtils.ts
+ M frontend/src/components/common/DateField.tsx
+ M frontend/src/components/tables/TradesTable.tsx
+ M frontend/src/components/tables/WatchlistTable.tsx
+ M frontend/src/hooks/useQuotes.ts
+ M frontend/src/hooks/useResearchIndicators.ts
+ M frontend/src/main.tsx
+ M frontend/src/pages/NewsPage.tsx
+ M frontend/src/pages/PortfolioPage.tsx
+ M frontend/src/pages/SuperViewPage.tsx
+ M frontend/src/pages/WatchlistPage.tsx
+ M frontend/src/services/instrumentService.ts
+ M frontend/src/services/portfolioService.test.ts
+ M frontend/src/services/portfolioService.ts
+ M frontend/src/services/quoteHub.test.ts
+ M frontend/src/services/quoteHub.ts
+ M frontend/src/services/replayEngine.test.ts
+ M frontend/src/services/replayEngine.ts
+ M frontend/src/services/snapshotHydrator.ts
+ M frontend/src/styles/index.css
+ M frontend/src/styles/superview.css
+ M frontend/src/styles/symbol-selector.css
+ M frontend/src/styles/tokens.json
+ M frontend/src/styles/workspaces.css
+ M frontend/src/styles/workstation.css
+ M frontend/src/utils/format.ts
+ M frontend/src/utils/portfolioValuation.test.ts
+ M frontend/src/utils/portfolioValuation.ts
+ M frontend/tailwind.config.js
+ M frontend/tests/browser/profile_navigation.py
+ M frontend/tests/browser/test_journeys.py
+ M frontend/tests/browser/test_workstation_interactions.py
+ M frontend/tests/browser/test_workstation_visual.py
+?? frontend/dist/assets/AnalysisPage-Bk_46EXW.js
+?? frontend/dist/assets/AnalysisPage-G9pAAAml.css
+?? frontend/dist/assets/BacktestingPage-Cd81OhPt.js
+?? frontend/dist/assets/Badge-CcjDHs_w.js
+?? frontend/dist/assets/DateField-BKZ4Vozo.js
+?? frontend/dist/assets/Field-Im9FbAVb.js
+?? frontend/dist/assets/NewsPage-DAwZlGIl.js
+?? frontend/dist/assets/PortfolioPage-CGecvC-g.js
+?? frontend/dist/assets/Select-Coth1UiA.js
+?? frontend/dist/assets/Stat-Bi00GQFz.js
+?? frontend/dist/assets/SuperViewPage-B6b0od02.css
+?? frontend/dist/assets/SuperViewPage-CpyYHJDA.js
+?? frontend/dist/assets/analyticsSnapshotLoader-C2QMjISu.js
+?? frontend/dist/assets/chartDisplay-D2u9oS5v.js
+?? frontend/dist/assets/index-BQ9xnDrK.css
+?? frontend/dist/assets/index-DETejPI3.js
+?? frontend/dist/assets/newsService-Bo0vap2M.js
+?? frontend/dist/assets/snapshotHydrator-CrbnGCC7.js
+?? frontend/src/hooks/useQuotes.test.ts
+?? frontend/src/services/instrumentService.test.ts
+?? scripts/benchmark_workspaces.py
+
+Evidence and report in docs/verification/refinement/
+docs/verification/WORKSTATION_REFINEMENT.md
+docs/verification/refinement/after/analysis-1366.png
+docs/verification/refinement/after/analysis-390.png
+docs/verification/refinement/after/backtesting-1366.png
+docs/verification/refinement/after/backtesting-390.png
+docs/verification/refinement/after/news-1366.png
+docs/verification/refinement/after/news-390.png
+docs/verification/refinement/after/portfolio-1366.png
+docs/verification/refinement/after/portfolio-390.png
+docs/verification/refinement/after/superview-1366.png
+docs/verification/refinement/after/superview-390.png
+docs/verification/refinement/after/superview-populated.png
+docs/verification/refinement/after/watchlist-1366.png
+docs/verification/refinement/after/watchlist-390.png
+docs/verification/refinement/before/analysis-1366.png
+docs/verification/refinement/before/analysis-390.png
+docs/verification/refinement/before/backtesting-1366.png
+docs/verification/refinement/before/backtesting-390.png
+docs/verification/refinement/before/news-1366.png
+docs/verification/refinement/before/news-390.png
+docs/verification/refinement/before/portfolio-1366.png
+docs/verification/refinement/before/portfolio-390.png
+docs/verification/refinement/before/superview-1366.png
+docs/verification/refinement/before/superview-390.png
+docs/verification/refinement/before/superview-populated.png
+docs/verification/refinement/before/watchlist-1366.png
+docs/verification/refinement/before/watchlist-390.png
+docs/verification/refinement/files.txt
+docs/verification/refinement/index.html
+docs/verification/refinement/samples.json

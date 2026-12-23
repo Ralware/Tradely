@@ -17,6 +17,12 @@ export function inspectReplayHistory(candles: readonly ReconciledCandle[], ceili
     if (candle.status !== 'final') { rejected++; unconfirmed++; continue; }
     if (!candle.expected_close_at) { missingClose++; rejected++; continue; }
     const close = Date.parse(candle.expected_close_at);
+    if (![candle.open, candle.high, candle.low, candle.close].every(Number.isFinite)
+      || candle.low > Math.min(candle.open, candle.close) || candle.high < Math.max(candle.open, candle.close)
+      || (candle.volume !== null && (!Number.isFinite(candle.volume) || candle.volume < 0))) {
+      rejected++;
+      continue;
+    }
     if (parseTimestampToEpochSeconds(candle.timestamp) !== candle.time
       || parseTimestampToEpochSeconds(candle.expected_close_at) === null || !Number.isFinite(close)
       || close <= candle.time * 1000 || close > ceiling || (closeTimes.length > 0
@@ -54,7 +60,7 @@ export function freezeTimeline(candles: readonly ReconciledCandle[], identity: D
     indexOfOpen: (open: number) => {
       const index = indexAt(open * 1000) + 1;
       if (rows[index]?.time === open) return index;
-      return rows.findIndex(row => row.time === open);
+      return -1;
     },
   });
 }

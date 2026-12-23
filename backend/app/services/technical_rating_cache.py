@@ -24,8 +24,14 @@ class SnapshotCalculationCache:
     from repopulating the cache after a refresh.
     """
 
-    def __init__(self, *, max_entries: int = 256) -> None:
+    def __init__(self, *, max_entries: int = 256,
+                 clone: Callable[[dict[str, Any]], dict[str, Any]] = copy.deepcopy,
+                 weight: Callable[[dict[str, Any]], int] | None = None,
+                 max_weight: int | None = None) -> None:
         self.max_entries = max(1, max_entries)
+        self._clone = clone
+        self._weight = weight
+        self._max_weight = max_weight
         self._values: OrderedDict[tuple[Any, ...], tuple[float, str, dict[str, Any]]] = OrderedDict()
         self._inflight: dict[tuple[Any, ...], Future[dict[str, Any]]] = {}
         self._generation: dict[str, int] = {}
@@ -50,7 +56,7 @@ class SnapshotCalculationCache:
                 if expires_at > now:
                     self._values.move_to_end(key)
                     self._hits += 1
-                    return copy.deepcopy(payload), True
+                    return self._clone(payload), True
                 self._values.pop(key, None)
 
             future = self._inflight.get(key)
@@ -64,11 +70,11 @@ class SnapshotCalculationCache:
                 generation = self._generation.get(scope, 0)
 
         if not is_owner:
-            return copy.deepcopy(future.result()), True
+            return self._clone(future.result()), True
 
         try:
             payload = compute()
-            stored = copy.deepcopy(payload)
+            stored = self._clone(payload)
             with self._lock:
                 # Do not allow a pre-refresh calculation to repopulate cache.
                 if self._inflight.get(key) is future and self._generation.get(scope, 0) == generation:
@@ -81,9 +87,12 @@ class SnapshotCalculationCache:
                         time.monotonic() + max(1, ttl_seconds), scope, stored,
                     )
                     self._values.move_to_end(key)
-                    while len(self._values) > self.max_entries:
+                    while len(self._values) > self.max_entries or (
+                        self._weight is not None and self._max_weight is not None
+                        and sum(self._weight(result) for _, _, result in self._values.values()) > self._max_weight
+                    ):
                         self._values.popitem(last=False)
-            future.set_result(copy.deepcopy(payload))
+            future.set_result(stored)
             return payload, False
         except Exception as exc:
             future.set_exception(exc)

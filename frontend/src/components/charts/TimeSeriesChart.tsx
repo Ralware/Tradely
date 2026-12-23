@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { PointerEvent } from 'react';
 import { clamp } from '../../utils/format';
 import { EmptyState } from '../common/States';
+import { Button } from '../common/Button';
 import tokens from '../../styles/tokens.json';
 
 export interface TimeSeriesPoint {
@@ -16,14 +17,23 @@ interface TimeSeriesChartProps {
   baseline?: number;
   valueFormatter?: (value: number) => string;
   ariaLabel?: string;
+  benchmark?: TimeSeriesPoint[];
+  intraday?: boolean;
+  cursor?: EventTarget;
+  range: [number, number];
+  onRangeChange: (value: [number, number]) => void;
+  logarithmic?: boolean;
 }
 
-function shortDate(timestamp: string): string {
+function shortDate(timestamp: string | number, intraday: boolean): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) {
-    return timestamp;
+    return String(timestamp);
   }
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC',
+    ...(intraday ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
+  }).format(date);
 }
 
 export function TimeSeriesChart({
@@ -33,6 +43,12 @@ export function TimeSeriesChart({
   baseline,
   valueFormatter = (value) => value.toFixed(2),
   ariaLabel = 'Time series chart',
+  benchmark,
+  intraday = false,
+  cursor,
+  range,
+  onRangeChange,
+  logarithmic = false,
 }: TimeSeriesChartProps) {
   const crosshairRef = useRef<SVGLineElement | null>(null);
   const markerRef = useRef<SVGCircleElement | null>(null);
@@ -40,17 +56,34 @@ export function TimeSeriesChart({
   const frameRef = useRef<number | null>(null);
 
   const geometry = useMemo(() => {
-    const valid = points.filter((point) => Number.isFinite(point.value));
-    if (valid.length === 0) {
-      return null;
+    const all = points.map(point => ({ ...point, time: Date.parse(point.timestamp) })).filter(
+      point => Number.isFinite(point.value) && Number.isFinite(point.time),
+    );
+    if (!all.length) return null;
+    const first = all[0].time;
+    const extent = Math.max(1, all[all.length - 1].time - first);
+    const start = first + extent * range[0];
+    const end = first + extent * range[1];
+    let left = all.findIndex(point => point.time >= start);
+    if (left < 0) left = all.length - 1;
+    const firstAfter = all.findIndex(point => point.time > end);
+    const valid = all.slice(Math.max(0, left - 1), firstAfter < 0 ? undefined : firstAfter + 1);
+    const comparison = (benchmark ?? []).map(point => ({ ...point, time: Date.parse(point.timestamp) }))
+      .filter(point => point.time >= start && point.time <= end);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const point of [...valid, ...comparison]) {
+      lo = Math.min(lo, point.value);
+      hi = Math.max(hi, point.value);
     }
-
-    const values = valid.map((point) => point.value);
-    let lo = Math.min(...values);
-    let hi = Math.max(...values);
     if (baseline !== undefined) {
       lo = Math.min(lo, baseline);
       hi = Math.max(hi, baseline);
+    }
+    const log = logarithmic && lo > 0;
+    if (log) {
+      lo = Math.log(lo);
+      hi = Math.log(hi);
     }
     if (hi === lo) {
       hi += 1;
@@ -61,29 +94,50 @@ export function TimeSeriesChart({
     const max = hi + padding;
     const span = max - min || 1;
 
-    const x = (index: number) => (valid.length === 1 ? 0 : (index / (valid.length - 1)) * 100);
-    const y = (value: number) => (1 - (value - min) / span) * 100;
+    const x = (time: number) => (time - start) / Math.max(1, end - start) * 100;
+    const y = (value: number) => (1 - ((log ? Math.log(value) : value) - min) / span) * 100;
 
-    const line = valid
-      .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(3)},${y(point.value).toFixed(3)}`)
+    const line = (series: typeof valid) => series
+      .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(point.time).toFixed(3)},${y(point.value).toFixed(3)}`)
       .join(' ');
 
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({
       position: fraction * 100,
-      value: max - fraction * span,
+      value: log ? Math.exp(max - fraction * span) : max - fraction * span,
     }));
 
-    return { valid, line, ticks, x, y };
-  }, [points, baseline]);
+    return { valid, line: line(valid), comparison: line(comparison), ticks, x, y, start, end };
+  }, [points, baseline, benchmark, range, logarithmic]);
 
   useEffect(() => {
-    crosshairRef.current?.setAttribute('opacity', '0');
-    markerRef.current?.setAttribute('opacity', '0');
-    if (tooltipRef.current && geometry) {
-      const last = geometry.valid[geometry.valid.length - 1];
-      tooltipRef.current.textContent = `${shortDate(last.timestamp)} · ${valueFormatter(last.value)}`;
+    function draw(time?: number) {
+      if (!geometry) return;
+      const { valid, start, end, x, y } = geometry;
+      const visible = time !== undefined && time >= start && time <= end;
+      let lower = 0;
+      let upper = valid.length - 1;
+      if (visible) while (lower < upper) {
+        const i = Math.floor((lower + upper) / 2);
+        if (valid[i].time < time) lower = i + 1;
+        else upper = i;
+      }
+      if (visible && lower > 0 && time - valid[lower - 1].time < valid[lower].time - time) lower -= 1;
+      const point = visible ? valid[lower] : valid[valid.length - 1];
+      const chartX = x(point.time);
+      crosshairRef.current?.setAttribute('x1', String(chartX));
+      crosshairRef.current?.setAttribute('x2', String(chartX));
+      crosshairRef.current?.setAttribute('opacity', visible ? '1' : '0');
+      markerRef.current?.setAttribute('cx', `${chartX}%`);
+      markerRef.current?.setAttribute('cy', `${y(point.value)}%`);
+      markerRef.current?.setAttribute('opacity', visible ? '1' : '0');
+      if (tooltipRef.current) tooltipRef.current.textContent = `${shortDate(point.time, intraday)} UTC · ${valueFormatter(point.value)}`;
     }
-  }, [geometry, valueFormatter]);
+    const move = (event: Event) => draw((event as CustomEvent<number | undefined>).detail);
+    draw();
+    const target = cursor ?? tooltipRef.current;
+    target?.addEventListener('research-cursor', move);
+    return () => target?.removeEventListener('research-cursor', move);
+  }, [geometry, valueFormatter, intraday, cursor]);
 
   useEffect(() => () => {
     if (frameRef.current !== null) {
@@ -95,8 +149,13 @@ export function TimeSeriesChart({
     return <EmptyState title="No series data" icon="chart" />;
   }
 
-  const { valid, line, ticks, x, y } = geometry;
-  const last = valid[valid.length - 1];
+  const { line, comparison, ticks, y, start, end } = geometry;
+  const span = range[1] - range[0];
+
+  function viewport(width: number, center: number) {
+    const left = clamp(center - width / 2, 0, Math.max(0, 1 - width));
+    onRangeChange([left, left + width]);
+  }
 
   function handleMove(event: PointerEvent<HTMLDivElement>) {
     const element = event.currentTarget;
@@ -108,20 +167,7 @@ export function TimeSeriesChart({
       const rect = element.getBoundingClientRect();
       const plotWidth = Math.max(1, rect.width - 56);
       const fraction = clamp((clientX - rect.left) / plotWidth, 0, 1);
-      const index = Math.round(fraction * (valid.length - 1));
-      const point = valid[index];
-      if (!point) return;
-      const chartX = x(index);
-      const chartY = y(point.value);
-      crosshairRef.current?.setAttribute('x1', String(chartX));
-      crosshairRef.current?.setAttribute('x2', String(chartX));
-      crosshairRef.current?.setAttribute('opacity', '1');
-      markerRef.current?.setAttribute('cx', `${chartX}%`);
-      markerRef.current?.setAttribute('cy', `${chartY}%`);
-      markerRef.current?.setAttribute('opacity', '1');
-      if (tooltipRef.current) {
-        tooltipRef.current.textContent = `${shortDate(point.timestamp)} · ${valueFormatter(point.value)}`;
-      }
+      (cursor ?? tooltipRef.current)?.dispatchEvent(new CustomEvent('research-cursor', { detail: start + fraction * (end - start) }));
       frameRef.current = null;
     });
   }
@@ -131,15 +177,18 @@ export function TimeSeriesChart({
       cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
     }
-    crosshairRef.current?.setAttribute('opacity', '0');
-    markerRef.current?.setAttribute('opacity', '0');
-    if (tooltipRef.current) {
-      tooltipRef.current.textContent = `${shortDate(last.timestamp)} · ${valueFormatter(last.value)}`;
-    }
+    (cursor ?? tooltipRef.current)?.dispatchEvent(new CustomEvent('research-cursor'));
   }
 
   return (
     <div className="workstation-chart-surface workstation-chart-surface--inset">
+      <div className="mb-2 flex flex-wrap items-center justify-end gap-1">
+        {benchmark && <span className="mr-auto text-2xs text-terminal-muted">Dashed line · Buy and hold</span>}
+        <Button aria-label={`Zoom in ${ariaLabel}`} disabled={span <= 0.02} onClick={() => viewport(span / 2, range[0] + span / 2)}>+</Button>
+        <Button aria-label={`Zoom out ${ariaLabel}`} disabled={span >= 1} onClick={() => viewport(Math.min(1, span * 2), range[0] + span / 2)}>−</Button>
+        <Button aria-label={`Pan earlier ${ariaLabel}`} disabled={range[0] <= 0} onClick={() => viewport(span, range[0])}>‹</Button>
+        <Button aria-label={`Pan later ${ariaLabel}`} disabled={range[1] >= 1} onClick={() => viewport(span, range[1])}>›</Button>
+      </div>
       <div
         className="relative w-full select-none"
         style={{ height }}
@@ -152,7 +201,7 @@ export function TimeSeriesChart({
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
-            className="h-full w-full overflow-visible"
+            className="h-full w-full overflow-hidden"
           >
             {ticks.map((tick) => (
               <line
@@ -180,6 +229,8 @@ export function TimeSeriesChart({
               />
             ) : null}
 
+            {comparison && <path d={comparison} fill="none" stroke={tokens.colors.muted}
+              strokeWidth="1.2" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
             <path
               d={line}
               fill="none"
@@ -213,9 +264,7 @@ export function TimeSeriesChart({
           </svg>
 
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-end">
-            <span ref={tooltipRef} className="num rounded border border-chart-border bg-chart-tooltip px-2 py-0.5 text-2xs text-terminal-text">
-              {shortDate(last.timestamp)} · {valueFormatter(last.value)}
-            </span>
+            <span ref={tooltipRef} className="num rounded border border-chart-border bg-chart-tooltip px-2 py-0.5 text-2xs text-terminal-text" />
           </div>
         </div>
 
@@ -232,9 +281,8 @@ export function TimeSeriesChart({
         </div>
 
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between pr-14 text-2xs text-chart-axisText">
-          <span>{shortDate(valid[0].timestamp)}</span>
-          <span>{shortDate(valid[Math.floor(valid.length / 2)].timestamp)}</span>
-          <span>{shortDate(last.timestamp)}</span>
+          <span>{shortDate(start, intraday)}</span>
+          <span>{shortDate(end, intraday)}</span>
         </div>
       </div>
     </div>

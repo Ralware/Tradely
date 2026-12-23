@@ -10,7 +10,15 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from app.research.experiments import LIMIT, directory, encode, load, store
+from app.research.experiments import (
+    LIMIT,
+    directory,
+    encode,
+    index_record,
+    load,
+    store,
+    write_index,
+)
 
 
 def digest(data):
@@ -26,6 +34,12 @@ def verify(bundle):
                 raise ValueError("Research checksum mismatch")
             if group == "experiments" and "dataset_id" in value and value["dataset_id"] not in bundle["datasets"]:
                 raise ValueError("Missing experiment dataset")
+    for identity, item in bundle.get("annotations", {}).items():
+        if identity not in bundle["experiments"] or not isinstance(item, dict) or any(
+            not isinstance(item.get(key), str) or len(item[key]) > size
+            for key, size in (("title", 100), ("notes", 1200))
+        ):
+            raise ValueError("Invalid experiment annotation")
     for key, study in bundle["studies"].items():
         if digest(study["manifest"].encode()) != key:
             raise ValueError("Study identity mismatch")
@@ -40,13 +54,16 @@ def verify(bundle):
 
 def export_bundle(database: Path, target: Path, studies: Path | None = None):
     folder = directory(database)
-    bundle: dict = dict(version=1, experiments={}, datasets={}, studies={}, study_inputs={})
+    bundle: dict = dict(version=1, experiments={}, datasets={}, studies={}, study_inputs={}, annotations={})
     if folder.is_symlink():
         raise ValueError("Invalid experiment root")
     for path in folder.glob("*.json.gz"):
         key = path.name.removesuffix(".json.gz")
         record = load(folder, key)
         bundle["experiments"][key] = record
+        metadata = index_record(folder, key)
+        if metadata.get("title") or metadata.get("notes"):
+            bundle["annotations"][key] = {field: str(metadata.get(field) or "") for field in ("title", "notes")}
         if "dataset_id" in record:
             ref = record["dataset_id"]
             if ref not in bundle["datasets"]:
@@ -99,6 +116,9 @@ def restore_bundle(database: Path, source: Path, *, apply=False):
         for group in ("datasets", "experiments"):
             for record in bundle[group].values():
                 store(root / "datasets" if group == "datasets" else root, record)
+        for key, annotation in bundle.get("annotations", {}).items():
+            if not (root / "index" / (key + ".json")).exists():
+                write_index(root, key, {**bundle["experiments"][key], **annotation})
         for snapshot in bundle.get("study_inputs", {}).values():
             store(studies / "inputs", snapshot)
         for key, study in bundle["studies"].items():

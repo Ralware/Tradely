@@ -10,14 +10,12 @@ from decimal import Decimal
 from typing import Any
 
 import pandas as pd
-import yfinance as yf
 from curl_cffi.requests import Session
-from yfinance.exceptions import YFRateLimitError
 
 from app.core.candle_finality import session_close_times as yahoo_close_times
 from app.core.instruments import YAHOO_VENUES
 from app.core.sessions import has_regular_session
-from app.core.timeframes import YAHOO_TIMEFRAMES
+from app.core.timeframes import YAHOO_TIMEFRAMES, retention_start
 from app.providers.base import (
     MarketDataProvider,
     ProviderError,
@@ -25,6 +23,7 @@ from app.providers.base import (
     ProviderRateLimited,
     normalize_candles,
 )
+from app.research.jobs import check_cancelled
 
 
 def currency_unit(value: str) -> tuple[str, float]:
@@ -61,7 +60,7 @@ class YahooFinanceProvider(MarketDataProvider):
 
     def __init__(self, *, ticker: Callable | None = None, concurrency: int = 2):
         self.session = _MeasuredSession() if ticker is None else None
-        self._ticker = ticker or (lambda symbol: yf.Ticker(symbol, session=self.session))
+        self._ticker = ticker or self._make_ticker
         self._slots = threading.BoundedSemaphore(max(1, concurrency))
         self._stopping = threading.Event()
         self._lock = threading.Lock()
@@ -69,7 +68,14 @@ class YahooFinanceProvider(MarketDataProvider):
         self._retries = 0
         self._metadata: dict[str, dict] = {}
 
+    def _make_ticker(self, symbol: str) -> Any:
+        import yfinance as yf
+
+        return yf.Ticker(symbol, session=self.session)
+
     def _call(self, operation: Callable[[], Any]) -> Any:
+        from yfinance.exceptions import YFRateLimitError
+
         for attempt in range(2):
             with self._slots:
                 if self._stopping.is_set():
@@ -112,6 +118,20 @@ class YahooFinanceProvider(MarketDataProvider):
         return {"price_precision": decimals, "source": "Yahoo Finance priceHint",
                 "exchange_timezone": metadata.get("exchangeTimezoneName")}
 
+    def first_trade_at(self, symbol: str, interval: str) -> pd.Timestamp | None:
+        with self._lock:
+            metadata = self._metadata.get(symbol, {})
+        value = metadata.get("firstTradeDate")
+        if not isinstance(value, int) or not 0 < value < 4_102_444_800:
+            return None
+        stamp = pd.Timestamp(value, unit="s", tz="UTC")
+        if interval == "1wk":
+            return stamp.normalize() - pd.Timedelta(stamp.weekday(), unit="D")
+        if interval == "1d":
+            local_date = stamp.tz_convert(metadata.get("exchangeTimezoneName") or "UTC").date()
+            return pd.Timestamp(local_date, tz="UTC")
+        return stamp
+
     @staticmethod
     def _verify(symbol: str, market: str, exchange: str | None, metadata: dict) -> tuple[str, float]:
         venue = YAHOO_VENUES.get(exchange or "")
@@ -139,14 +159,15 @@ class YahooFinanceProvider(MarketDataProvider):
         observed = pd.Timestamp.now(tz="UTC")
         left = pd.to_datetime(start, utc=True) if start is not None else None
         right = pd.to_datetime(end, utc=True) if end is not None else observed
-        if capability.history_days:
-            earliest = observed - pd.Timedelta(capability.history_days, unit="D") + pd.Timedelta(1, unit="min")
+        earliest = retention_start(observed, capability)
+        if earliest is not None:
             left = max(left, earliest) if left is not None else earliest
         if left is not None and left >= right:
             raise ProviderError("Requested Yahoo Finance history is outside the available window")
         ticker = self._ticker(symbol)
         parts = []
         while True:
+            check_cancelled()
             # Yahoo limits each one-minute request to seven days.
             page_end = min(right, left + pd.Timedelta(7, unit="D")) if interval == "1m" else right
             kwargs: dict = {"interval": capability.upstream, "prepost": False, "actions": True,
@@ -257,6 +278,8 @@ class YahooFinanceProvider(MarketDataProvider):
         }
 
     def search(self, query: str, limit: int) -> list[dict]:
+        import yfinance as yf
+
         result = self._call(lambda: yf.Search(
             query, max_results=limit, news_count=0, lists_count=0, enable_fuzzy_query=False,
             session=self.session, timeout=8, raise_errors=True,

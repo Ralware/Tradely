@@ -27,7 +27,7 @@ import {
 } from "../utils/format";
 import { directionLabel, directionOf, positionActivity, positionIdentity, positionLabels } from "../utils/positionTerminology";
 import { isLiveValuationQuote, quoteStatus } from "../utils/quoteQuality";
-import { valuePositionAtPrice } from "../utils/portfolioValuation";
+import { latestValuation } from "../utils/portfolioValuation";
 import { ClosePositionDialog } from "../components/portfolio/ClosePositionDialog";
 import "../styles/workspaces.css";
 
@@ -212,7 +212,7 @@ export function PortfolioPage() {
     if (live && quote?.valuation_expires_at) nextExpiry = Math.min(nextExpiry, Date.parse(quote.valuation_expires_at));
     const status = quoteStatus(quote, live);
     const valuation = live && price !== null
-      ? valuePositionAtPrice(position, price, quote?.price_decimal)
+      ? latestValuation(position, price, quote?.price_decimal)
       : null;
     const pnl = valuation?.unrealizedPnl ?? null;
     return { position, price, live, quoteStatus: status, pnl, valuation };
@@ -223,7 +223,7 @@ export function PortfolioPage() {
     return () => window.clearTimeout(timer);
   }, [nextExpiry]);
   const connected =
-    Boolean(summary) && marks.every((mark) => mark.live);
+    Boolean(summary) && marks.length > 0 && marks.every((mark) => mark.live);
   const factor = summary?.combined_profit_factor;
   const infinite = summary?.profit_factor_result === "infinite";
 
@@ -232,10 +232,10 @@ export function PortfolioPage() {
       <PageHeader title="Portfolio" actions={<>
           <span
             className={
-              connected ? "text-terminal-green" : "text-terminal-amber"
+              !marks.length ? "text-terminal-muted" : connected ? "text-terminal-green" : "text-terminal-amber"
             }
           >
-            {positions.refreshing || transactions.refreshing ? "Updating ledger…" : connected ? "Live" : "Partial / Unavailable"}
+            {positions.refreshing || transactions.refreshing ? "Updating ledger…" : !summary ? "Awaiting ledger" : !marks.length ? "No open positions" : connected ? "Live" : "Partial / Unavailable"}
           </span>
           <Button size="sm" icon="refresh" onClick={reloadPortfolio} loading={positions.refreshing || transactions.refreshing}>
             Refresh

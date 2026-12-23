@@ -1,6 +1,6 @@
 """Strategy plug-ins produce causal arrays on the full-duration signal index."""
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -19,6 +19,7 @@ class Decisions:
     trailing_distance: np.ndarray
     exit_reason: str
     indicators: dict
+    diagnostics: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class Strategy:
     requirements: tuple[str, ...]
     warmup: Callable
     decide: Callable
+    name: str = "Trend + Donchian"
 
 
 STRATEGIES: dict[str, Strategy] = {}
@@ -46,7 +48,20 @@ def register(strategy: Strategy) -> None:
 def required_warmup_bars(config: StrategyConfig) -> int:
     return max(config.sma_slow_period + 20, config.rsi_period + 1, config.adx_period * 2,
                config.atr_period + 1, config.donchian_entry_period + 1,
-               config.donchian_exit_period + 1, config.rvol_period + 1, 220)
+               config.donchian_exit_period + 1, config.rvol_period + 1 if config.use_volume_filter else 0)
+
+
+def volume_issue(signals: pd.DataFrame, required: bool) -> str | None:
+    if "volume" not in signals:
+        return "Missing volume for relative volume signals" if required else None
+    values = signals.volume.dropna().to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (values < 0).any():
+        return "Invalid volume observations"
+    if required and len(values) != len(signals):
+        return "Missing volume for relative volume signals"
+    if required and not (values > 0).any():
+        return "Relative volume is undefined because all signal bars have zero volume"
+    return None
 
 
 def trend_decisions(signals, strategy_config, direction_mode, compute_indicators) -> Decisions:
@@ -62,19 +77,30 @@ def trend_decisions(signals, strategy_config, direction_mode, compute_indicators
     rvol_col = f"rvol_{strategy_config.rvol_period}"
     # Rolling channels are computed on completed bars. Signal arrays are read
     # at i-1 when the simulator considers an entry at bar i's open.
-    signal_columns = [fast_sma, slow_sma, rsi_col, "adx", atr_col, entry_col, rvol_col]
-    eligible = data[signal_columns].notna().all(axis=1)
     slow_prior = data[slow_sma].shift(20)
-    common = eligible & (data["adx"] >= strategy_config.min_adx) & (data[rvol_col] >= strategy_config.min_rvol)
-    long_entries = (common & (direction_mode != "short_only")
-                    & (data["close"] > data[entry_col]) & (data["close"] > data[slow_sma])
-                    & (data[fast_sma] > data[slow_sma]) & (data[slow_sma] > slow_prior)
-                    & (data[rsi_col] > strategy_config.rsi_threshold)).to_numpy()
+    eligible = data[[fast_sma, slow_sma, rsi_col, "adx", atr_col, entry_col]].notna().all(axis=1) & slow_prior.notna()
+    volume_ok = data[rvol_col] >= strategy_config.min_rvol if strategy_config.use_volume_filter else pd.Series(True, index=data.index)
+    trend_long = ((direction_mode != "short_only") & (data["close"] > data[slow_sma])
+                  & (data[fast_sma] > data[slow_sma]) & (data[slow_sma] > slow_prior))
+    trend_short = ((direction_mode != "long_only") & (data["close"] < data[slow_sma])
+                   & (data[fast_sma] < data[slow_sma]) & (data[slow_sma] < slow_prior))
+    adx_ok = data["adx"] >= strategy_config.min_adx
+    momentum_long = trend_long & adx_ok & (data[rsi_col] > strategy_config.rsi_threshold)
+    momentum_short = trend_short & adx_ok & (data[rsi_col] < 100 - strategy_config.rsi_threshold)
+    long_entries = (eligible & volume_ok & momentum_long & (data["close"] > data[entry_col])).to_numpy()
     entry_lows = data["low"].rolling(strategy_config.donchian_entry_period).min().shift(1)
-    short_entries = (common & (direction_mode != "long_only")
-                     & (data["close"] < entry_lows) & (data["close"] < data[slow_sma])
-                     & (data[fast_sma] < data[slow_sma]) & (data[slow_sma] < slow_prior)
-                     & (data[rsi_col] < 100 - strategy_config.rsi_threshold)).to_numpy()
+    short_entries = (eligible & volume_ok & momentum_short & (data["close"] < entry_lows)).to_numpy()
+    trend = trend_long | trend_short
+    momentum = momentum_long | momentum_short
+    diagnostics = {
+        "eligible_signal_bars": eligible.to_numpy(),
+        "rejected_by_volume": (eligible & ~volume_ok).to_numpy(),
+        "rejected_by_trend": (eligible & volume_ok & ~trend).to_numpy(),
+        "rejected_by_momentum": (eligible & volume_ok & trend & ~momentum).to_numpy(),
+        "rejected_by_other_conditions": (eligible & volume_ok & momentum).to_numpy() & ~(long_entries | short_entries),
+    }
+    if strategy_config.use_volume_filter:
+        diagnostics["undefined_relative_volume"] = data[rvol_col].isna().to_numpy()
     exit_low = data["low"].rolling(strategy_config.donchian_exit_period).min().shift(1).to_numpy()
     exit_high = data["high"].rolling(strategy_config.donchian_exit_period).max().shift(1).to_numpy()
     atr = data[atr_col].to_numpy()
@@ -89,7 +115,7 @@ def trend_decisions(signals, strategy_config, direction_mode, compute_indicators
     return Decisions(long_entries, short_entries, data.close.to_numpy() < exit_low,
                      data.close.to_numpy() > exit_high, atr * strategy_config.initial_stop_atr,
                      atr * strategy_config.trailing_stop_atr,
-                     f"donchian_{strategy_config.donchian_exit_period}_exit", strategy_indicators)
+                     f"donchian_{strategy_config.donchian_exit_period}_exit", strategy_indicators, diagnostics)
 
 
 TREND = Strategy(

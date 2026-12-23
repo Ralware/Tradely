@@ -188,8 +188,18 @@ export function NewsPage() {
   // Keep the first page live without disturbing pagination the user is reading.
   useEffect(() => {
     if (page !== 1 || dateRangeError || loading) return;
-    const timer = window.setTimeout(() => setReloadToken((value) => value + 1), NEWS_REFRESH_MS);
-    return () => window.clearTimeout(timer);
+    let timer: number | undefined;
+    const refresh = () => setReloadToken(value => value + 1);
+    const visibilityChanged = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) refresh();
+    };
+    if (!document.hidden) timer = window.setTimeout(refresh, NEWS_REFRESH_MS);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
   }, [page, dateRangeError, loading, requestKey]);
 
   const heading = feed?.instrument?.name || selectedSymbol;

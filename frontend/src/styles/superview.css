@@ -181,6 +181,7 @@
 }
 .research-readout .research-context { font-size: 11px; color: theme('colors.terminal.text'); font-weight: 600; }
 .research-empty {
+  z-index: 2;
   position: absolute;
   inset: 0 0 0 var(--drawing-rail-width);
   display: grid;
@@ -264,7 +265,7 @@
 
 @media (max-width: 639px) {
   .research-toolbar .workstation-mobile-trigger { display: inline-grid; width: 32px; height: 30px; }
-  .research-toolbar .workspace-symbol-trigger { max-width: 84px; }
+  .research-toolbar .workspace-symbol-trigger { max-width: 116px; }
   .research-divider { display: none; }
 }
 

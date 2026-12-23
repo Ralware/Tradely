@@ -76,7 +76,7 @@
 .workstation-nav-link:focus-visible { outline-offset: -2px; }
 .workstation-nav-link[aria-current='page'] {
   border-color: theme('colors.terminal.borderActive');
-  background: theme('colors.terminal.selected') var(--surface-selected);
+  background: var(--surface-selected);
   color: theme('colors.terminal.text');
   font-weight: 600;
 }

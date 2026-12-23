@@ -67,7 +67,7 @@ def test_backtest_requires_enough_history():
         "close": np.arange(100) + 10.5,
         "volume": np.full(100, 100_000.0),
     }, index=index)
-    with pytest.raises(ValueError, match="240 candles"):
+    with pytest.raises(ValueError, match="221 candles"):
         run_trend_breakout_backtest(frame)
 
 
@@ -78,7 +78,7 @@ def test_backtest_reports_configured_dynamic_warmup_requirement():
         "close": 100.0, "volume": 1000.0,
     }, index=index)
     config = StrategyConfig(sma_fast_period=100, sma_slow_period=400)
-    with pytest.raises(ValueError, match="420 candles are required.*300 completed candles"):
+    with pytest.raises(ValueError, match="421 candles are required.*300 completed candles"):
         run_trend_breakout_backtest(frame, strategy_config=config)
 
 
@@ -341,7 +341,7 @@ def test_shortened_entry_stop_and_missing_observations(monkeypatch, interval):
     assert trade["entry_time"] == partial.isoformat()
     assert trade["exit_reason"] == "same_bar_protective_stop"
     assert trade["exit_price"] == 98
-    assert trade["quantity"] == 2.27479526
+    assert trade["quantity"] == pytest.approx(5 / (2 + 0.001 * (100 + 98)))
     assert trade["initial_risk"] <= 5
     assert trade["r_multiple"] == pytest.approx(-1)
     assert trade["slippage"] == pytest.approx(0.0396 * trade["quantity"])

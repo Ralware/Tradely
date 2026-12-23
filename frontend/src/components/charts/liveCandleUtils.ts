@@ -22,6 +22,12 @@ function parseEpochNumber(value: number): number | null {
   return Math.floor(seconds);
 }
 
+// Reconciliation, replay validation and indicators often parse the same ISO
+// timestamp. Cache only validated instants, never prices or candle finality.
+// Clear in batches to avoid a linear Map iterator walk on every eviction.
+const parsedTimes = new Map<string, number>();
+const MAX_TIMESTAMPS = 16_384;
+
 /** Parse any supported candle timestamp into integer epoch seconds. */
 export function parseTimestampToEpochSeconds(value: unknown): number | null {
   if (typeof value === 'number') {
@@ -37,6 +43,8 @@ export function parseTimestampToEpochSeconds(value: unknown): number | null {
     return parseEpochNumber(Number(text));
   }
 
+  const cached = parsedTimes.get(text);
+  if (cached !== undefined) return cached;
   const match = TIMESTAMP_PATTERN.exec(text);
   if (!match) return null;
   const [, yearText, monthText, dayText, hourText, minuteText, secondText, fractionText, zone] = match;
@@ -78,7 +86,10 @@ export function parseTimestampToEpochSeconds(value: unknown): number | null {
     if (offsetHours > 23 || offsetMinutes > 59) return null;
     offsetSeconds = sign * (offsetHours * 60 + offsetMinutes) * 60;
   }
-  return Math.floor(utcMillis / 1000) - offsetSeconds;
+  const result = Math.floor(utcMillis / 1000) - offsetSeconds;
+  if (parsedTimes.size >= MAX_TIMESTAMPS) parsedTimes.clear();
+  parsedTimes.set(text, result);
+  return result;
 }
 
 export type ValidationReason =

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuotes } from '../hooks/useQuotes';
 import { useWatchlist } from '../hooks/useWatchlist';
@@ -34,6 +34,7 @@ export function WatchlistPage() {
   const consumedSparklineRefresh = useRef(0);
   const [adding, setAdding] = useState(false);
   const addPending = useRef(false);
+  const removalPending = useRef(false);
 
   const watchlistItems = useMemo(() => watchlist.data?.items ?? [], [watchlist.data]);
   const watchlistRefs = useMemo(
@@ -73,6 +74,8 @@ export function WatchlistPage() {
   }, [watchlistItems, sparklineRefresh]);
 
   async function handleRemove(item: WatchlistItem) {
+    if (removalPending.current) return;
+    removalPending.current = true;
     setActionError(null);
     const key = watchlistItemKey(item);
     setRemoving(key);
@@ -87,6 +90,7 @@ export function WatchlistPage() {
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : 'Could not remove instrument');
     } finally {
+      removalPending.current = false;
       setRemoving(null);
     }
   }
@@ -114,10 +118,10 @@ export function WatchlistPage() {
     }
   }
 
-  function handleRowClick(item: WatchlistItem, workspace: '/analysis' | '/superview' = '/analysis') {
+  const handleRowClick = useCallback((item: WatchlistItem, workspace: '/analysis' | '/superview' = '/analysis') => {
     const id = item.instrument_id ?? instrumentIdFromLegacy(item.symbol, item.market, item.exchange);
     void navigate(instrumentPath({ instrument_id: id, market: item.market }, { workspace }));
-  }
+  }, [navigate]);
 
   function handleRefreshAll() {
     watchlist.reload();

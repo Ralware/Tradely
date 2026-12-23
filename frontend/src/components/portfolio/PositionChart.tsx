@@ -19,7 +19,20 @@ import type { Candle, Transaction } from '../../types/api';
 import { parseTimestampToEpochSeconds } from '../charts/liveCandleUtils';
 import { EmptyState } from '../common/States';
 
-export function PositionChart({ candles, transactions, marketPrice, height = 300 }: { candles: Candle[]; transactions: Transaction[]; marketPrice: number | null; height?: number }) {
+export function PositionChart({
+  candles, transactions, marketPrice, height = 300, eventMarkers, historical = false,
+  intraday = false, pricePrecision, ariaLabel = 'Price Chart',
+}: {
+  candles: Candle[];
+  transactions: Transaction[];
+  marketPrice: number | null;
+  height?: number;
+  eventMarkers?: SeriesMarker<Time>[];
+  historical?: boolean;
+  intraday?: boolean;
+  pricePrecision?: number;
+  ariaLabel?: string;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -43,7 +56,7 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
       },
       grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
       rightPriceScale: { borderColor: tokens.chart.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: tokens.chart.border, timeVisible: false, secondsVisible: false, rightOffset: 4 },
+      timeScale: { borderColor: tokens.chart.border, timeVisible: intraday, secondsVisible: false, rightOffset: 4 },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
@@ -54,6 +67,9 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, {
       upColor: tokens.chart.positionCandleUp, downColor: tokens.chart.positionCandleDown, borderVisible: false,
       wickUpColor: tokens.chart.positionCandleUp, wickDownColor: tokens.chart.positionCandleDown, priceLineVisible: false,
+      ...(pricePrecision == null ? {} : { priceFormat: {
+        type: 'price' as const, precision: pricePrecision, minMove: 10 ** -pricePrecision,
+      } }),
     });
     chartRef.current = chart;
     seriesRef.current = series;
@@ -66,7 +82,7 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
       fitted.current = false;
       chart.remove();
     };
-  }, [hasCandles]);
+  }, [hasCandles, intraday, pricePrecision]);
 
   const data = useMemo(() => candles.flatMap((candle) => {
       const seconds = parseTimestampToEpochSeconds(candle.timestamp);
@@ -83,14 +99,18 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
     const series = seriesRef.current;
     const scale = chartRef.current?.timeScale();
     if (!series || !scale) return;
-    const range = fitted.current ? scale.getVisibleRange() : null;
+    const range = fitted.current && !historical ? scale.getVisibleRange() : null;
     series.setData(data);
     if (range) scale.setVisibleRange(range);
     else if (data.length) scale.fitContent();
     fitted.current = data.length > 0;
-  }, [data]);
+  }, [data, historical, intraday, pricePrecision]);
 
   useEffect(() => {
+    if (eventMarkers) {
+      markersRef.current?.setMarkers(eventMarkers);
+      return;
+    }
     const days = new Map(data.map(candle => [new Date(Number(candle.time) * 1000).toISOString().slice(0, 10), candle.time as Time]));
     const markers = transactions.flatMap((transaction): SeriesMarker<Time>[] => {
       const timestamp = parseTimestampToEpochSeconds(transaction.trade_time);
@@ -106,7 +126,7 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
       }];
     });
     markersRef.current?.setMarkers(markers.sort((left, right) => Number(left.time) - Number(right.time)));
-  }, [data, transactions]);
+  }, [data, transactions, eventMarkers, intraday, pricePrecision]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -124,5 +144,5 @@ export function PositionChart({ candles, transactions, marketPrice, height = 300
   if (!hasCandles) {
     return <EmptyState title="No Price History" description="Candles are unavailable for this instrument." icon="chart" />;
   }
-  return <div ref={containerRef} style={{ height }} className="workstation-chart-surface w-full" aria-label="Price Chart" />;
+  return <div ref={containerRef} style={{ height }} className="workstation-chart-surface w-full" aria-label={ariaLabel} />;
 }

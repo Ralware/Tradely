@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import pandas as pd
 
-from app.core.sessions import regular_session_schedule
+from app.core.sessions import regular_session_schedule, uncertain_intraday_session
 from app.core.timeframes import INTERVAL_SECONDS, interval_seconds
+
+
+def publication_delay(provider: str | None) -> pd.Timedelta:
+    return pd.Timedelta(20 if provider == "yahoo_finance" else 0, unit="min")
 
 
 def session_close_times(index: pd.DatetimeIndex, market: str, exchange: str | None,
@@ -38,7 +42,7 @@ def session_close_times(index: pd.DatetimeIndex, market: str, exchange: str | No
         for opened, closed in segments:
             for stamp in index[index.searchsorted(opened):index.searchsorted(closed)]:
                 closes[stamp.isoformat()] = min(closed, stamp + window).isoformat()
-                if stamp + window > closed:
+                if stamp + window > closed or uncertain_intraday_session(exchange, session.open):
                     partial.append(stamp.isoformat())
     return closes, partial
 

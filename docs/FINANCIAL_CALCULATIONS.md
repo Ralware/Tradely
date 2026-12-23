@@ -11,3 +11,8 @@ The combined profit factor shown in Portfolio divides the sum of winning closed-
 ## Simulation timestamps and metric names
 
 The close-marked performance module is documented in the [financial verification report](verification/FINANCIAL_CORRECTNESS.md). New clients should use sharpe_annualized and sortino_annualized with risk_return_frequency. The historical daily-named fields are compatible aliases and can represent weekly sampling.
+## Backtest result reconciliation
+
+Completed simulations check that initial capital plus realized net P&L equals final equity. Gross P&L less total fees and modeled slippage equals net P&L. The last equity mark must equal finalized account equity. Reconciliation uses an absolute tolerance of `1e-8` and a relative tolerance of `1e-10`.
+
+Gross gain and gross loss use trade P&L before costs. Win rate, payoff ratio and net profit factor use realized P&L after costs. A positive gain with zero losses has infinite profit factor. An empty trade ledger leaves trade ratios undefined. Intrabar exits preserve lower and upper holding-time bounds for exposure calculations.

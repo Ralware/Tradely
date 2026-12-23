@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Position } from '../types/api';
-import { valuePositionAtPrice } from './portfolioValuation';
+import { latestValuation, valuePositionAtPrice } from './portfolioValuation';
 
 function position(quantity: number, side: Position['position_side'], cost_basis: number): Position {
   return {
@@ -32,4 +32,13 @@ describe('valuePositionAtPrice', () => {
     const value = valuePositionAtPrice(ledger, 0.0000001, '0.0000001000000000000001');
     expect(value.unrealizedPnl).toBe(1.0000000000000001e-14);
   });
+});
+
+it('reuses unchanged valuations and invalidates on precision or ledger changes', () => {
+  const row = position(-10, 'SHORT', 1000);
+  const first = latestValuation(row, 90, '90');
+  expect(latestValuation(row, 90, '90')).toBe(first);
+  expect(latestValuation(row, 90, '90.000000000000001')).not.toBe(first);
+  const revised = { ...row, cost_basis: 980 };
+  expect(latestValuation(revised, 90)).toEqual(valuePositionAtPrice(revised, 90));
 });

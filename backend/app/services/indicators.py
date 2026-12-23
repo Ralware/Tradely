@@ -5,15 +5,14 @@ import pandas as pd
 
 from app.services.strategy_config import StrategyConfig
 
-REQUIRED_COLUMNS = {"open", "high", "low", "close", "volume"}
 
-
-def validate_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
-    missing = REQUIRED_COLUMNS - set(frame.columns)
+def validate_ohlcv(frame: pd.DataFrame, *, require_volume: bool = True) -> pd.DataFrame:
+    columns = ["open", "high", "low", "close"] + (["volume"] if require_volume else [])
+    missing = set(columns) - set(frame.columns)
     if missing:
         raise ValueError(f"Missing OHLCV columns: {', '.join(sorted(missing))}")
     result = frame.copy()
-    for column in REQUIRED_COLUMNS:
+    for column in columns:
         result[column] = pd.to_numeric(result[column], errors="coerce")
     result = result.dropna(subset=["open", "high", "low", "close"])
     result = result.loc[~result.index.duplicated(keep="last")]
@@ -21,16 +20,17 @@ def validate_ohlcv(frame: pd.DataFrame) -> pd.DataFrame:
     if result.empty:
         raise ValueError("No valid OHLCV rows")
     finite = pd.Series(
-        np.isfinite(result[["open", "high", "low", "close", "volume"]].to_numpy(dtype=float)).all(axis=1),
+        np.isfinite(result[columns].to_numpy(dtype=float)).all(axis=1),
         index=result.index,
     )
     invalid = (
         ~finite
         | (result["high"] < result[["open", "close", "low"]].max(axis=1))
         | (result["low"] > result[["open", "close", "high"]].min(axis=1))
-        | (result["volume"] < 0)
         | (result[["open", "high", "low", "close"]] <= 0).any(axis=1)
     )
+    if require_volume:
+        invalid |= result["volume"] < 0
     if invalid.any():
         raise ValueError(f"Invalid OHLCV rows detected: {int(invalid.sum())}")
     return result
@@ -224,13 +224,14 @@ def _stochastic_from_rsi(rsi_values: pd.Series, stoch_period: int) -> pd.Series:
 def trend_indicators(frame: pd.DataFrame, *, strategy_config: StrategyConfig | None = None) -> pd.DataFrame:
     """Compute only inputs consumed by the trend registry, using the shared formulas."""
     config = strategy_config or StrategyConfig()
-    data = validate_ohlcv(frame)
+    data = validate_ohlcv(frame, require_volume=config.use_volume_filter)
     for period in (config.sma_fast_period, config.sma_slow_period):
         data[f"sma_{period}"] = sma(data.close, period)
     data[f"rsi_{config.rsi_period}"] = rsi(data.close, config.rsi_period)
     data[f"atr_{config.atr_period}"] = atr(data, config.atr_period)
     data["adx"] = adx(data, config.adx_period)["adx"]
-    data[f"rvol_{config.rvol_period}"] = relative_volume(data.volume, config.rvol_period)
+    if config.use_volume_filter:
+        data[f"rvol_{config.rvol_period}"] = relative_volume(data.volume, config.rvol_period)
     for period in dict.fromkeys((config.donchian_entry_period, config.donchian_exit_period)):
         for key, values in donchian(data, period).items():
             data[key] = values
