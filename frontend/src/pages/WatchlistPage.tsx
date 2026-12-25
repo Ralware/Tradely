@@ -138,13 +138,15 @@ export function WatchlistPage() {
             <Button
               onClick={handleRefreshAll}
               aria-label="Refresh watchlist data"
-              className="w-7 px-0"
+              className="min-h-[30px] w-[30px] !px-0"
               icon="refresh"
+              iconSize={20}
               loading={watchlist.refreshing}
             />
             <Button
               size="sm"
               variant="primary"
+              className="min-h-[30px]"
               icon="plus"
               onClick={() => {
                 setAddingError(null);

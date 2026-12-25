@@ -8,6 +8,7 @@ from typing import Any
 
 import pandas as pd
 
+from app.core.binance_sessions import shutdown_overlaps, spot_windows
 from app.core.candle_finality import publication_delay
 from app.core.candle_repository import COLUMNS, CandleRepository, SeriesKey, epoch, stamp
 from app.core.config import Settings
@@ -115,6 +116,53 @@ class MarketService:
             key.provider_symbol, market=market, exchange=exchange, interval=key.timeframe,
             start=stamp(start), end=stamp(stop), adjustment_mode=key.adjustment_mode,
         )
+
+    def _repair_hourly_observation(self, key: SeriesKey, market: Market, exchange: str,
+                                   start: int, stop: int) -> pd.DataFrame:
+        """Rebuild one missing hourly observation from complete native 15-minute bars."""
+        source = self.key(key.provider_symbol, market, exchange, "15m",
+                          key.provider_id, key.adjustment_mode)
+        candles = self._fetch_window(source, market, exchange, start, stop)
+        result = aggregate_candles(candles, market, exchange, "15m", "1h")
+        label = stamp(start)
+        if (list(result.index) != [label] or result.attrs["incomplete_times"]
+                or result.attrs["close_times"].get(label.isoformat()) != stamp(stop).isoformat()
+                or candles.attrs.get("invalid_rows")):
+            raise ProviderError("No complete lower-timeframe coverage for the missing hourly bar")
+        result.attrs.update({k: candles.attrs[k] for k in ("observed_at", "corporate_actions") if k in candles.attrs})
+        self._record("verified_lower_timeframe_repairs")
+        return result
+
+    def _retry_exhausted_hourly(self, key: SeriesKey, market: Market, exchange: str,
+                                left: int, right: int, now: pd.Timestamp) -> bool:
+        series, basis = self.series_state(key)
+        if basis[1] != "verified":
+            return False
+        retained = retention_start(now, YAHOO_TIMEFRAMES["15m"])
+        assert retained is not None
+        changed = False
+        for gap in self.repository.exhausted_hourly_repairs(series["id"], max(left, epoch(retained)), right):
+            check_cancelled("repairing_history")
+            if not self.repository.claim_alternate_repair(gap):
+                continue
+            start, stop = gap["start"], gap["end"]
+            try:
+                raw = self._repair_hourly_observation(key, market, exchange, start, stop)
+                self.repository.record_actions(key.instrument_id, raw.attrs.get("corporate_actions", {}),
+                                               exchange_timezone(market, exchange), False)
+                _, current_basis = self.series_state(key)
+                if current_basis != basis:
+                    return True
+                final = self._partition(key, raw, pd.Timestamp(raw.attrs.get("observed_at") or now), source="rest")
+                if final.empty:
+                    raise ProviderError("Lower-timeframe repair is awaiting publication")
+                # This gap is already inside a scanned window. Keep the latest-refresh clock
+                # tied to regular history downloads so fixing an old bar cannot delay the tail.
+                self.repository.merge(series["id"], final, source=self.yahoo.name, action_basis=basis[0])
+                changed = True
+            except (ProviderError, ValueError) as exc:
+                self.repository.repair_failure(gap, f"15-minute recovery failed: {exc}")
+        return changed
 
     def series_state(self, key: SeriesKey) -> tuple[dict, tuple[int, str, str | None]]:
         series = self.repository.series(key)
@@ -256,6 +304,11 @@ class MarketService:
                 if start not in final.index:
                     issues.append((epoch(start), epoch(close), "missing_observations", 1))
                 start = close
+        elif market == "crypto" and exchange == "BINANCE" and shutdown_overlaps(interval, first, settled):
+            labels = pd.date_range(first.ceil(width), settled, freq=width)
+            expected = spot_windows(labels, width, interval)
+            for row in expected.loc[(expected.closed <= settled) & ~expected.index.isin(final.index)].itertuples():
+                issues.append((epoch(row.Index), epoch(row.closed), "missing_observations", 1))
         elif market == "crypto":
             # A valid scan may omit completed candles at the right edge. Use the
             # verified exchange interval and never count the still-forming bar.
@@ -343,6 +396,13 @@ class MarketService:
                 basis_reason = None
             covered = self.repository.coverage(series["id"])
             right = epoch(end)
+            if repair_history and key.provider_id == "yahoo_finance" and (interval == "1h" or capability.upstream == "1h"):
+                source_key = key if interval == "1h" else self.key(symbol, market, exchange, "1h", provider, key.adjustment_mode)
+                changed = self._retry_exhausted_hourly(source_key, market, exchange, obtainable, right, now)
+                if changed and interval == "1h":
+                    series, basis = self.series_state(key)
+                    covered = self.repository.coverage(series["id"])
+                    action_revision, basis_status, basis_reason = basis
             latest_scan = max((stop for _, stop in covered), default=0)
             old_attempt = pd.Timestamp(series["last_attempt"]) if series["last_attempt"] else None
             old_success = pd.Timestamp(series["last_success"]) if series["last_success"] else None
@@ -400,7 +460,10 @@ class MarketService:
             windows.extend((gap["start"], gap["end"]) for gap in due)
             merged_windows = _merge_windows(windows)
             error = series["last_error"] if recent_failure else None
-            for start, stop in ([] if recent_failure and not bypass_cache else merged_windows):
+            for start, stop in merged_windows:
+                if (recent_failure and not bypass_cache and series["requested_start"] is not None
+                        and start < series["requested_end"] and stop > series["requested_start"]):
+                    continue
                 check_cancelled("repairing_history" if any(start <= gap["start"] < stop for gap in due) else "fetching_history")
                 repairs = [gap for gap in due if start <= gap["start"] and gap["end"] <= stop]
                 for gap in repairs:
@@ -424,7 +487,7 @@ class MarketService:
                                 symbol, market=market, exchange=exchange, interval=capability.upstream,
                                 days=min(3650, max(1, (stamp(right) - stamp(left)).days + 2)),
                                 provider=provider, full_history=False, refresh_latest=refresh_latest,
-                                adjustment_mode=key.adjustment_mode, end_at=stamp(right),
+                                adjustment_mode=key.adjustment_mode, start_at=stamp(left), end_at=stamp(right),
                                 repair_history=repair_history,
                             )[0]
 
@@ -444,7 +507,7 @@ class MarketService:
                             basis_reason = source_basis[2]
                         forming = self.forming(source_key)
                         provisional_source = None
-                        source_error = source.attrs.get("sync_error")
+                        invalid_source = source.attrs.get("coverage_quality", {}).get("invalid_observations")
                         if forming and pd.Timestamp(forming["timestamp"]) < stamp(stop):
                             provisional_source = pd.Timestamp(forming["timestamp"])
                             tail = pd.DataFrame([{column: forming[column] for column in ("open","high","low","close","volume")}],
@@ -456,11 +519,17 @@ class MarketService:
                             for ts, closed in raw.attrs.get("close_times", {}).items():
                                 if pd.Timestamp(ts) <= provisional_source < pd.Timestamp(closed):
                                     raw.attrs["incomplete_times"].append(ts)
-                        if source_error:
-                            raise ProviderError(source_error)
+                        if invalid_source:
+                            raw.attrs["invalid_rows"] = invalid_source
                         observed = pd.Timestamp(source.attrs.get("retrieval_clock") or now)
                     else:
-                        raw = self._fetch_window(key, market, exchange, start, stop)
+                        try:
+                            raw = self._fetch_window(key, market, exchange, start, stop)
+                        except ProviderError:
+                            if (key.provider_id != "yahoo_finance" or interval != "1h"
+                                    or not 0 < stop - start <= 3_600_000 or not repairs):
+                                raise
+                            raw = self._repair_hourly_observation(key, market, exchange, start, stop)
                         if market != "crypto":
                             actions = raw.attrs.get("corporate_actions", {})
                             self.repository.record_actions(

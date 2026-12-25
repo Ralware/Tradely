@@ -90,7 +90,7 @@ The [performance report](../PERFORMANCE_BENCHMARKS.md#backtest-pipeline-baseline
 
 ## Limits of verification
 
-- Complete point-in-time NSE session and auction-eligibility histories remain an external dependency. The strict policy refuses estimated periods. On normal Indian cash sessions, 4H bars cannot meet the full-duration signal rule.
+- Complete point-in-time NSE session and auction-eligibility histories remain an external dependency. The strict policy refuses estimated periods. A normal 09:15–15:30 session yields one full 4H signal observation and a 2h15m execution-only observation. Strict eligibility still requires a verified calendar.
 - Maximum available uses the configured provider request horizon and any older verified retained history. Exact listing history depends on upstream evidence. Historical revisions and corporate-action availability still depend on the provider.
 - Historical Yahoo publication uses a conservative modeled delay. Event timestamps are exact where persisted. Intrabar stop fills are conservative estimates derived from OHLC observations.
 - Studies inherit recorded normalized execution assumptions. Venue-constrained parameter studies and pooled multicurrency portfolios are outside the delivered local study runner.

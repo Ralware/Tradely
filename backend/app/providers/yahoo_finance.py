@@ -164,6 +164,7 @@ class YahooFinanceProvider(MarketDataProvider):
             left = max(left, earliest) if left is not None else earliest
         if left is not None and left >= right:
             raise ProviderError("Requested Yahoo Finance history is outside the available window")
+        requested_left = left
         ticker = self._ticker(symbol)
         parts = []
         while True:
@@ -213,6 +214,13 @@ class YahooFinanceProvider(MarketDataProvider):
             else:
                 index = index.tz_convert("UTC")
             part.index = index
+            # Yahoo daily fetches use exchange dates and may return a following
+            # date. A rejected row outside the requested range is not a gap.
+            row_left = requested_left
+            if row_left is not None and interval in {"1d", "1wk", "1mo"}:
+                row_left = row_left.normalize()
+            part = part.loc[part.index.isna() | ((part.index < right) &
+                            ((part.index >= row_left) if row_left is not None else True))]
             for column in ("open", "high", "low", "close"):
                 if column in part:
                     part[column] = part[column] * multiplier

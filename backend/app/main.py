@@ -40,8 +40,7 @@ if settings.host not in {"127.0.0.1", "localhost", "::1"}:
 async def lifespan(app: FastAPI):
     # The durable queue survives restarts; only one bounded worker is started
     # in this process. Expired leases are recovered when jobs are claimed.
-    if not getattr(app.state, "research_jobs", None):
-        app.state.research_jobs = ResearchJobs()
+    app.state.research_jobs = ResearchJobs(getattr(app.state.db, "file_path", None))
     if settings.analytics_snapshot_retention_enabled:
         try:
             optimize_database(

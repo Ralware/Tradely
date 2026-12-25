@@ -1,5 +1,7 @@
 # Performance benchmarks
 
+The Phase II report compares the current pipeline and production browser build against `09073565d0d2b678b7d3a6e7f23416e5f5d22143`. Its archive measurements include the one-time index build, repeated reads and disk footprint. [Phase II performance](verification/BACKTESTING_PHASE_II.md#performance)
+
 ## Backtesting runtime
 
 Measured on Windows with an Intel Core i7-1185G7 and Python 3.14.7. The baseline engine came from `b66d53a`. Both versions ran in the same environment using deterministic hourly crypto OHLCV frames. Each version was warmed once. The table gives the median of seven alternating calls per version, using the default strategy. The time includes indicator computation and simulation through result construction. It excludes network, HTTP serialization, and browser rendering.

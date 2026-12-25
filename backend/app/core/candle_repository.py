@@ -56,6 +56,11 @@ CREATE TABLE IF NOT EXISTS market_gap_repairs (
     PRIMARY KEY(series_id,start,end)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_market_gap_due ON market_gap_repairs(series_id,status,retry_at);
+CREATE TABLE IF NOT EXISTS market_gap_alternate_attempts (
+    series_id INTEGER NOT NULL REFERENCES market_series(id),
+    start INTEGER NOT NULL, end INTEGER NOT NULL,
+    PRIMARY KEY(series_id,start,end)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS market_action_revisions (
     id INTEGER PRIMARY KEY, instrument_id TEXT NOT NULL, session_date TEXT NOT NULL,
     kind TEXT NOT NULL, value REAL NOT NULL, observed_at TEXT NOT NULL
@@ -143,6 +148,23 @@ class CandleRepository:
         with closing(self.db.connect()) as con, con:
             con.execute("UPDATE market_gap_repairs SET last_error=? WHERE series_id=? AND start=? AND end=?",
                         (error, gap["series_id"], gap["start"], gap["end"]))
+
+    def exhausted_hourly_repairs(self, series_id: int, left: int, right: int) -> list[dict]:
+        with closing(self.db.connect()) as con:
+            return [dict(row) for row in con.execute(
+                """SELECT gap.* FROM market_gap_repairs AS gap
+                   LEFT JOIN market_gap_alternate_attempts AS alternate USING(series_id,start,end)
+                   WHERE gap.series_id=? AND gap.status='exhausted' AND gap.expected_count=1
+                     AND gap.start>=? AND gap.end<=? AND gap.end-gap.start<=3600000 AND alternate.series_id IS NULL
+                   ORDER BY gap.start DESC LIMIT 4""", (series_id, left, right),
+            )]
+
+    def claim_alternate_repair(self, gap: dict) -> bool:
+        with closing(self.db.connect()) as con, con:
+            return bool(con.execute(
+                "INSERT OR IGNORE INTO market_gap_alternate_attempts VALUES (?,?,?)",
+                (gap["series_id"], gap["start"], gap["end"]),
+            ).rowcount)
 
     def repair_status(self, series_id: int) -> dict[str, int]:
         with closing(self.db.connect()) as con:
@@ -262,21 +284,6 @@ class CandleRepository:
                    ),0)""", (source_id, since, series_id, source_id),
             ).fetchone())
 
-    def has_revised_split(self, series_id: int, actions: dict, earliest: int) -> bool:
-        if not actions:
-            return False
-        with closing(self.db.connect()) as con:
-            for timestamp, action in actions.items():
-                split = action.get("stock_splits")
-                opened = epoch(pd.Timestamp(timestamp))
-                if not split or opened <= earliest:
-                    continue
-                row = con.execute("SELECT split FROM market_corporate_actions WHERE series_id=? AND timestamp=?",
-                                  (series_id, opened)).fetchone()
-                if row is None or row[0] != split:
-                    return True
-        return False
-
     def attempt(self, series_id: int, left: int, right: int, error: str | None = None) -> None:
         with closing(self.db.connect()) as con, con:
             con.execute(
@@ -381,6 +388,14 @@ class CandleRepository:
                             AND candle.opened<gap.end
                             AND candle.action_basis=?)>=gap.expected_count""",
                     (series_id, first, last, action_basis),
+                )
+                con.execute(
+                    """DELETE FROM market_gap_alternate_attempts WHERE series_id=? AND EXISTS (
+                        SELECT 1 FROM market_gap_repairs AS gap
+                        WHERE gap.series_id=market_gap_alternate_attempts.series_id
+                          AND gap.start=market_gap_alternate_attempts.start
+                          AND gap.end=market_gap_alternate_attempts.end AND gap.status='repaired')""",
+                    (series_id,),
                 )
 
             if dependency:

@@ -83,7 +83,7 @@ def benchmark(args):
                 for _ in range(args.repeats):
                     loaded = timed("sqlite", lambda: repo.read(series, left, right))
                     prepared, _ = timed("coverage", lambda: validate_history(
-                        loaded, "crypto", "BINANCE", "1h", None, closes[-1], 220, True))
+                        loaded, "crypto", None, "1h", None, closes[-1], 220, True))
                     timed("indicators", lambda: trend_indicators(prepared, strategy_config=config))
                     optimized = hasattr(experiments, "summary")
                     cache = SnapshotCalculationCache(max_entries=1, **({"clone": dict} if optimized else {}))

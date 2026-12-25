@@ -381,16 +381,10 @@ export interface BacktestRequest {
   slippage_bps_per_side?: number;
   max_position_fraction?: number;
   direction_mode?: DirectionMode;
-  strategy_config?: StrategyConfig;
+  strategy_config?: BacktestParameters;
 }
 
-export interface StrategyConfig {
-  sma_fast_period: number; sma_slow_period: number; rsi_period: number; rsi_threshold: number;
-  adx_period: number; min_adx: number; atr_period: number; initial_stop_atr: number;
-  trailing_stop_atr: number; donchian_entry_period: number; rvol_period: number;
-  min_rvol: number; donchian_exit_period: number;
-  use_volume_filter?: boolean;
-}
+export type BacktestParameters = Record<string, number | boolean | string | undefined>;
 
 export interface BacktestTrade {
   signal_close?: string;
@@ -432,6 +426,7 @@ export interface BacktestResult {
   variant?: 'A' | 'B' | 'C';
   effective_end?: string;
   comparison_identity?: Record<string, unknown>;
+  comparison_hash?: string;
   signal_diagnostics?: Record<string, number>;
   max_drawdown_days?: number;
   max_consecutive_losses?: number;
@@ -482,7 +477,7 @@ export interface BacktestResult {
   total_maker_fees: number;
   total_taker_fees: number;
   total_fees: number;
-  strategy_config: StrategyConfig;
+  strategy_config: BacktestParameters;
   strategy_indicators: Record<string, number | null>;
   date_range?: { start: string; end: string };
   execution_assumptions?: Record<string, number>;
@@ -512,7 +507,9 @@ export interface BacktestResult {
   instrument?: Instrument | null;
   source: string;
   strategy: string;
+  strategy_id?: string;
   strategy_version: string;
+  evaluation_status?: 'traded' | 'entries_rejected' | 'signals_filtered' | 'no_trades';
   data_adjusted: boolean | null;
   adjustment_status?: AdjustmentStatus;
   data_quality_policy?: BacktestDataQualityPolicy;
@@ -521,6 +518,7 @@ export interface BacktestResult {
 
 export interface BacktestPreflight {
   runnable: boolean;
+  data_quality_status?: 'blocked' | 'verified_local' | 'pending_validation';
   blocking_issues: string[];
   warnings: string[];
   required_warmup: number;
@@ -533,11 +531,14 @@ export interface BacktestPreflight {
 }
 
 export interface BacktestJob<Result = BacktestResult> {
+  experiment_id?: string | null;
   id: string;
   stage: string;
   label: string;
   elapsed_seconds: number;
   trials_processed?: number | null;
+  trials_planned?: number | null;
+  trials_failed?: number | null;
   result: Result | null;
   error: { status: number; detail: unknown } | null;
 }
@@ -547,26 +548,46 @@ export interface StudyResult {
   trial_budget: number;
   criterion: string;
   qualification: 'untested';
+  study_status: 'completed' | 'partially_completed' | 'no_valid_trials';
+  holdout_visibility: Record<string, string>;
+  trial_counts: Record<string, number>;
+  reused_trials: number;
+  failed_trials: number;
   failures: { experiment_id: string; message: string }[];
   trials: {
     study_id: string; experiment_id: string; instrument_id: string; fold: number; trial: number;
     stage: 'train' | 'validation' | 'holdout'; variant: string; error?: string;
     boundary: string; corrected_alpha: number;
     out_of_sample_change_pct_points?: number;
-    config: StrategyConfig;
+    config: BacktestParameters;
     metrics?: { net_return_pct: number; max_drawdown_pct: number; trade_count: number; sharpe_annualized: number | null };
   }[];
 }
 
+export interface RegisteredDataset {
+  kind: 'research_dataset';
+  dataset_id: string;
+  symbol: string;
+  interval: BacktestInterval;
+  observation_count: number;
+}
+
+export interface StrategyDefinition {
+  id: string; name: string; version: string; intervals: BacktestInterval[];
+  direction_modes?: DirectionMode[];
+  execution_modes?: string[];
+  constraints?: [string, string][];
+  conditional_fields?: Record<string, string[]>;
+  search_space?: Record<string, (number | boolean | string)[]>;
+  parameters: { properties: Record<string, {
+    type: string; title?: string; default?: number | boolean | string; minimum?: number;
+    exclusiveMinimum?: number; maximum?: number; exclusiveMaximum?: number; description?: string; enum?: string[];
+  }>; required?: string[] };
+}
+
 export interface BacktestRegistry {
-  strategies: {
-    id: string; name: string; version: string; intervals: BacktestInterval[];
-    parameters: { properties: Record<string, {
-      type: string; title?: string; default?: number | boolean; minimum?: number;
-      exclusiveMinimum?: number; maximum?: number; description?: string;
-    }> };
-  }[];
-  variants: Record<string, { parameters: StrategyConfig; qualification: string }>;
+  strategies: StrategyDefinition[];
+  variants: Record<string, { parameters: BacktestParameters; qualification: string }>;
 }
 
 export interface ExperimentRecord {

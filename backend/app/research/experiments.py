@@ -17,7 +17,7 @@ from app.core.models import BacktestRequest
 from app.services.backtest import run_trend_breakout_backtest
 from app.services.technical_rating_cache import SnapshotCalculationCache
 
-ENGINE_VERSION = "2.2.0"
+ENGINE_VERSION = "2.3.1"
 LIMIT = 128 * 1024 * 1024
 INDEX_FIELDS = ("symbol", "interval", "variant", "effective_start", "effective_end", "executed_at",
                 "trade_count", "strategy_id", "strategy_version", "dataset_id", "title", "notes")
@@ -34,7 +34,7 @@ def source_digest() -> str:
     simulation_sources = (
         "services/backtest.py", "services/execution.py", "services/observations.py",
         "services/indicators.py", "services/performance_metrics.py", "services/strategy_config.py",
-        "core/fills.py", "core/models.py", "core/timeframes.py", "core/sessions.py",
+        "core/binance_sessions.py", "core/fills.py", "core/models.py", "core/timeframes.py", "core/sessions.py",
         "core/trading_rules.py", "research/registry.py",
     )
     for path in sorted(root / name for name in simulation_sources):
@@ -140,6 +140,7 @@ def archive(database: Path, result: dict, parameters: dict, frame=None) -> str:
     if "comparison_identity" in result:
         result["comparison_identity"]["engine_version"] = ENGINE_VERSION
         result["comparison_identity"]["engine_digest"] = result["source_digest"]
+        result["comparison_hash"] = hashlib.sha256(encode(result["comparison_identity"])).hexdigest()
     stable = {k: v for k, v in result.items() if k not in ("cache_hit", "executed_at", "validation")}
     result["result_id"] = hashlib.sha256(encode(stable)).hexdigest()
     identity = store(folder, result)
@@ -191,35 +192,10 @@ def update_experiment_metadata(database: Path, identity: str, title: str, notes:
 
 def experiment_list(database: Path, *, offset: int = 0, query: str = "", interval: str | None = None,
                     variant: str | None = None, strategy: str | None = None, start: str = "", end: str = "") -> dict:
-    root = directory(database)
-    if root.is_symlink() or (root / "index").is_symlink():
-        raise ValueError("Invalid research directory")
-    items: list[dict] = []
-    paths = [path for path in root.glob("*.json.gz") if not path.is_symlink()]
-    paths.sort(key=lambda item: item.stat().st_mtime_ns if item.exists() else 0, reverse=True)
-    filtered = bool(query or interval or variant or strategy or start or end)
-    total = 0 if filtered else len(paths)
-    for path in paths if filtered else paths[offset:offset + 30]:
-        identity = path.name.removesuffix(".json.gz")
-        try:
-            record = index_record(root, identity)
-        except (OSError, EOFError, ValueError):
-            if not filtered:
-                items.append({"id": identity, "damaged": True})
-        else:
-            if filtered:
-                text = " ".join(str(record.get(field) or "") for field in ("title", "notes", "symbol", "strategy_id"))
-                if (query.casefold() not in text.casefold() or (interval and record.get("interval") != interval)
-                        or (variant and record.get("variant", "A") != variant)
-                        or (strategy and record.get("strategy_id") != strategy)
-                        or (start and (record.get("effective_start") or "")[:10] < start)
-                        or (end and (record.get("effective_end") or "")[:10] > end)):
-                    continue
-                total += 1
-                if total <= offset or len(items) >= 30:
-                    continue
-            items.append({"id": identity, **{key: record.get(key) for key in INDEX_FIELDS}})
-    return {"items": items, "total": total}
+    from app.research.read_index import experiment_list as indexed_list
+
+    return indexed_list(database, offset=offset, query=query, interval=interval, variant=variant,
+                        strategy=strategy, start=start, end=end)
 
 
 def export_experiment(database: Path, identity: str) -> bytes:
@@ -239,26 +215,9 @@ def export_experiment(database: Path, identity: str) -> bytes:
 
 
 def price_window(database: Path, identity: str, anchor: pd.Timestamp | None, limit: int) -> list[dict]:
-    folder = directory(database)
-    record = load(folder, identity)
-    reference = record.get("dataset_id")
-    if reference is None:
-        raise ValueError("This legacy experiment has no saved price observations")
-    snapshot = load(folder / "datasets", reference)
-    labels = snapshot["labels"]
-    from bisect import bisect_left
+    from app.research.read_index import price_window as indexed_window
 
-    if anchor is None:
-        start = max(0, len(labels) - limit)
-    else:
-        start = min(max(0, bisect_left(labels, anchor.value) - limit // 2), max(0, len(labels) - limit))
-    fields = snapshot["columns"]
-    return [
-        {"timestamp": pd.Timestamp(labels[i], unit="ns", tz="UTC").isoformat(),
-         **{key: fields[key][i] for key in ("open", "high", "low", "close")},
-         "volume": fields["volume"][i] if "volume" in fields else None}
-        for i in range(start, min(start + limit, len(labels)))
-    ]
+    return indexed_window(database, identity, anchor, limit)
 
 
 def remove_experiment(database: Path, identity: str) -> None:

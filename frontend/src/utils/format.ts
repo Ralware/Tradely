@@ -122,17 +122,6 @@ export function formatDate(value: string | null | undefined): string {
   return date.toLocaleDateString();
 }
 
-export function formatTime(value: string | null | undefined): string {
-  if (!value) {
-    return '—';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleTimeString();
-}
-
 export function toneForNumber(value: number | null | undefined): 'positive' | 'negative' | 'neutral' {
   if (value === null || value === undefined || !Number.isFinite(value) || value === 0) {
     return 'neutral';

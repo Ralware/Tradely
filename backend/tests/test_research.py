@@ -32,7 +32,7 @@ def test_registry_and_bootstrap():
 def test_blind_holdout_uses_only_closed_training_rows_and_all_trials():
     index = pd.date_range("2024", periods=8, tz="UTC")
     frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="D")}, index=index)
-    plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[3], index[6], 2, 6, 42)
+    plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[3], index[6], 2, 9, 42)
 
     def run(data, strategy_config, evaluation_start=None):
         return {"last": data.index[-1], "net_return_pct": strategy_config.min_adx, "trades": []}
@@ -53,7 +53,7 @@ def test_training_rank_excludes_a_bar_published_after_its_cutoff():
     close = index + pd.Timedelta(1, unit="D")
     frame = pd.DataFrame({"expected_close_at": close,
                           "signal_available_at": close + pd.Timedelta(20, unit="min")}, index=index)
-    plan = Plan((StrategyConfig(),), index[3], index[5], 2, 2, 42)
+    plan = Plan((StrategyConfig(),), index[3], index[5], 2, 4, 42)
 
     def run(data, strategy_config, evaluation_start=None):
         return {"last_label": data.index[-1], "net_return_pct": 0, "trades": []}
@@ -171,7 +171,7 @@ def test_continuous_and_invalid_close_times():
 def test_invalid_research_plans_and_failed_trials_are_reported():
     index = pd.date_range("2025", periods=5, tz="UTC")
     frame = pd.DataFrame({"expected_close_at": index + pd.Timedelta(1, unit="D")}, index=index)
-    plan = Plan((StrategyConfig(),), index[2], index[3], 1, 2, 123)
+    plan = Plan((StrategyConfig(),), index[2], index[3], 1, 4, 123)
     frame[["open", "high", "low", "close", "volume"]] = 100.
     failed = list(walk_forward({"asset": frame}, plan, Event(), market="crypto"))
     assert len(failed) == 2 and all("candles are required" in r["error"] for r in failed)
@@ -193,7 +193,7 @@ def test_checkpoint_recovery_and_isolation(interval, tmp_path, monkeypatch):
     index = pd.date_range("2021", periods=270, freq=interval, tz="UTC")
     frame = pd.DataFrame(dict(open=100., high=102., low=98., close=100., volume=1000.,
                               expected_close_at=index + (index[1] - index[0])), index=index)
-    plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[242], index[254], 20, 8, 42)
+    plan = Plan((StrategyConfig(), StrategyConfig(min_adx=30)), index[242], index[254], 20, 12, 42)
     cancel = Event()
     universe = {"A": frame, "B": frame.copy()}
 

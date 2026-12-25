@@ -9,6 +9,20 @@ import { Notice } from '../common/States';
 
 const PositionChart = lazy(() => import('../portfolio/PositionChart').then(module => ({ default: module.PositionChart })));
 const NO_TRANSACTIONS: Transaction[] = [];
+const priceWindows = new Map<string, Candle[]>();
+
+function savedWindow(identity: string, anchor: string | undefined, signal: AbortSignal) {
+  const key = identity + '/' + (anchor ?? '');
+  const existing = priceWindows.get(key);
+  if (existing) return Promise.resolve(existing);
+  return backtestService.prices(identity, anchor, signal).then(({ candles }) => {
+    if (!signal.aborted) {
+      if (priceWindows.size >= 6) priceWindows.delete(priceWindows.keys().next().value!);
+      priceWindows.set(key, candles);
+    }
+    return candles;
+  });
+}
 
 export function ExperimentPriceChart({ identity, trade, intraday, precision }: {
   identity: string; trade?: BacktestTrade; intraday: boolean; precision: number;
@@ -18,16 +32,22 @@ export function ExperimentPriceChart({ identity, trade, intraday, precision }: {
   const [error, setError] = useState('');
   const anchor = window === 'signal' ? trade?.signal_time : window === 'exit'
     ? trade?.exit_observation : trade?.entry_observation ?? trade?.entry_time;
+  const exitAnchor = trade?.exit_observation;
   useEffect(() => {
     const controller = new AbortController();
-    void backtestService.prices(identity, anchor, controller.signal).then(result => {
-      setData({ anchor, candles: result.candles });
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+    void savedWindow(identity, anchor, controller.signal).then(candles => {
+      if (controller.signal.aborted) return;
+      setData({ anchor, candles });
       setError('');
+      if (exitAnchor && anchor !== exitAnchor && !priceWindows.has(identity + '/' + exitAnchor)) {
+        timer = globalThis.setTimeout(() => void savedWindow(identity, exitAnchor, controller.signal).catch(() => {}), 300);
+      }
     }).catch((failure: unknown) => {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Saved price history unavailable.');
     });
-    return () => controller.abort();
-  }, [identity, anchor]);
+    return () => { controller.abort(); globalThis.clearTimeout(timer); };
+  }, [identity, anchor, exitAnchor]);
   const markers = useMemo(() => {
     if (!trade || !data) return [];
     const times = new Set(data.candles.map(candle => Date.parse(candle.timestamp)));

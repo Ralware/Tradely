@@ -27,7 +27,7 @@ Built around a React and TypeScript interface and a Python-powered analytical ba
 | Technical ratings and seasonality | Drawing tools and bar replay | Risk and performance analysis |
 | Financial news | Comparative indicators | Portfolio and transaction accounting |
 
-Use Analytics to inspect instruments and SuperView to replay closed candles, adjust studies or annotate a chart. Portfolio tracks manually entered long and short FIFO lots in their own currencies. Backtesting runs Trend + Donchian on one timeframe at a time with historical date selection, data preflight and cancellable local jobs. Saved experiments retain their actual observations, assumptions and trades. The research workspace supports checkpointed parameter searches and walk-forward testing. See [research methods](docs/research/README.md) and the [backtesting engineering report](docs/verification/BACKTESTING_OVERHAUL.md).
+Use Analytics to inspect instruments and SuperView to replay closed candles, adjust studies or annotate a chart. Portfolio tracks manually entered long and short FIFO lots in their own currencies. Backtesting runs Trend + Donchian on one timeframe at a time with historical preflight, latest or fixed evaluation ends, and recoverable local jobs. Saved experiments retain their observations, assumptions and indexed trade ledgers. The research API supports dataset registration, checkpointed walk-forward studies and explicit holdout reveals. See the [research methods](docs/research/README.md) and [Phase II engineering report](docs/verification/BACKTESTING_PHASE_II.md).
 
 ## Workspaces
 
@@ -174,7 +174,7 @@ flowchart TD
     class G,H,I active
 ```
 
-#### Performance analysis
+#### Metrics available from the simulation engine
 
 | Returns | Risk | Trade statistics |
 | :--- | :--- | :--- |
@@ -506,7 +506,7 @@ uv run --no-sync python -m app.backup.cli restore PATH --dry-run
 | [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) | Portable backups and restoration |
 | [Security and privacy](docs/SECURITY.md) | Local-first security and data handling |
 | [Third-party licenses](docs/THIRD_PARTY_LICENSES.md) | Attribution and licensing information |
-| [Changelog](CHANGELOG.md) | Project evolution and changes |
+| [Project audit](docs/verification/PROJECT_AUDIT_2026_12_25.md) | Test results, fixes and remaining gaps |
 
 ## Security, privacy, and limitations
 

@@ -63,7 +63,7 @@ Market history, coverage, provenance and revision metadata are stored in SQLite.
 
 The portfolio is a manual transaction ledger. Server-side preview and confirmation validate inputs, quote eligibility and ledger revision before writing an idempotent transaction. Long and short positions are accounted for independently using FIFO lots and decimal-safe monetary calculations in each instrument's native currency.
 
-Backtesting uses the supported strategy implementations and historical candle data. Simulation rules, methodology and limitations are described in [Backtesting methodology](BACKTESTING_METHODOLOGY.md).
+Backtesting validates completed session windows and replays ordered publications at eligible execution opens. The strategy registry supplies parameter schemas to the browser and decisions to the simulator. Local jobs journal submission identities and terminal status next to the portfolio database. Content-addressed dataset and experiment files remain authoritative, and a regenerable SQLite index serves compact results, filtered trades and saved price windows. Registered research datasets and checkpointed studies have independent local stores. See the [backtesting methodology](BACKTESTING_METHODOLOGY.md) and [Phase II implementation report](verification/BACKTESTING_PHASE_II.md).
 
 ## Frontend charting
 

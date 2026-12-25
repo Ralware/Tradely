@@ -1,22 +1,29 @@
 import { apiRequest } from './api';
-import type { BacktestJob, BacktestPreflight, BacktestRegistry, BacktestRequest, BacktestResult, BacktestTrade, Candle, ExperimentRecord, StudyResult } from '../types/api';
+import type { BacktestJob, BacktestPreflight, BacktestRegistry, BacktestRequest, BacktestResult, BacktestTrade, Candle, ExperimentRecord, RegisteredDataset, StudyResult } from '../types/api';
 import type { QueryParams } from './api';
 
 export const backtestService = {
   registry(signal: AbortSignal) {
     return apiRequest<BacktestRegistry>('/api/backtests/strategies', { signal });
   },
-  preflight(payload: BacktestRequest, signal: AbortSignal) {
-    return apiRequest<BacktestPreflight>('/api/backtests/preflight', { method: 'POST', body: payload, signal });
+  preflight(payload: BacktestRequest) {
+    return apiRequest<BacktestPreflight>('/api/backtests/preflight', { method: 'POST', body: payload });
   },
-  start(payload: BacktestRequest, signal: AbortSignal) {
-    return apiRequest<BacktestJob>('/api/backtests/jobs', { method: 'POST', body: payload, signal });
+  start(payload: BacktestRequest, signal: AbortSignal, requestId: string) {
+    return apiRequest<BacktestJob>('/api/backtests/jobs', { method: 'POST', body: payload, signal, requestId });
   },
-  startStudy(payload: Record<string, unknown>, signal: AbortSignal) {
-    return apiRequest<BacktestJob<StudyResult>>('/api/backtests/studies', { method: 'POST', body: payload, signal });
+  startStudy(payload: Record<string, unknown>, signal: AbortSignal, requestId: string) {
+    return apiRequest<BacktestJob<StudyResult>>('/api/backtests/studies', { method: 'POST', body: payload, signal, requestId });
+  },
+  registerDataset(payload: BacktestRequest, signal: AbortSignal, requestId: string) {
+    return apiRequest<BacktestJob<RegisteredDataset>>('/api/backtests/research-datasets',
+      { method: 'POST', body: payload, signal, requestId });
   },
   job<Result = BacktestResult>(id: string, signal: AbortSignal) {
-    return apiRequest<BacktestJob<Result>>('/api/backtests/jobs/' + encodeURIComponent(id), { signal });
+    return apiRequest<BacktestJob<Result>>('/api/backtests/jobs/' + encodeURIComponent(id), { signal, timeoutMs: 8_000 });
+  },
+  active<Result>(kind: string, signal: AbortSignal) {
+    return apiRequest<{ jobs: BacktestJob<Result>[] }>('/api/backtests/jobs', { signal, query: { kind } });
   },
   cancel(id: string) {
     return apiRequest<BacktestJob>('/api/backtests/jobs/' + encodeURIComponent(id), { method: 'DELETE' });

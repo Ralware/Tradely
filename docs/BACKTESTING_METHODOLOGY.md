@@ -12,7 +12,11 @@ Cash-hours calendars for US and Indian equities use the XNYS and XBOM mappings. 
 
 ## Signal and execution clocks
 
-Persisted bars carry scheduled close timestamps and retain provider event timestamps when available. Yahoo Finance uses a 20-minute confirmation buffer. Confirmed chronological availability controls entry scheduling, channel exits and trailing stop updates. A full bar can schedule an order at its availability boundary. Execution occurs at the next eligible open at or after that boundary. A shortened session bar can fill a queued order, trigger protection or mark equity. Full-duration bars drive indicators and signals. At an open, a scheduled market exit takes precedence over a protective stop within the new range. Same-bar protection starts immediately after a fill. Direct Python callers should supply explicit closing and availability timestamps for irregular sessions.
+Persisted bars carry scheduled close timestamps and retain provider event timestamps when available. Yahoo Finance uses a 20-minute confirmation buffer. Each execution open consumes the observations published since the previous open in chronological order. An open position applies eligible trailing updates until the first actionable exit. Only the newest observation in that opening's batch can initiate an entry. Older entry intents expire, and a position closed at the opening cannot reverse at that same opening. Trade records identify the observation, publication, decision and fill times where known.
+
+A shortened session bar can fill an order, trigger protection or mark equity. Full-duration bars drive indicators and signals. A scheduled market exit takes precedence at the opening. Existing or newly ratcheted protection handles adverse opening gaps and otherwise uses the trigger price inside the bar. Same-bar protection starts after the entry fill. A window with zero observations published by an eligible opening is rejected. Direct Python callers should supply explicit closing and availability timestamps for irregular sessions.
+
+Binance Spot's February 2018 shutdown is a verified exception to its continuous UTC schedule. Tradely retains the last trade time on the shortened bar, skips fully closed intervals and uses 10:00 UTC on February 9 as the earliest execution open for buckets spanning the restart. The shortened daily and 4H reopening buckets are execution-only. [Binance trading resumption notice](https://www.binance.com/es-LA/support/announcement/detail/360000737572)
 
 ## Price basis
 

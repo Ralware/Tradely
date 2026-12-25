@@ -3,6 +3,7 @@ from time import monotonic, sleep
 
 import pandas as pd
 import pytest
+from app.api import backtesting
 from app.core.candle_repository import epoch
 from app.core.config import Settings
 from app.main import app
@@ -71,6 +72,30 @@ def test_230_daily_bars_preflight_simulation_and_reopen(monkeypatch):
     assert matching["items"][0]["id"] == result["experiment_id"]
     assert any(item["id"] == result["experiment_id"]
                for item in client.get("/api/backtests/experiments").json()["items"])
+
+
+def test_job_submission_does_not_wait_for_history_preflight(monkeypatch):
+    entered = Event()
+    release = Event()
+
+    def blocked_history(*args):
+        entered.set()
+        assert release.wait(5), "Submission waited for the history check"
+        return {"runnable": False, "blocking_issues": ["History is unavailable"], "recommended_start": None}
+
+    monkeypatch.setattr(backtesting, "preflight", blocked_history)
+    client = loopback_client(app)
+    try:
+        accepted = client.post("/api/backtests/jobs", json={"instrument_id": "crypto:BINANCE:BTCUSDT"})
+        assert accepted.status_code == 202, accepted.text
+        assert entered.wait(5)
+        identity = accepted.json()["id"]
+        assert client.get(f"/api/backtests/jobs/{identity}").json()["stage"] == "preparing"
+    finally:
+        release.set()
+    failed = wait_for_job(lambda: client.get(f"/api/backtests/jobs/{identity}").json())
+    assert failed["stage"] == "failed"
+    assert failed["error"]["detail"]["code"] == "historical_preflight_rejected"
 
 
 @pytest.mark.parametrize("volume,text", [(float("nan"), "Missing volume"), (0., "zero volume")])
@@ -213,5 +238,55 @@ def test_backtest_history_repairs_only_newly_discovered_gap(tmp_path, monkeypatc
         assert result.index.equals(fixture.index)
         assert windows_requested == [(epoch(first), epoch(last + delta)), (epoch(missing), epoch(missing + delta))]
         assert result.attrs["gap_repair_status"]["repaired"] == 1
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize(("interval", "complete"), [("1h", True), ("4h", True), ("1h", False)])
+def test_yahoo_tries_alternate_source_once_for_exhausted_gap(tmp_path, monkeypatch, interval, complete):
+    from app.core.candle_repository import stamp
+
+    service = MarketService(Settings(database_path=str(tmp_path / "retry.db"), _env_file=None))
+    now = pd.Timestamp.now(tz="UTC")
+    schedule = windows("global", "NASDAQ", "1h", now - pd.Timedelta(days=9), now)
+    tails = schedule.loc[(~schedule.full) & (schedule.closed < now - pd.Timedelta(days=1))
+                         & (schedule.closed - schedule.opened == pd.Timedelta(minutes=30))]
+    tail = tails.iloc[-1]
+    opened, closed = tail.opened, tail.closed
+    start = closed - pd.Timedelta(hours=6, minutes=30)
+    prior = quotes(6).set_axis(pd.date_range(start, opened, freq="h", inclusive="left"))
+    prior.attrs["close_times"] = {ts.isoformat(): (ts + pd.Timedelta(hours=1)).isoformat() for ts in prior.index}
+    native = service.repository.series(service.key("AAPL", "global", "NASDAQ", "1h"))["id"]
+    repo = service.repository
+    repo.merge(native, prior, source="fixture", coverage=(epoch(start), epoch(closed)),
+               issues=((epoch(opened), epoch(closed), "missing_observations", 1),), repair_immediately=True)
+    native_key = service.key("AAPL", "global", "NASDAQ", "1h")
+    last_success = repo.series(native_key)["last_success"]
+    gap, = repo.due_repairs(native, epoch(start), epoch(closed), epoch(now) + 1000, None)
+    for attempts in range(4):
+        repo.attempt_repair({**gap, "attempts": attempts}, epoch(now))
+    calls = []
+
+    def fetch(key, market, exchange, left, right):
+        assert (key.timeframe, stamp(left), stamp(right)) == ("15m", opened, closed)
+        calls.append(left)
+        frame = quotes(2 if complete else 1).set_axis(pd.date_range(opened, periods=2 if complete else 1, freq="15min"))
+        frame.attrs.update(observed_at=now.isoformat(), close_times={
+            ts.isoformat(): (ts + pd.Timedelta(minutes=15)).isoformat() for ts in frame.index})
+        return frame
+
+    monkeypatch.setattr(service, "_fetch_window", fetch)
+    try:
+        for _ in range(2):
+            result, _ = service.candles("AAPL", market="global", exchange="NASDAQ", interval=interval,
+                                        start_at=start, end_at=closed, repair_history=True)
+            if complete:
+                assert result.attrs["latest_close_at"] == closed.isoformat()
+                assert not result.attrs["coverage_quality"]
+            else:
+                assert result.index[-1] < opened
+                assert result.attrs["coverage_quality"] == {"missing_observations": 1}
+        assert len(calls) == 1
+        assert repo.series(native_key)["last_success"] == last_success
     finally:
         service.close()

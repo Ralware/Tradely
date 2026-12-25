@@ -11,6 +11,23 @@ import pytest
 from playwright.sync_api import expect
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_watchlist_refresh_icon_and_header_button_heights(page, site, width):
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(site)
+    refresh = page.get_by_role("button", name="Refresh watchlist data")
+    expect(refresh).to_be_enabled()
+    icon = refresh.locator("svg")
+    expect(icon).to_be_visible()
+    icon_box = icon.bounding_box()
+    button_box = refresh.bounding_box()
+    assert icon_box and icon_box["width"] == icon_box["height"] == 20
+    assert button_box and button_box["width"] == button_box["height"] == 30
+    for name in ("Add Instrument", "Select symbol"):
+        other = page.get_by_role("button", name=name, exact=True).bounding_box()
+        assert other and other["height"] == button_box["height"]
+
+
 def test_watchlist_keyboard_search_and_refresh(page, site):
     page.goto(site)
     add = page.get_by_role("button", name="Add Instrument")
@@ -239,17 +256,15 @@ def test_backtest_fresh_runs_and_timeframe_comparison(page, site):
         assert result.value.ok, result.value.text()
         assert result.value.request.post_data_json["instrument_id"] == "global:NASDAQ:AAPL"
         assert result.value.request.post_data_json["interval"] == interval
-        assert result.value.request.post_data_json["evaluation_end"]
+        assert "evaluation_end" not in result.value.request.post_data_json
         assert "days" not in result.value.request.post_data_json
-        expect(page.get_by_text(f"AAPL · {label} · Variant A", exact=False)).to_be_visible()
+        expect(page.get_by_text(f"AAPL · {label} ·", exact=False)).to_be_visible()
     expect(page.get_by_text("Backtest Comparison", exact=True)).to_be_visible()
     page.reload()
-    expect(page.get_by_text("No Backtest Run", exact=True)).to_be_visible()
+    expect(page.get_by_label("Backtest Equity Curve", exact=True)).to_have_count(0)
     page.get_by_text("Recent experiments", exact=True).click()
     page.get_by_role("button", name=re.compile(r"^AAPL · 2H ·")).first.click()
-    expect(page.get_by_text("No Backtest Run", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Reproduce from saved data").click()
-    expect(page.get_by_text("All simulation fields match the saved result.")).to_be_visible()
+    expect(page.get_by_label("Backtest Equity Curve", exact=True)).to_be_visible()
 
 
 def test_news_filters_secure_links_and_provider_failure(page, site):

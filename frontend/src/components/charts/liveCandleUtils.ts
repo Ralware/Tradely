@@ -264,10 +264,3 @@ export function isPlausibleLivePrice(value: number, reference: number | null | u
   // Allows a 90% fall / 10x rise while screening obvious ticker/feed mix-ups.
   return value >= reference / 10 && value <= reference * 10;
 }
-
-export function isPlausibleLiveCandle(
-  candle: Candle,
-  reference: number | null | undefined,
-): boolean {
-  return validateCandle(candle, { referencePrice: reference }).candle !== null;
-}

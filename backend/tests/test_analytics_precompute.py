@@ -510,3 +510,46 @@ def test_truncated_latest_snapshot_falls_back_to_previous_complete_revision(tmp_
         conn.execute("UPDATE market_analytics_snapshots SET payload=substr(payload,1,30) "
                      "WHERE snapshot_id=?", (latest["snapshot_id"],))
     assert engine.get_snapshot(identity, "1d") == previous
+
+
+@pytest.mark.parametrize("damage", ["truncated", "missing-indicators"])
+def test_refresh_rebuilds_damaged_snapshot_for_unchanged_candles(tmp_path, monkeypatch, damage):
+    from app.services.market import MarketService
+
+    path = tmp_path / "damaged-cache.sqlite3"
+    db = Database(path)
+    identity = db.resolve_instrument("MSFT", "global", exchange="NASDAQ").instrument_id
+    market = MarketService(Settings(database_path=str(path), _env_file=None), db)
+    frame = _valid_frame()
+    monkeypatch.setattr(market, "candles", lambda *args, **kwargs: (frame.copy(), "provider fixture"))
+    engine = AnalyticsPrecompute(db, market)
+    try:
+        engine._compute_and_publish(identity, "1d")
+        initial = engine.get_snapshot(identity, "1d")
+        with closing(db.connect()) as conn, conn:
+            if damage == "truncated":
+                conn.execute("UPDATE market_analytics_snapshots SET payload=substr(payload,1,30)")
+            else:
+                incomplete = dict(initial)
+                del incomplete["indicator_series"]
+                conn.execute("UPDATE market_analytics_snapshots SET payload=?,payload_checksum=?", encode_snapshot(incomplete))
+        assert engine.get_snapshot(identity, "1d") is None
+        engine._compute_and_publish(identity, "1d")
+        recovered = engine.get_snapshot(identity, "1d")
+        assert recovered is not None
+        assert recovered["fingerprint"] == initial["fingerprint"]
+        assert recovered["indicator_series"] == initial["indicator_series"]
+    finally:
+        market.close()
+
+
+def test_snapshot_size_limit_applies_to_cached_and_new_snapshots(monkeypatch):
+    from app.services import snapshot_codec
+
+    data = {"instrument": "BTCUSDT", "candles": [100.0, 110.0]}
+    payload, checksum = encode_snapshot(data)
+    monkeypatch.setattr(snapshot_codec, "MAX_SNAPSHOT_JSON_BYTES", 20)
+    with pytest.raises(ValueError, match="size limit"):
+        encode_snapshot(data)
+    with pytest.raises(ValueError, match="size limit"):
+        decode_snapshot(payload, checksum)

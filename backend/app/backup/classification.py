@@ -117,12 +117,3 @@ def table_category(name: str) -> str:
     if name in REGENERABLE_TABLES:
         return "B"
     return "C"
-
-
-def table_description(name: str) -> str:
-    spec = TABLE_SPECS.get(name)
-    if spec is not None:
-        return spec.description
-    if name in REGENERABLE_TABLES:
-        return "Regenerable cache or market dataset; excluded from portable backups."
-    return "Temporary or unclassified table."

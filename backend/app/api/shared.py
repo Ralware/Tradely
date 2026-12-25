@@ -6,7 +6,6 @@ from typing import Any
 import pandas as pd
 from fastapi import HTTPException, Request
 
-from app.core.instruments import canonical_instrument
 from app.instruments.resolver import (
     AmbiguousInstrumentError,
     InstrumentNotFoundError,
@@ -65,24 +64,6 @@ def _attach_price_metadata(
     if metadata:
         instrument.update(metadata)
     return metadata
-
-
-def _scan_identity(item: dict[str, Any]) -> dict[str, Any]:
-    """Canonical identity for a watchlist row, resolved once by the catalogue."""
-    instrument_id = item.get("instrument_id") or ""
-    if not instrument_id:
-        try:
-            instrument_id = canonical_instrument(
-                item["symbol"], item["market"], exchange=item.get("exchange") or None
-            ).instrument_id
-        except Exception:
-            instrument_id = ""
-    return {
-        "instrument_id": instrument_id,
-        "name": item.get("name") or item.get("display_name") or "",
-        "exchange": item.get("exchange") or "",
-        "currency": item.get("currency") or "",
-    }
 
 
 def _market_target(

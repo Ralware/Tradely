@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BacktestInterval, StrategyConfig } from '../../types/api';
+import type { BacktestInterval, BacktestParameters } from '../../types/api';
 import { record, validConfig } from '../../services/strategyParameters';
 import { Button } from '../common/Button';
 import { Input } from '../common/Field';
@@ -8,13 +8,12 @@ const KEY = 'tradely.backtest.presets';
 
 type Scope = { strategy: string; revision: string; interval: BacktestInterval; variant: string };
 type Preset = Partial<Scope> & {
-  name: string; config: StrategyConfig; created_at?: string; modified_at?: string;
+  name: string; config: BacktestParameters; created_at?: string; modified_at?: string;
 };
 
 function isPreset(value: unknown): value is Preset {
   return record(value) && typeof value.name === 'string' && value.name.trim().length > 0
-    && value.name.length <= 100 && validConfig(value.config)
-    && value.config.sma_fast_period < value.config.sma_slow_period;
+    && value.name.length <= 100 && validConfig(value.config);
 }
 
 function readPresets(): Preset[] {
@@ -26,8 +25,8 @@ function readPresets(): Preset[] {
   }
 }
 
-export function StrategyPresets({ scope, config, onLoad, reset }: {
-  scope: Scope; config: StrategyConfig; onLoad: (value: StrategyConfig) => void; reset: () => void;
+export function StrategyPresets({ scope, config, onLoad, reset, validate }: {
+  scope: Scope; config: BacktestParameters; onLoad: (value: BacktestParameters) => void; reset: () => void; validate: (value: BacktestParameters) => boolean;
 }) {
   const [presets, setPresets] = useState(readPresets);
   const [name, setName] = useState('');
@@ -47,7 +46,7 @@ export function StrategyPresets({ scope, config, onLoad, reset }: {
   }
   function save() {
     const label = name.trim();
-    if (!label || !isPreset({ name: label, config })) {
+    if (!label || !isPreset({ name: label, config }) || !validate(config)) {
       setError('Enter a preset name and correct any invalid strategy parameters.');
       return;
     }
@@ -64,7 +63,7 @@ export function StrategyPresets({ scope, config, onLoad, reset }: {
       const value: unknown = JSON.parse(await file.text());
       if (!record(value) || value.version !== 1 || !isPreset(value.preset)) throw new Error('Invalid Tradely preset file.');
       const item = value.preset;
-      if (!item.interval || !item.strategy || !item.variant || !item.revision || !compatible(item)) {
+      if (!validate(item.config) || !item.interval || !item.strategy || !item.variant || !item.revision || !compatible(item)) {
         throw new Error('The preset requires its recorded strategy revision, timeframe and variant.');
       }
       persist([...presets.filter(saved => !(scoped(saved) && saved.name === item.name)), item]);

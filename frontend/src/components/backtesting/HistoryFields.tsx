@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DateField } from '../common/DateField';
 import { Select } from '../common/Field';
 import { Button } from '../common/Button';
 import { backtestService } from '../../services/backtestService';
+import { ApiError } from '../../services/api';
 import type { BacktestPreflight, BacktestRequest } from '../../types/api';
 
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
@@ -24,39 +25,67 @@ function monthsBefore(end: string, months: number) {
 export function useHistoryPreflight(payload: BacktestRequest | null) {
   const serialized = payload && JSON.stringify(payload);
   const [check, setCheck] = useState<{ key: string; data?: BacktestPreflight; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
+  const pending = useRef(Promise.resolve());
   useEffect(() => {
     if (!serialized) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void backtestService.preflight(JSON.parse(serialized) as BacktestRequest, controller.signal)
-        .then(data => setCheck({ key: serialized, data }))
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) {
-            setCheck({ key: serialized, error: error instanceof Error ? error.message : 'Preflight unavailable.' });
+    const key = serialized;
+    let obsolete = false;
+    let retries = 0;
+    let timer: number;
+    function checkHistory() {
+      // Let a sent request settle before starting another. Closing the browser
+      // connection alone does not stop the server's history check.
+      pending.current = pending.current.then(async () => {
+        if (obsolete) return;
+        try {
+          const data = await backtestService.preflight(JSON.parse(key) as BacktestRequest);
+          if (!obsolete) setCheck({ key, data });
+        } catch (error) {
+          if (obsolete) return;
+          const busy = error instanceof ApiError && error.status === 429
+            && (error.code === 'concurrency_limit' || error.message === 'Too many concurrent API requests');
+          if (busy && retries < 3) {
+            retries++;
+            timer = window.setTimeout(checkHistory, 1000);
+          } else {
+            setCheck({ key, error: busy ? 'History check is busy. Try again shortly.'
+              : error instanceof Error ? error.message : 'History check unavailable.' });
           }
-        });
-    }, 350);
+        }
+      });
+    }
+    timer = window.setTimeout(checkHistory, 350);
     return () => {
+      obsolete = true;
       window.clearTimeout(timer);
-      controller.abort();
     };
-  }, [serialized]);
-  return check?.key === serialized ? check : undefined;
+  }, [serialized, attempt]);
+  return {
+    check: check?.key === serialized ? check : undefined,
+    retry() {
+      setCheck(undefined);
+      setAttempt(current => current + 1);
+    },
+  };
 }
 
-export function HistoryFields({ start, end, setStart, setEnd, preflight, error }: {
+export function HistoryFields({ start, end, endMode, setStart, setEnd, setEndMode, preflight, error }: {
   start: string;
   end: string;
+  endMode: 'latest' | 'fixed';
   setStart: (date: string) => void;
   setEnd: (date: string) => void;
+  setEndMode: (mode: 'latest' | 'fixed') => void;
   preflight?: BacktestPreflight;
   error?: string;
 }) {
-  const validEnd = !!end && end <= todayUtc();
+  const effectiveEnd = endMode === 'latest' ? todayUtc() : end;
+  const validEnd = !!effectiveEnd && effectiveEnd <= todayUtc();
   const firstAvailable = preflight?.provider_retention_start ? preflight.recommended_start : null;
   const choices = validEnd ? presets.filter(([months]) =>
-    !firstAvailable || monthsBefore(end, months) >= firstAvailable) : [];
-  const selected = start ? choices.find(([months]) => monthsBefore(end, months) === start)?.[0] ?? 'custom' : 'all';
+    !firstAvailable || monthsBefore(effectiveEnd, months) >= firstAvailable) : [];
+  const selected = start ? choices.find(([months]) => monthsBefore(effectiveEnd, months) === start)?.[0] ?? 'custom' : 'all';
 
   return <div className="space-y-2">
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -67,23 +96,22 @@ export function HistoryFields({ start, end, setStart, setEnd, preflight, error }
       ]} onChange={event => {
         const selection = event.target.value;
         if (selection === 'all') setStart('');
-        else if (selection === 'custom') setStart(start || monthsBefore(end, 3));
-        else setStart(monthsBefore(end, Number(selection)));
+        else if (selection === 'custom') setStart(start || monthsBefore(effectiveEnd || todayUtc(), 3));
+        else setStart(monthsBefore(effectiveEnd, Number(selection)));
       }} /></div>
       <DateField label="Evaluation start (UTC)" value={start} onChange={setStart} />
-      <DateField label="Evaluation end (UTC)" value={end} onChange={setEnd} />
+      <Select label="Evaluation end mode" value={endMode} options={[
+        { value: 'latest', label: 'Latest completed candle' },
+        { value: 'fixed', label: 'Fixed historical date' },
+      ]} onChange={event => setEndMode(event.target.value === 'fixed' ? 'fixed' : 'latest')} />
+      {endMode === 'fixed' && <DateField label="Evaluation end (UTC)" value={end} onChange={setEnd} />}
     </div>
     <div className="space-y-1 text-xs text-terminal-muted" aria-live="polite">
       {error && <p className="text-terminal-amber">{error}</p>}
       {preflight && <>
-        <p>{preflight.required_warmup} full-duration warm-up bars required
-          {preflight.estimated_available_observations != null && ` · ${preflight.estimated_available_observations.toLocaleString()} scheduled bars estimated`}</p>
-        {preflight.earliest_local && <p>Local history starts {preflight.earliest_local.slice(0, 10)}
-          {preflight.latest_confirmed && ` · Latest confirmed ${preflight.latest_confirmed.slice(0, 16).replace('T', ' ')} UTC`}</p>}
-        {preflight.provider_retention_start && <p>Remote retention starts {preflight.provider_retention_start.slice(0, 10)} UTC</p>}
         {preflight.blocking_issues.map(message => <p className="text-terminal-amber" key={message}>{message}</p>)}
         {preflight.warnings.map(message => <p key={message}>{message}</p>)}
-        {!preflight.runnable && firstAvailable && firstAvailable <= end && start !== firstAvailable &&
+        {!preflight.runnable && firstAvailable && firstAvailable <= effectiveEnd && start !== firstAvailable &&
           <Button type="button" onClick={() => setStart(firstAvailable)}>Use estimated available start</Button>}
       </>}
     </div>

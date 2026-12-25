@@ -5,9 +5,16 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Literal, cast
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
-
-from app.services.strategy_config import StrategyConfig
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializeAsAny,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 HOLDING_QUANTITY_TOLERANCE = Decimal("1e-12")
 
@@ -279,7 +286,7 @@ class VenueAssumptions(TradingRules):
     def validate_filters(self):
         if self.is_fallback or not self.source.strip():
             raise ValueError("Explicit trading constraints required")
-        if not self.fractional and not self.quantity_step.is_integer():
+        if not self.fractional and not float(self.quantity_step).is_integer():
             raise ValueError("Whole lots require an integer step")
         if self.max_quantity is not None and self.max_quantity < self.min_quantity:
             raise ValueError("Invalid maximum quantity")
@@ -327,7 +334,22 @@ class BacktestRequest(BaseModel):
     slippage_bps_per_side: float = Field(default=0, ge=0, le=500)
     max_position_fraction: float = Field(default=0.95, gt=0, le=1)
     direction_mode: DirectionMode = "long_only"
-    strategy_config: StrategyConfig = Field(default_factory=StrategyConfig)
+    strategy_config: SerializeAsAny[BaseModel] = Field(default_factory=dict, validate_default=True)
+
+    @field_validator("strategy_config", mode="before")
+    @classmethod
+    def registered_parameters(cls, value, info: ValidationInfo) -> BaseModel:
+        from app.research.registry import STRATEGIES
+
+        strategy = STRATEGIES.get(info.data.get("strategy_id", ""))
+        if strategy is None:
+            raise ValueError("Unknown strategy")
+        if isinstance(value, strategy.parameters):
+            return value
+        if callable(getattr(value, "model_dump", None)):
+            value = value.model_dump()
+        return strategy.parameters.model_validate(value)
+
     @field_validator("interval", mode="before")
     @classmethod
     def normalize_timeframe(cls, value):

@@ -1,0 +1,3647 @@
+{
+  "baseline_revision": "09073565d0d2b678b7d3a6e7f23416e5f5d22143",
+  "engine_version": "2.3.0",
+  "machine": {
+    "os": "Windows 11 Pro 10.0.26300",
+    "cpu": "Intel Core i7-1185G7",
+    "memory_bytes": 16872693760,
+    "python": "3.12.13",
+    "node": "24.20.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "playwright": "1.65.2"
+  },
+  "pipeline": {
+    "baseline": [
+      {
+        "candles": 1000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 78471,
+        "compact_bytes": 93222,
+        "archive_bytes": 52141,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 98013184,
+        "median_p95_ms": {
+          "sqlite": [
+            10.94,
+            15.72
+          ],
+          "coverage": [
+            13.21,
+            15.19
+          ],
+          "indicators": [
+            76.45,
+            78.89
+          ],
+          "cold_simulation_cache": [
+            143.32,
+            153.57
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            1.69,
+            2.56
+          ],
+          "compact_serialization": [
+            4.89,
+            9.17
+          ],
+          "dataset_serialization": [
+            7.13,
+            7.23
+          ],
+          "dataset_encoding": [
+            2.49,
+            4.62
+          ],
+          "archive": [
+            39.64,
+            432.27
+          ],
+          "repeated_archive": [
+            29.5,
+            33.19
+          ],
+          "reopen": [
+            22.41,
+            28.75
+          ]
+        }
+      },
+      {
+        "candles": 1000,
+        "fixture": "high",
+        "trades": 21,
+        "full_bytes": 131156,
+        "compact_bytes": 95164,
+        "archive_bytes": 28828,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 99074048,
+        "median_p95_ms": {
+          "sqlite": [
+            10.21,
+            11.02
+          ],
+          "coverage": [
+            9.68,
+            12.74
+          ],
+          "indicators": [
+            69.45,
+            73.93
+          ],
+          "cold_simulation_cache": [
+            157.64,
+            174.83
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            2.26,
+            2.84
+          ],
+          "compact_serialization": [
+            3.59,
+            4.49
+          ],
+          "dataset_serialization": [
+            5.41,
+            5.74
+          ],
+          "dataset_encoding": [
+            1.23,
+            1.3
+          ],
+          "archive": [
+            34.13,
+            35.06
+          ],
+          "repeated_archive": [
+            36.52,
+            52.07
+          ],
+          "reopen": [
+            26.5,
+            27.35
+          ]
+        }
+      },
+      {
+        "candles": 5000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 461866,
+        "compact_bytes": 102932,
+        "archive_bytes": 279162,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 110166016,
+        "median_p95_ms": {
+          "sqlite": [
+            26.77,
+            30.04
+          ],
+          "coverage": [
+            39.21,
+            49.28
+          ],
+          "indicators": [
+            316.3,
+            347.08
+          ],
+          "cold_simulation_cache": [
+            647.93,
+            885.48
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            7.51,
+            11.46
+          ],
+          "compact_serialization": [
+            6.4,
+            10.2
+          ],
+          "dataset_serialization": [
+            27.52,
+            27.54
+          ],
+          "dataset_encoding": [
+            12.46,
+            12.55
+          ],
+          "archive": [
+            75.72,
+            79.68
+          ],
+          "repeated_archive": [
+            47.76,
+            49.87
+          ],
+          "reopen": [
+            44.19,
+            44.85
+          ]
+        }
+      },
+      {
+        "candles": 5000,
+        "fixture": "high",
+        "trades": 104,
+        "full_bytes": 651223,
+        "compact_bytes": 112310,
+        "archive_bytes": 123297,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 112226304,
+        "median_p95_ms": {
+          "sqlite": [
+            30.92,
+            50.61
+          ],
+          "coverage": [
+            44.71,
+            78.27
+          ],
+          "indicators": [
+            427.25,
+            586.48
+          ],
+          "cold_simulation_cache": [
+            704.66,
+            812.35
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            11.15,
+            20.69
+          ],
+          "compact_serialization": [
+            8.66,
+            18.81
+          ],
+          "dataset_serialization": [
+            28.39,
+            36.05
+          ],
+          "dataset_encoding": [
+            8.52,
+            8.86
+          ],
+          "archive": [
+            68.76,
+            99.11
+          ],
+          "repeated_archive": [
+            63.24,
+            112.12
+          ],
+          "reopen": [
+            38.41,
+            44.84
+          ]
+        }
+      },
+      {
+        "candles": 10000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 940908,
+        "compact_bytes": 110791,
+        "archive_bytes": 552619,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 125173760,
+        "median_p95_ms": {
+          "sqlite": [
+            52.68,
+            56.34
+          ],
+          "coverage": [
+            64.83,
+            68.62
+          ],
+          "indicators": [
+            629.04,
+            633.81
+          ],
+          "cold_simulation_cache": [
+            1150.83,
+            1175.45
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.0
+          ],
+          "full_serialization": [
+            15.48,
+            16.42
+          ],
+          "compact_serialization": [
+            12.07,
+            12.19
+          ],
+          "dataset_serialization": [
+            50.93,
+            52.73
+          ],
+          "dataset_encoding": [
+            27.79,
+            32.19
+          ],
+          "archive": [
+            127.63,
+            130.42
+          ],
+          "repeated_archive": [
+            75.27,
+            80.33
+          ],
+          "reopen": [
+            62.67,
+            64.81
+          ]
+        }
+      },
+      {
+        "candles": 10000,
+        "fixture": "high",
+        "trades": 209,
+        "full_bytes": 1303435,
+        "compact_bytes": 122182,
+        "archive_bytes": 240480,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 129429504,
+        "median_p95_ms": {
+          "sqlite": [
+            60.33,
+            82.11
+          ],
+          "coverage": [
+            67.53,
+            81.19
+          ],
+          "indicators": [
+            612.63,
+            848.63
+          ],
+          "cold_simulation_cache": [
+            1930.27,
+            2156.98
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            26.49,
+            32.49
+          ],
+          "compact_serialization": [
+            15.02,
+            15.75
+          ],
+          "dataset_serialization": [
+            59.02,
+            68.51
+          ],
+          "dataset_encoding": [
+            13.87,
+            17.65
+          ],
+          "archive": [
+            129.61,
+            131.01
+          ],
+          "repeated_archive": [
+            105.58,
+            119.86
+          ],
+          "reopen": [
+            64.26,
+            68.21
+          ]
+        }
+      },
+      {
+        "candles": 25000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 2378004,
+        "compact_bytes": 140199,
+        "archive_bytes": 1369988,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 182456320,
+        "median_p95_ms": {
+          "sqlite": [
+            163.53,
+            255.07
+          ],
+          "coverage": [
+            184.69,
+            412.95
+          ],
+          "indicators": [
+            1600.64,
+            2722.44
+          ],
+          "cold_simulation_cache": [
+            2976.22,
+            3670.16
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            38.86,
+            43.1
+          ],
+          "compact_serialization": [
+            24.88,
+            26.01
+          ],
+          "dataset_serialization": [
+            132.37,
+            224.54
+          ],
+          "dataset_encoding": [
+            74.06,
+            139.74
+          ],
+          "archive": [
+            282.7,
+            388.32
+          ],
+          "repeated_archive": [
+            151.04,
+            246.63
+          ],
+          "reopen": [
+            128.63,
+            220.07
+          ]
+        }
+      },
+      {
+        "candles": 25000,
+        "fixture": "high",
+        "trades": 521,
+        "full_bytes": 3289910,
+        "compact_bytes": 126432,
+        "archive_bytes": 590111,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 186413056,
+        "median_p95_ms": {
+          "sqlite": [
+            103.45,
+            132.57
+          ],
+          "coverage": [
+            126.85,
+            185.86
+          ],
+          "indicators": [
+            1353.99,
+            1706.85
+          ],
+          "cold_simulation_cache": [
+            2755.58,
+            3372.24
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            45.57,
+            48.39
+          ],
+          "compact_serialization": [
+            21.52,
+            24.56
+          ],
+          "dataset_serialization": [
+            102.27,
+            124.41
+          ],
+          "dataset_encoding": [
+            23.35,
+            32.15
+          ],
+          "archive": [
+            176.25,
+            232.22
+          ],
+          "repeated_archive": [
+            156.83,
+            202.37
+          ],
+          "reopen": [
+            66.55,
+            96.57
+          ]
+        }
+      },
+      {
+        "candles": 50000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 4773216,
+        "compact_bytes": 141265,
+        "archive_bytes": 2724381,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 261746688,
+        "median_p95_ms": {
+          "sqlite": [
+            192.79,
+            344.31
+          ],
+          "coverage": [
+            247.66,
+            438.67
+          ],
+          "indicators": [
+            2641.19,
+            3265.66
+          ],
+          "cold_simulation_cache": [
+            4541.73,
+            5124.91
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            63.09,
+            81.62
+          ],
+          "compact_serialization": [
+            56.35,
+            57.07
+          ],
+          "dataset_serialization": [
+            236.68,
+            318.83
+          ],
+          "dataset_encoding": [
+            101.55,
+            131.88
+          ],
+          "archive": [
+            403.35,
+            650.2
+          ],
+          "repeated_archive": [
+            189.01,
+            342.45
+          ],
+          "reopen": [
+            171.36,
+            283.03
+          ]
+        }
+      },
+      {
+        "candles": 50000,
+        "fixture": "high",
+        "trades": 1042,
+        "full_bytes": 6659905,
+        "compact_bytes": 140425,
+        "archive_bytes": 1174953,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 270745600,
+        "median_p95_ms": {
+          "sqlite": [
+            266.87,
+            270.54
+          ],
+          "coverage": [
+            241.51,
+            382.04
+          ],
+          "indicators": [
+            2602.9,
+            2714.26
+          ],
+          "cold_simulation_cache": [
+            4692.99,
+            4761.27
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            117.19,
+            121.94
+          ],
+          "compact_serialization": [
+            41.56,
+            45.38
+          ],
+          "dataset_serialization": [
+            293.2,
+            335.98
+          ],
+          "dataset_encoding": [
+            65.23,
+            91.23
+          ],
+          "archive": [
+            387.47,
+            524.55
+          ],
+          "repeated_archive": [
+            321.8,
+            458.43
+          ],
+          "reopen": [
+            163.99,
+            178.35
+          ]
+        }
+      },
+      {
+        "candles": 100000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 9563322,
+        "compact_bytes": 144385,
+        "archive_bytes": 5432985,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 421642240,
+        "median_p95_ms": {
+          "sqlite": [
+            394.25,
+            417.22
+          ],
+          "coverage": [
+            503.62,
+            535.64
+          ],
+          "indicators": [
+            5384.8,
+            7642.07
+          ],
+          "cold_simulation_cache": [
+            10363.82,
+            10714.39
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            118.6,
+            126.0
+          ],
+          "compact_serialization": [
+            63.09,
+            65.73
+          ],
+          "dataset_serialization": [
+            425.76,
+            436.35
+          ],
+          "dataset_encoding": [
+            222.41,
+            234.55
+          ],
+          "archive": [
+            851.03,
+            869.39
+          ],
+          "repeated_archive": [
+            388.46,
+            401.21
+          ],
+          "reopen": [
+            337.68,
+            391.85
+          ]
+        }
+      },
+      {
+        "candles": 100000,
+        "fixture": "high",
+        "trades": 2083,
+        "full_bytes": 13398506,
+        "compact_bytes": 205007,
+        "archive_bytes": 2330852,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 441958400,
+        "median_p95_ms": {
+          "sqlite": [
+            390.21,
+            466.08
+          ],
+          "coverage": [
+            529.4,
+            643.05
+          ],
+          "indicators": [
+            5794.74,
+            6289.81
+          ],
+          "cold_simulation_cache": [
+            11294.9,
+            13089.48
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            211.08,
+            267.09
+          ],
+          "compact_serialization": [
+            80.22,
+            96.12
+          ],
+          "dataset_serialization": [
+            456.68,
+            460.48
+          ],
+          "dataset_encoding": [
+            111.94,
+            131.23
+          ],
+          "archive": [
+            723.6,
+            839.88
+          ],
+          "repeated_archive": [
+            643.86,
+            810.36
+          ],
+          "reopen": [
+            273.56,
+            309.69
+          ]
+        }
+      }
+    ],
+    "first_after": [
+      {
+        "candles": 1000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 78471,
+        "compact_bytes": 93222,
+        "archive_bytes": 52138,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 98050048,
+        "median_p95_ms": {
+          "sqlite": [
+            22.45,
+            29.13
+          ],
+          "coverage": [
+            19.27,
+            29.06
+          ],
+          "indicators": [
+            30.49,
+            45.47
+          ],
+          "cold_simulation_cache": [
+            59.37,
+            91.37
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            3.13,
+            3.61
+          ],
+          "compact_serialization": [
+            8.62,
+            10.82
+          ],
+          "dataset_serialization": [
+            1.22,
+            1.22
+          ],
+          "dataset_encoding": [
+            6.49,
+            9.01
+          ],
+          "archive": [
+            76.71,
+            290.44
+          ],
+          "repeated_archive": [
+            43.0,
+            46.57
+          ],
+          "reopen": [
+            35.68,
+            43.98
+          ]
+        }
+      },
+      {
+        "candles": 1000,
+        "fixture": "high",
+        "trades": 21,
+        "full_bytes": 132038,
+        "compact_bytes": 95164,
+        "archive_bytes": 28920,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 98488320,
+        "median_p95_ms": {
+          "sqlite": [
+            17.49,
+            18.72
+          ],
+          "coverage": [
+            17.81,
+            18.24
+          ],
+          "indicators": [
+            29.13,
+            34.36
+          ],
+          "cold_simulation_cache": [
+            66.77,
+            80.49
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            5.61,
+            5.95
+          ],
+          "compact_serialization": [
+            8.3,
+            10.02
+          ],
+          "dataset_serialization": [
+            1.14,
+            1.32
+          ],
+          "dataset_encoding": [
+            3.35,
+            3.56
+          ],
+          "archive": [
+            39.62,
+            49.09
+          ],
+          "repeated_archive": [
+            48.08,
+            73.43
+          ],
+          "reopen": [
+            25.82,
+            28.48
+          ]
+        }
+      },
+      {
+        "candles": 5000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 461866,
+        "compact_bytes": 102932,
+        "archive_bytes": 279166,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 108638208,
+        "median_p95_ms": {
+          "sqlite": [
+            41.22,
+            44.76
+          ],
+          "coverage": [
+            39.61,
+            41.54
+          ],
+          "indicators": [
+            38.66,
+            38.7
+          ],
+          "cold_simulation_cache": [
+            103.11,
+            112.02
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            14.91,
+            16.14
+          ],
+          "compact_serialization": [
+            14.41,
+            15.07
+          ],
+          "dataset_serialization": [
+            1.91,
+            1.91
+          ],
+          "dataset_encoding": [
+            18.46,
+            27.53
+          ],
+          "archive": [
+            105.6,
+            119.09
+          ],
+          "repeated_archive": [
+            71.18,
+            73.37
+          ],
+          "reopen": [
+            56.63,
+            57.55
+          ]
+        }
+      },
+      {
+        "candles": 5000,
+        "fixture": "high",
+        "trades": 104,
+        "full_bytes": 655591,
+        "compact_bytes": 112310,
+        "archive_bytes": 123766,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 110379008,
+        "median_p95_ms": {
+          "sqlite": [
+            46.17,
+            49.82
+          ],
+          "coverage": [
+            42.97,
+            48.22
+          ],
+          "indicators": [
+            47.66,
+            49.09
+          ],
+          "cold_simulation_cache": [
+            183.5,
+            197.76
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            21.11,
+            25.26
+          ],
+          "compact_serialization": [
+            17.23,
+            19.8
+          ],
+          "dataset_serialization": [
+            1.44,
+            2.07
+          ],
+          "dataset_encoding": [
+            13.92,
+            14.36
+          ],
+          "archive": [
+            106.21,
+            125.39
+          ],
+          "repeated_archive": [
+            96.6,
+            120.28
+          ],
+          "reopen": [
+            46.34,
+            50.26
+          ]
+        }
+      },
+      {
+        "candles": 10000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 940908,
+        "compact_bytes": 110791,
+        "archive_bytes": 552608,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 121319424,
+        "median_p95_ms": {
+          "sqlite": [
+            73.66,
+            76.17
+          ],
+          "coverage": [
+            54.47,
+            85.03
+          ],
+          "indicators": [
+            55.04,
+            63.17
+          ],
+          "cold_simulation_cache": [
+            198.71,
+            218.95
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            26.23,
+            28.97
+          ],
+          "compact_serialization": [
+            17.09,
+            22.85
+          ],
+          "dataset_serialization": [
+            2.62,
+            3.21
+          ],
+          "dataset_encoding": [
+            40.51,
+            48.18
+          ],
+          "archive": [
+            187.43,
+            194.2
+          ],
+          "repeated_archive": [
+            97.66,
+            108.15
+          ],
+          "reopen": [
+            85.57,
+            90.22
+          ]
+        }
+      },
+      {
+        "candles": 10000,
+        "fixture": "high",
+        "trades": 209,
+        "full_bytes": 1312213,
+        "compact_bytes": 122182,
+        "archive_bytes": 241503,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 124256256,
+        "median_p95_ms": {
+          "sqlite": [
+            89.27,
+            96.6
+          ],
+          "coverage": [
+            74.24,
+            75.04
+          ],
+          "indicators": [
+            61.37,
+            79.78
+          ],
+          "cold_simulation_cache": [
+            361.52,
+            396.4
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            46.41,
+            50.23
+          ],
+          "compact_serialization": [
+            24.01,
+            31.59
+          ],
+          "dataset_serialization": [
+            2.63,
+            3.78
+          ],
+          "dataset_encoding": [
+            19.46,
+            30.48
+          ],
+          "archive": [
+            168.89,
+            309.74
+          ],
+          "repeated_archive": [
+            144.03,
+            227.16
+          ],
+          "reopen": [
+            66.72,
+            95.72
+          ]
+        }
+      },
+      {
+        "candles": 25000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 2378004,
+        "compact_bytes": 140199,
+        "archive_bytes": 1369985,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 155631616,
+        "median_p95_ms": {
+          "sqlite": [
+            220.38,
+            228.85
+          ],
+          "coverage": [
+            153.9,
+            178.73
+          ],
+          "indicators": [
+            107.16,
+            112.39
+          ],
+          "cold_simulation_cache": [
+            385.33,
+            390.93
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            67.26,
+            71.6
+          ],
+          "compact_serialization": [
+            37.12,
+            44.56
+          ],
+          "dataset_serialization": [
+            6.11,
+            6.19
+          ],
+          "dataset_encoding": [
+            109.4,
+            113.29
+          ],
+          "archive": [
+            413.45,
+            445.04
+          ],
+          "repeated_archive": [
+            220.4,
+            223.44
+          ],
+          "reopen": [
+            190.35,
+            192.53
+          ]
+        }
+      },
+      {
+        "candles": 25000,
+        "fixture": "high",
+        "trades": 521,
+        "full_bytes": 3311792,
+        "compact_bytes": 126432,
+        "archive_bytes": 592755,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 162131968,
+        "median_p95_ms": {
+          "sqlite": [
+            169.16,
+            198.82
+          ],
+          "coverage": [
+            134.5,
+            148.07
+          ],
+          "indicators": [
+            104.55,
+            110.58
+          ],
+          "cold_simulation_cache": [
+            549.02,
+            642.52
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            107.02,
+            117.59
+          ],
+          "compact_serialization": [
+            39.82,
+            43.86
+          ],
+          "dataset_serialization": [
+            4.16,
+            4.23
+          ],
+          "dataset_encoding": [
+            48.86,
+            63.08
+          ],
+          "archive": [
+            352.55,
+            396.17
+          ],
+          "repeated_archive": [
+            248.08,
+            308.12
+          ],
+          "reopen": [
+            145.1,
+            160.79
+          ]
+        }
+      },
+      {
+        "candles": 50000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 4773216,
+        "compact_bytes": 141265,
+        "archive_bytes": 2724378,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 212766720,
+        "median_p95_ms": {
+          "sqlite": [
+            327.32,
+            331.42
+          ],
+          "coverage": [
+            293.02,
+            294.23
+          ],
+          "indicators": [
+            196.74,
+            208.16
+          ],
+          "cold_simulation_cache": [
+            696.01,
+            707.14
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            109.26,
+            126.43
+          ],
+          "compact_serialization": [
+            63.62,
+            67.13
+          ],
+          "dataset_serialization": [
+            10.05,
+            10.87
+          ],
+          "dataset_encoding": [
+            202.37,
+            226.47
+          ],
+          "archive": [
+            689.18,
+            770.42
+          ],
+          "repeated_archive": [
+            376.74,
+            394.8
+          ],
+          "reopen": [
+            329.76,
+            335.65
+          ]
+        }
+      },
+      {
+        "candles": 50000,
+        "fixture": "high",
+        "trades": 1042,
+        "full_bytes": 6703669,
+        "compact_bytes": 140425,
+        "archive_bytes": 1180369,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 223559680,
+        "median_p95_ms": {
+          "sqlite": [
+            357.97,
+            367.22
+          ],
+          "coverage": [
+            308.3,
+            359.83
+          ],
+          "indicators": [
+            200.85,
+            231.78
+          ],
+          "cold_simulation_cache": [
+            926.45,
+            929.76
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            177.22,
+            178.64
+          ],
+          "compact_serialization": [
+            71.39,
+            81.49
+          ],
+          "dataset_serialization": [
+            9.92,
+            10.03
+          ],
+          "dataset_encoding": [
+            105.66,
+            108.37
+          ],
+          "archive": [
+            549.65,
+            570.82
+          ],
+          "repeated_archive": [
+            453.42,
+            590.2
+          ],
+          "reopen": [
+            234.5,
+            244.59
+          ]
+        }
+      },
+      {
+        "candles": 100000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 9563322,
+        "compact_bytes": 144385,
+        "archive_bytes": 5432977,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 329867264,
+        "median_p95_ms": {
+          "sqlite": [
+            499.61,
+            635.74
+          ],
+          "coverage": [
+            325.61,
+            328.49
+          ],
+          "indicators": [
+            191.68,
+            194.36
+          ],
+          "cold_simulation_cache": [
+            871.25,
+            899.8
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.0
+          ],
+          "full_serialization": [
+            153.33,
+            161.88
+          ],
+          "compact_serialization": [
+            71.35,
+            86.68
+          ],
+          "dataset_serialization": [
+            13.36,
+            15.74
+          ],
+          "dataset_encoding": [
+            251.51,
+            252.51
+          ],
+          "archive": [
+            848.55,
+            996.75
+          ],
+          "repeated_archive": [
+            380.55,
+            487.86
+          ],
+          "reopen": [
+            355.65,
+            361.17
+          ]
+        }
+      },
+      {
+        "candles": 100000,
+        "fixture": "high",
+        "trades": 2083,
+        "full_bytes": 13485992,
+        "compact_bytes": 205007,
+        "archive_bytes": 2341973,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 341147648,
+        "median_p95_ms": {
+          "sqlite": [
+            393.65,
+            451.29
+          ],
+          "coverage": [
+            287.71,
+            313.73
+          ],
+          "indicators": [
+            205.95,
+            212.36
+          ],
+          "cold_simulation_cache": [
+            1075.48,
+            1100.24
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.0
+          ],
+          "full_serialization": [
+            214.52,
+            218.01
+          ],
+          "compact_serialization": [
+            73.96,
+            77.11
+          ],
+          "dataset_serialization": [
+            11.36,
+            11.7
+          ],
+          "dataset_encoding": [
+            110.27,
+            110.54
+          ],
+          "archive": [
+            680.41,
+            726.84
+          ],
+          "repeated_archive": [
+            594.07,
+            614.04
+          ],
+          "reopen": [
+            261.04,
+            269.35
+          ]
+        }
+      }
+    ],
+    "release": [
+      {
+        "candles": 1000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 78510,
+        "compact_bytes": 93261,
+        "archive_bytes": 52162,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 98271232,
+        "median_p95_ms": {
+          "sqlite": [
+            10.79,
+            12.3
+          ],
+          "coverage": [
+            10.65,
+            11.75
+          ],
+          "indicators": [
+            16.53,
+            17.02
+          ],
+          "cold_simulation_cache": [
+            36.37,
+            37.39
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            1.38,
+            1.39
+          ],
+          "compact_serialization": [
+            3.57,
+            4.97
+          ],
+          "dataset_serialization": [
+            0.54,
+            0.76
+          ],
+          "dataset_encoding": [
+            3.93,
+            4.43
+          ],
+          "archive": [
+            27.1,
+            29.45
+          ],
+          "repeated_archive": [
+            23.46,
+            24.72
+          ],
+          "reopen": [
+            16.11,
+            16.99
+          ]
+        }
+      },
+      {
+        "candles": 1000,
+        "fixture": "high",
+        "trades": 21,
+        "full_bytes": 132067,
+        "compact_bytes": 95193,
+        "archive_bytes": 28940,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 98877440,
+        "median_p95_ms": {
+          "sqlite": [
+            8.98,
+            10.16
+          ],
+          "coverage": [
+            9.87,
+            44.75
+          ],
+          "indicators": [
+            18.66,
+            19.14
+          ],
+          "cold_simulation_cache": [
+            45.86,
+            50.39
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.01
+          ],
+          "full_serialization": [
+            3.74,
+            4.06
+          ],
+          "compact_serialization": [
+            4.55,
+            5.25
+          ],
+          "dataset_serialization": [
+            0.66,
+            0.81
+          ],
+          "dataset_encoding": [
+            1.49,
+            1.57
+          ],
+          "archive": [
+            25.4,
+            27.48
+          ],
+          "repeated_archive": [
+            27.74,
+            47.81
+          ],
+          "reopen": [
+            14.59,
+            16.75
+          ]
+        }
+      },
+      {
+        "candles": 5000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 461905,
+        "compact_bytes": 102971,
+        "archive_bytes": 279191,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 108797952,
+        "median_p95_ms": {
+          "sqlite": [
+            33.75,
+            35.03
+          ],
+          "coverage": [
+            28.87,
+            29.81
+          ],
+          "indicators": [
+            30.62,
+            42.44
+          ],
+          "cold_simulation_cache": [
+            89.27,
+            108.56
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            8.97,
+            9.48
+          ],
+          "compact_serialization": [
+            8.64,
+            8.66
+          ],
+          "dataset_serialization": [
+            1.15,
+            1.45
+          ],
+          "dataset_encoding": [
+            16.85,
+            25.75
+          ],
+          "archive": [
+            81.6,
+            87.57
+          ],
+          "repeated_archive": [
+            52.73,
+            69.32
+          ],
+          "reopen": [
+            39.34,
+            39.77
+          ]
+        }
+      },
+      {
+        "candles": 5000,
+        "fixture": "high",
+        "trades": 104,
+        "full_bytes": 655620,
+        "compact_bytes": 112339,
+        "archive_bytes": 123786,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 111091712,
+        "median_p95_ms": {
+          "sqlite": [
+            31.25,
+            33.32
+          ],
+          "coverage": [
+            27.18,
+            30.36
+          ],
+          "indicators": [
+            25.35,
+            28.21
+          ],
+          "cold_simulation_cache": [
+            116.84,
+            141.11
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            13.94,
+            16.22
+          ],
+          "compact_serialization": [
+            9.31,
+            11.01
+          ],
+          "dataset_serialization": [
+            1.7,
+            2.14
+          ],
+          "dataset_encoding": [
+            7.22,
+            8.12
+          ],
+          "archive": [
+            64.91,
+            69.39
+          ],
+          "repeated_archive": [
+            61.98,
+            63.56
+          ],
+          "reopen": [
+            30.39,
+            31.67
+          ]
+        }
+      },
+      {
+        "candles": 10000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 940947,
+        "compact_bytes": 110830,
+        "archive_bytes": 552635,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 122134528,
+        "median_p95_ms": {
+          "sqlite": [
+            60.47,
+            64.37
+          ],
+          "coverage": [
+            45.93,
+            50.0
+          ],
+          "indicators": [
+            39.77,
+            43.76
+          ],
+          "cold_simulation_cache": [
+            141.09,
+            147.77
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            17.93,
+            22.14
+          ],
+          "compact_serialization": [
+            13.31,
+            13.46
+          ],
+          "dataset_serialization": [
+            1.94,
+            2.78
+          ],
+          "dataset_encoding": [
+            32.49,
+            34.32
+          ],
+          "archive": [
+            136.72,
+            144.84
+          ],
+          "repeated_archive": [
+            70.76,
+            77.29
+          ],
+          "reopen": [
+            61.62,
+            61.75
+          ]
+        }
+      },
+      {
+        "candles": 10000,
+        "fixture": "high",
+        "trades": 209,
+        "full_bytes": 1312242,
+        "compact_bytes": 122211,
+        "archive_bytes": 241523,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 124334080,
+        "median_p95_ms": {
+          "sqlite": [
+            56.49,
+            78.06
+          ],
+          "coverage": [
+            47.64,
+            56.08
+          ],
+          "indicators": [
+            48.03,
+            58.91
+          ],
+          "cold_simulation_cache": [
+            219.34,
+            292.31
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            31.31,
+            38.74
+          ],
+          "compact_serialization": [
+            19.56,
+            21.53
+          ],
+          "dataset_serialization": [
+            1.99,
+            2.8
+          ],
+          "dataset_encoding": [
+            19.39,
+            24.12
+          ],
+          "archive": [
+            122.09,
+            125.59
+          ],
+          "repeated_archive": [
+            109.95,
+            119.5
+          ],
+          "reopen": [
+            48.96,
+            54.1
+          ]
+        }
+      },
+      {
+        "candles": 25000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 2378043,
+        "compact_bytes": 140238,
+        "archive_bytes": 1370004,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 155205632,
+        "median_p95_ms": {
+          "sqlite": [
+            155.13,
+            162.84
+          ],
+          "coverage": [
+            106.3,
+            111.36
+          ],
+          "indicators": [
+            71.19,
+            72.4
+          ],
+          "cold_simulation_cache": [
+            295.03,
+            304.79
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            45.22,
+            46.81
+          ],
+          "compact_serialization": [
+            24.66,
+            28.82
+          ],
+          "dataset_serialization": [
+            4.29,
+            4.47
+          ],
+          "dataset_encoding": [
+            73.79,
+            79.16
+          ],
+          "archive": [
+            328.96,
+            350.61
+          ],
+          "repeated_archive": [
+            153.75,
+            164.42
+          ],
+          "reopen": [
+            127.88,
+            152.86
+          ]
+        }
+      },
+      {
+        "candles": 25000,
+        "fixture": "high",
+        "trades": 521,
+        "full_bytes": 3311821,
+        "compact_bytes": 126461,
+        "archive_bytes": 592776,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 163205120,
+        "median_p95_ms": {
+          "sqlite": [
+            135.61,
+            154.54
+          ],
+          "coverage": [
+            110.06,
+            111.51
+          ],
+          "indicators": [
+            81.95,
+            87.95
+          ],
+          "cold_simulation_cache": [
+            428.62,
+            444.07
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            66.65,
+            66.74
+          ],
+          "compact_serialization": [
+            29.96,
+            32.74
+          ],
+          "dataset_serialization": [
+            3.62,
+            3.76
+          ],
+          "dataset_encoding": [
+            38.19,
+            41.35
+          ],
+          "archive": [
+            254.55,
+            261.12
+          ],
+          "repeated_archive": [
+            213.47,
+            262.54
+          ],
+          "reopen": [
+            108.93,
+            125.97
+          ]
+        }
+      },
+      {
+        "candles": 50000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 4773255,
+        "compact_bytes": 141304,
+        "archive_bytes": 2724404,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 213540864,
+        "median_p95_ms": {
+          "sqlite": [
+            396.29,
+            401.51
+          ],
+          "coverage": [
+            269.99,
+            346.56
+          ],
+          "indicators": [
+            165.29,
+            200.12
+          ],
+          "cold_simulation_cache": [
+            648.51,
+            682.13
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            127.04,
+            127.08
+          ],
+          "compact_serialization": [
+            51.53,
+            56.76
+          ],
+          "dataset_serialization": [
+            8.95,
+            9.3
+          ],
+          "dataset_encoding": [
+            179.24,
+            200.65
+          ],
+          "archive": [
+            685.14,
+            792.52
+          ],
+          "repeated_archive": [
+            315.23,
+            341.13
+          ],
+          "reopen": [
+            292.86,
+            329.53
+          ]
+        }
+      },
+      {
+        "candles": 50000,
+        "fixture": "high",
+        "trades": 1042,
+        "full_bytes": 6703698,
+        "compact_bytes": 140454,
+        "archive_bytes": 1180391,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 223367168,
+        "median_p95_ms": {
+          "sqlite": [
+            259.27,
+            295.97
+          ],
+          "coverage": [
+            211.39,
+            226.64
+          ],
+          "indicators": [
+            165.8,
+            171.54
+          ],
+          "cold_simulation_cache": [
+            879.62,
+            882.54
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            140.69,
+            154.81
+          ],
+          "compact_serialization": [
+            57.47,
+            78.27
+          ],
+          "dataset_serialization": [
+            10.08,
+            10.23
+          ],
+          "dataset_encoding": [
+            81.34,
+            84.9
+          ],
+          "archive": [
+            533.81,
+            534.33
+          ],
+          "repeated_archive": [
+            438.27,
+            451.59
+          ],
+          "reopen": [
+            189.48,
+            192.01
+          ]
+        }
+      },
+      {
+        "candles": 100000,
+        "fixture": "low",
+        "trades": 0,
+        "full_bytes": 9563361,
+        "compact_bytes": 144424,
+        "archive_bytes": 5433006,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 330211328,
+        "median_p95_ms": {
+          "sqlite": [
+            522.9,
+            533.19
+          ],
+          "coverage": [
+            406.31,
+            418.38
+          ],
+          "indicators": [
+            247.73,
+            250.73
+          ],
+          "cold_simulation_cache": [
+            994.67,
+            1004.0
+          ],
+          "warm_simulation_cache": [
+            0.01,
+            0.01
+          ],
+          "full_serialization": [
+            162.94,
+            170.14
+          ],
+          "compact_serialization": [
+            82.19,
+            84.85
+          ],
+          "dataset_serialization": [
+            15.78,
+            15.79
+          ],
+          "dataset_encoding": [
+            271.39,
+            291.96
+          ],
+          "archive": [
+            1099.87,
+            1114.08
+          ],
+          "repeated_archive": [
+            514.95,
+            515.74
+          ],
+          "reopen": [
+            441.79,
+            473.24
+          ]
+        }
+      },
+      {
+        "candles": 100000,
+        "fixture": "high",
+        "trades": 2083,
+        "full_bytes": 13486021,
+        "compact_bytes": 205036,
+        "archive_bytes": 2342000,
+        "cache_hits": 1,
+        "cache_requests": 2,
+        "provider_requests": 0,
+        "process_peak_bytes": 341692416,
+        "median_p95_ms": {
+          "sqlite": [
+            485.94,
+            596.85
+          ],
+          "coverage": [
+            376.4,
+            425.67
+          ],
+          "indicators": [
+            245.22,
+            254.15
+          ],
+          "cold_simulation_cache": [
+            1343.89,
+            1375.5
+          ],
+          "warm_simulation_cache": [
+            0.0,
+            0.0
+          ],
+          "full_serialization": [
+            243.78,
+            254.86
+          ],
+          "compact_serialization": [
+            90.32,
+            91.74
+          ],
+          "dataset_serialization": [
+            13.63,
+            14.21
+          ],
+          "dataset_encoding": [
+            129.9,
+            136.46
+          ],
+          "archive": [
+            841.57,
+            889.27
+          ],
+          "repeated_archive": [
+            730.57,
+            919.79
+          ],
+          "reopen": [
+            323.22,
+            328.86
+          ]
+        }
+      }
+    ]
+  },
+  "browser": {
+    "release": [
+      {
+        "candles": 1000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 93.2,
+        "p95_ms": 108.4,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 6967074
+      },
+      {
+        "candles": 1000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 90.9,
+        "p95_ms": 91.6,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7042389
+      },
+      {
+        "candles": 5000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 94.9,
+        "p95_ms": 109.3,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7209646
+      },
+      {
+        "candles": 5000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 173.7,
+        "p95_ms": 189.5,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7395251
+      },
+      {
+        "candles": 10000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 157.1,
+        "p95_ms": 172.9,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7431229
+      },
+      {
+        "candles": 10000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 95.1,
+        "p95_ms": 106.4,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7484153
+      },
+      {
+        "candles": 25000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 111,
+        "p95_ms": 126.0,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7462079
+      },
+      {
+        "candles": 25000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 126.8,
+        "p95_ms": 128.5,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7674932
+      },
+      {
+        "candles": 50000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 159.9,
+        "p95_ms": 186.9,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7853797
+      },
+      {
+        "candles": 50000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 223.2,
+        "p95_ms": 244.8,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7993686
+      },
+      {
+        "candles": 100000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 144.7,
+        "p95_ms": 228.8,
+        "longest_task_ms": 54,
+        "max_js_heap_bytes": 9070209
+      },
+      {
+        "candles": 100000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 158.5,
+        "p95_ms": 175.7,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 8680519
+      }
+    ],
+    "first_after": [
+      {
+        "candles": 1000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 157.6,
+        "p95_ms": 159.6,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 6960803
+      },
+      {
+        "candles": 1000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 123.5,
+        "p95_ms": 140.7,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7040698
+      },
+      {
+        "candles": 5000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 108.4,
+        "p95_ms": 108.8,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7202203
+      },
+      {
+        "candles": 5000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 110.2,
+        "p95_ms": 112.4,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7366021
+      },
+      {
+        "candles": 10000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 109.7,
+        "p95_ms": 109.9,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7333135
+      },
+      {
+        "candles": 10000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 126.1,
+        "p95_ms": 163.2,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7654966
+      },
+      {
+        "candles": 25000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 142.9,
+        "p95_ms": 152.3,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7495836
+      },
+      {
+        "candles": 25000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 111.7,
+        "p95_ms": 123.2,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7538391
+      },
+      {
+        "candles": 50000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 141.9,
+        "p95_ms": 155.8,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7803159
+      },
+      {
+        "candles": 50000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 138.5,
+        "p95_ms": 140.1,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 7876578
+      },
+      {
+        "candles": 100000,
+        "build": "baseline",
+        "result": "compact",
+        "median_ms": 143.1,
+        "p95_ms": 143.2,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 9029186
+      },
+      {
+        "candles": 100000,
+        "build": "current",
+        "result": "compact",
+        "median_ms": 156.3,
+        "p95_ms": 166.4,
+        "longest_task_ms": 0,
+        "max_js_heap_bytes": 9140363
+      }
+    ]
+  },
+  "archive": {
+    "release": {
+      "candles": 100000,
+      "trades": 2083,
+      "archive_bytes": 2344482,
+      "index_bytes": 24809472,
+      "median_p95_ms": {
+        "cold_index_trades": [
+          625.476,
+          625.476
+        ],
+        "cold_index_prices": [
+          401.785,
+          401.785
+        ],
+        "legacy_trades": [
+          295.404,
+          456.615
+        ],
+        "indexed_trades": [
+          40.788,
+          57.267
+        ],
+        "legacy_prices": [
+          499.642,
+          709.242
+        ],
+        "indexed_prices": [
+          9.771,
+          21.219
+        ],
+        "legacy_compact": [
+          416.938,
+          622.276
+        ],
+        "indexed_compact": [
+          5.44,
+          13.5
+        ]
+      }
+    },
+    "first_after": {
+      "candles": 100000,
+      "trades": 2083,
+      "archive_bytes": 2344484,
+      "index_bytes": 24809472,
+      "median_p95_ms": {
+        "cold_index_trades": [
+          1593.534,
+          1593.534
+        ],
+        "cold_index_prices": [
+          1315.964,
+          1315.964
+        ],
+        "legacy_trades": [
+          754.806,
+          808.802
+        ],
+        "indexed_trades": [
+          77.149,
+          144.784
+        ],
+        "legacy_prices": [
+          1259.529,
+          1605.696
+        ],
+        "indexed_prices": [
+          24.012,
+          32.069
+        ],
+        "legacy_compact": [
+          1061.376,
+          1269.919
+        ],
+        "indexed_compact": [
+          14.308,
+          19.827
+        ]
+      }
+    }
+  },
+  "workloads": {
+    "candles": 25000,
+    "long_only": {
+      "median_ms": 597.27,
+      "p95_ms": 663.55,
+      "trades": [
+        521,
+        521,
+        521
+      ]
+    },
+    "short_only": {
+      "median_ms": 482.92,
+      "p95_ms": 489.79,
+      "trades": [
+        521,
+        521,
+        521
+      ]
+    },
+    "long_short": {
+      "median_ms": 488.06,
+      "p95_ms": 497.37,
+      "trades": [
+        522,
+        522,
+        522
+      ]
+    },
+    "no_trade": {
+      "median_ms": 298.07,
+      "p95_ms": 368.38,
+      "trades": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cold_sweep": {
+      "ms": 2700.72,
+      "indicator_hits": 0,
+      "trades": [
+        521,
+        521,
+        521,
+        521,
+        521,
+        521
+      ]
+    },
+    "cached_sweep": {
+      "ms": 1894.43,
+      "indicator_hits": 35,
+      "trades": [
+        521,
+        521,
+        521,
+        521,
+        521,
+        521
+      ]
+    },
+    "statistics": {
+      "median_ms": 32.82,
+      "p95_ms": 47.91
+    },
+    "four_concurrent_submissions": {
+      "batch_ms": 1170.43,
+      "worker_limit": 1
+    }
+  },
+  "provider": {
+    "initial": [
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 1.313,
+        "effective_interval": "1h",
+        "effective_start": "2026-11-21T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 964,
+        "evaluation_bars": null,
+        "evaluated_signals": 744,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 0.328,
+        "effective_interval": "2h",
+        "effective_start": "2026-11-21T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 592,
+        "evaluation_bars": null,
+        "evaluated_signals": 372,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 0.343,
+        "effective_interval": "4h",
+        "effective_start": "2026-10-22T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 586,
+        "evaluation_bars": null,
+        "evaluated_signals": 366,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "1d",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 0.329,
+        "effective_interval": "1d",
+        "effective_start": "2026-09-22T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 311,
+        "evaluation_bars": null,
+        "evaluated_signals": 91,
+        "trades": 1,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 409,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 3.625,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "incomplete_history",
+          "message": "Research coverage rejected: missing observations, unresolved provider gaps or invalid observations (1 missing)",
+          "validation": {
+            "status": "rejected",
+            "issues": [
+              "missing observations",
+              "unresolved provider gaps or invalid observations"
+            ],
+            "calendar": "XNYS",
+            "calendar_estimated": false,
+            "cutoff": "2026-12-22T00:00:00+00:00",
+            "missing_count": 1,
+            "missing_ranges": [
+              [
+                "2026-11-27T17:30:00+00:00",
+                "2026-11-27T18:00:00+00:00"
+              ]
+            ],
+            "partial_count": 56,
+            "required_warmup": 220,
+            "available_warmup": 220,
+            "evaluated_signal_bars": 117,
+            "warmup_start": "2026-10-01T15:30:00+00:00",
+            "last_close": "2026-12-21T21:00:00+00:00",
+            "provider_limits": {
+              "missing_observations": 1
+            },
+            "truncated": false,
+            "provider_first_trade": null,
+            "provider_retention_start": "2024-12-23T04:57:00+00:00",
+            "available_evaluation_start": "2026-11-20T20:30:00+00:00"
+          }
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 422,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.062,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "historical_provider_unavailable",
+          "message": "Yahoo Finance returned no observations for this listing and range",
+          "action": "Check historical preflight and try an available period."
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 422,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.656,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "historical_provider_unavailable",
+          "message": "Yahoo Finance returned no observations for this listing and range",
+          "action": "Check historical preflight and try an available period."
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "1d",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 409,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.797,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "incomplete_history",
+          "message": "Research coverage rejected: unresolved provider gaps or invalid observations (0 missing)",
+          "validation": {
+            "status": "rejected",
+            "issues": [
+              "unresolved provider gaps or invalid observations"
+            ],
+            "calendar": "XNYS",
+            "calendar_estimated": false,
+            "cutoff": "2026-12-22T00:00:00+00:00",
+            "missing_count": 0,
+            "missing_ranges": [],
+            "partial_count": 0,
+            "required_warmup": 220,
+            "available_warmup": 220,
+            "evaluated_signal_bars": 64,
+            "warmup_start": "2025-11-04T00:00:00+00:00",
+            "last_close": "2026-12-21T21:00:00+00:00",
+            "provider_limits": {
+              "invalid_observations": 1
+            },
+            "truncated": false,
+            "provider_first_trade": null,
+            "provider_retention_start": null,
+            "available_evaluation_start": "2026-09-22T00:00:00+00:00"
+          }
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.375,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1h",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.0,
+        "effective_interval": "1h",
+        "effective_start": "2026-11-23T03:45:00+00:00",
+        "effective_end": "2026-12-21T10:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 397,
+        "evaluation_bars": null,
+        "evaluated_signals": 120,
+        "trades": 1,
+        "coverage": "exploratory",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.094,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "2h",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 422,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.078,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "historical_provider_unavailable",
+          "message": "Yahoo Finance returned no observations for this listing and range",
+          "action": "Check historical preflight and try an available period."
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.062,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "4h",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 422,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.656,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "historical_provider_unavailable",
+          "message": "Yahoo Finance returned no observations for this listing and range",
+          "action": "Check historical preflight and try an available period."
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1d",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.032,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1d",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.218,
+        "effective_interval": "1d",
+        "effective_start": "2026-09-22T03:45:00+00:00",
+        "effective_end": "2026-12-21T10:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 281,
+        "evaluation_bars": null,
+        "evaluated_signals": 61,
+        "trades": 0,
+        "coverage": "exploratory",
+        "detail": []
+      },
+      {
+        "type": "futures",
+        "status": 404,
+        "detail": "Unknown instrument futures:BINANCE:BTCUSDT"
+      }
+    ],
+    "release": [
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 1.297,
+        "effective_interval": "1h",
+        "effective_start": "2026-11-21T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 964,
+        "evaluation_bars": 744,
+        "evaluated_signals": 744,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 0.297,
+        "effective_interval": "2h",
+        "effective_start": "2026-11-21T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 592,
+        "evaluation_bars": 372,
+        "evaluated_signals": 372,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 0.328,
+        "effective_interval": "4h",
+        "effective_start": "2026-10-22T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 586,
+        "evaluation_bars": 366,
+        "evaluated_signals": 366,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "crypto:BINANCE:BTCUSDT",
+        "interval": "1d",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "binance",
+        "elapsed_seconds": 0.265,
+        "effective_interval": "1d",
+        "effective_start": "2026-09-22T00:00:00+00:00",
+        "effective_end": "2026-12-22T00:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 311,
+        "evaluation_bars": 91,
+        "evaluated_signals": 91,
+        "trades": 1,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 409,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 2.219,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "insufficient_warmup",
+          "message": "Research coverage rejected: missing observations, insufficient warm-up, unresolved provider gaps or invalid observations (1 missing)",
+          "validation": {
+            "status": "rejected",
+            "issues": [
+              "missing observations",
+              "insufficient warm-up",
+              "unresolved provider gaps or invalid observations"
+            ],
+            "calendar": "XNYS",
+            "calendar_estimated": false,
+            "cutoff": "2026-12-22T00:00:00+00:00",
+            "missing_count": 1,
+            "missing_ranges": [
+              [
+                "2026-11-05T17:30:00+00:00",
+                "2026-11-05T18:30:00+00:00"
+              ]
+            ],
+            "partial_count": 57,
+            "required_warmup": 220,
+            "available_warmup": 219,
+            "evaluated_signal_bars": 116,
+            "warmup_start": "2026-10-01T15:30:00+00:00",
+            "last_close": "2026-12-21T21:00:00+00:00",
+            "provider_limits": {
+              "missing_observations": 1
+            },
+            "truncated": false,
+            "provider_first_trade": null,
+            "provider_retention_start": "2024-12-23T05:10:00+00:00",
+            "available_evaluation_start": "2026-11-23T15:30:00+00:00"
+          }
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 409,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.844,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "insufficient_warmup",
+          "message": "Research coverage rejected: missing observations, insufficient warm-up, unresolved provider gaps or invalid observations (1 missing)",
+          "validation": {
+            "status": "rejected",
+            "issues": [
+              "missing observations",
+              "insufficient warm-up",
+              "unresolved provider gaps or invalid observations"
+            ],
+            "calendar": "XNYS",
+            "calendar_estimated": false,
+            "cutoff": "2026-12-22T00:00:00+00:00",
+            "missing_count": 1,
+            "missing_ranges": [
+              [
+                "2026-11-05T16:30:00+00:00",
+                "2026-11-05T18:30:00+00:00"
+              ]
+            ],
+            "partial_count": 94,
+            "required_warmup": 220,
+            "available_warmup": 219,
+            "evaluated_signal_bars": 57,
+            "warmup_start": "2026-08-10T17:30:00+00:00",
+            "last_close": "2026-12-21T21:00:00+00:00",
+            "provider_limits": {
+              "missing_observations": 1
+            },
+            "truncated": false,
+            "provider_first_trade": null,
+            "provider_retention_start": "2024-12-23T05:10:00+00:00",
+            "available_evaluation_start": "2026-11-23T16:30:00+00:00"
+          }
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 409,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 7.484,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "incomplete_history",
+          "message": "Research coverage rejected: missing observations, unresolved provider gaps or invalid observations (2 missing)",
+          "validation": {
+            "status": "rejected",
+            "issues": [
+              "missing observations",
+              "unresolved provider gaps or invalid observations"
+            ],
+            "calendar": "XNYS",
+            "calendar_estimated": false,
+            "cutoff": "2026-12-22T00:00:00+00:00",
+            "missing_count": 2,
+            "missing_ranges": [
+              [
+                "2025-12-24T14:30:00+00:00",
+                "2025-12-24T18:00:00+00:00"
+              ],
+              [
+                "2026-11-05T14:30:00+00:00",
+                "2026-11-05T18:30:00+00:00"
+              ]
+            ],
+            "partial_count": 262,
+            "required_warmup": 220,
+            "available_warmup": 220,
+            "evaluated_signal_bars": 40,
+            "warmup_start": "2025-12-04T14:30:00+00:00",
+            "last_close": "2026-12-21T21:00:00+00:00",
+            "provider_limits": {
+              "missing_observations": 2
+            },
+            "truncated": false,
+            "provider_first_trade": null,
+            "provider_retention_start": "2024-12-23T05:10:00+00:00",
+            "available_evaluation_start": "2026-10-21T17:30:00+00:00"
+          }
+        }
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "1d",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.563,
+        "effective_interval": "1d",
+        "effective_start": "2026-09-22T13:30:00+00:00",
+        "effective_end": "2026-12-21T21:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 284,
+        "evaluation_bars": 64,
+        "evaluated_signals": 64,
+        "trades": 0,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.187,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1h",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.719,
+        "effective_interval": "1h",
+        "effective_start": "2026-11-23T03:45:00+00:00",
+        "effective_end": "2026-12-21T10:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 397,
+        "evaluation_bars": 140,
+        "evaluated_signals": 120,
+        "trades": 1,
+        "coverage": "exploratory",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.062,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "2h",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-11-21",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 3.313,
+        "effective_interval": "2h",
+        "effective_start": "2026-11-23T03:45:00+00:00",
+        "effective_end": "2026-12-21T10:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 369,
+        "evaluation_bars": 80,
+        "evaluated_signals": 60,
+        "trades": 1,
+        "coverage": "exploratory",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.031,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "4h",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-10-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 8.406,
+        "effective_interval": "4h",
+        "effective_start": "2026-10-22T07:45:00+00:00",
+        "effective_end": "2026-12-21T10:00:00+00:00",
+        "warmup": 219,
+        "history_bars": 515,
+        "evaluation_bars": 81,
+        "evaluated_signals": 40,
+        "trades": 0,
+        "coverage": "exploratory",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1d",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": false,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.032,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": [
+          "NSE session coverage includes estimates. Choose another verified period or explicitly select exploratory history."
+        ]
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "india:NSE:RELIANCE",
+        "interval": "1d",
+        "data_quality_policy": "exploratory_unverified",
+        "evaluation_start": "2026-09-22",
+        "evaluation_end": "2026-12-21",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 0.687,
+        "effective_interval": "1d",
+        "effective_start": "2026-09-22T03:45:00+00:00",
+        "effective_end": "2026-12-21T10:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 281,
+        "evaluation_bars": 61,
+        "evaluated_signals": 61,
+        "trades": 0,
+        "coverage": "exploratory",
+        "detail": []
+      },
+      {
+        "type": "futures",
+        "status": 404,
+        "detail": "Unknown instrument futures:BINANCE:BTCUSDT"
+      }
+    ],
+    "us_intraday_control": [
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "1h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-19",
+        "evaluation_end": "2026-11-04",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.547,
+        "effective_interval": "1h",
+        "effective_start": "2026-10-19T13:30:00+00:00",
+        "effective_end": "2026-11-04T21:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 348,
+        "evaluation_bars": 91,
+        "evaluated_signals": 78,
+        "trades": 1,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "2h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-10-19",
+        "evaluation_end": "2026-11-04",
+        "status": 200,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 1.562,
+        "effective_interval": "2h",
+        "effective_start": "2026-10-19T13:30:00+00:00",
+        "effective_end": "2026-11-04T21:00:00+00:00",
+        "warmup": 220,
+        "history_bars": 346,
+        "evaluation_bars": 52,
+        "evaluated_signals": 39,
+        "trades": 1,
+        "coverage": "verified",
+        "detail": []
+      },
+      {
+        "type": "matrix",
+        "instrument_id": "global:NASDAQ:AAPL",
+        "interval": "4h",
+        "data_quality_policy": "strict_verified",
+        "evaluation_start": "2026-11-03",
+        "evaluation_end": "2026-11-04",
+        "status": 409,
+        "runnable": true,
+        "provider": "yahoo_finance",
+        "elapsed_seconds": 4.703,
+        "effective_interval": null,
+        "effective_start": null,
+        "effective_end": null,
+        "warmup": null,
+        "history_bars": null,
+        "evaluation_bars": null,
+        "evaluated_signals": null,
+        "trades": null,
+        "coverage": null,
+        "detail": {
+          "code": "incomplete_history",
+          "message": "Research coverage rejected: missing observations, unresolved provider gaps or invalid observations (1 missing)",
+          "validation": {
+            "status": "rejected",
+            "issues": [
+              "missing observations",
+              "unresolved provider gaps or invalid observations"
+            ],
+            "calendar": "XNYS",
+            "calendar_estimated": false,
+            "cutoff": "2026-11-05T00:00:00+00:00",
+            "missing_count": 1,
+            "missing_ranges": [
+              [
+                "2025-12-24T14:30:00+00:00",
+                "2025-12-24T18:00:00+00:00"
+              ]
+            ],
+            "partial_count": 222,
+            "required_warmup": 220,
+            "available_warmup": 220,
+            "evaluated_signal_bars": 2,
+            "warmup_start": "2025-12-16T14:30:00+00:00",
+            "last_close": "2026-11-04T21:00:00+00:00",
+            "provider_limits": {
+              "missing_observations": 1
+            },
+            "truncated": false,
+            "provider_first_trade": null,
+            "provider_retention_start": "2024-12-23T05:11:00+00:00",
+            "available_evaluation_start": "2026-11-02T18:30:00+00:00"
+          }
+        }
+      }
+    ]
+  }
+}

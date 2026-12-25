@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
 
@@ -34,6 +34,18 @@ class Strategy:
     warmup: Callable
     decide: Callable
     name: str = "Trend + Donchian"
+    directions: tuple[str, ...] = ("long_only", "short_only", "long_short")
+    requires_volume: Callable = lambda _: False
+    conditional_fields: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    search_space: dict[str, tuple[int | float | bool | str, ...]] = field(default_factory=dict)
+    constraints: tuple[tuple[str, str], ...] = ()
+
+    def default_warmup(self) -> int | None:
+        try:
+            config = self.parameters.model_validate({})
+        except ValidationError:
+            return None
+        return self.warmup(config)
 
 
 STRATEGIES: dict[str, Strategy] = {}
@@ -67,7 +79,8 @@ def volume_issue(signals: pd.DataFrame, required: bool) -> str | None:
 def trend_decisions(signals, strategy_config, direction_mode, compute_indicators) -> Decisions:
     data = (compute_indicators(signals) if strategy_config == DEFAULT_STRATEGY_CONFIG
             else compute_indicators(signals, strategy_config=strategy_config))
-    data = data.loc[signals.index]
+    if not data.index.equals(signals.index):
+        data = data.loc[signals.index]
     fast_sma = f"sma_{strategy_config.sma_fast_period}"
     slow_sma = f"sma_{strategy_config.sma_slow_period}"
     rsi_col = f"rsi_{strategy_config.rsi_period}"
@@ -75,8 +88,7 @@ def trend_decisions(signals, strategy_config, direction_mode, compute_indicators
     entry_col = f"donchian_upper_{strategy_config.donchian_entry_period}"
     exit_col = f"donchian_lower_{strategy_config.donchian_exit_period}"
     rvol_col = f"rvol_{strategy_config.rvol_period}"
-    # Rolling channels are computed on completed bars. Signal arrays are read
-    # at i-1 when the simulator considers an entry at bar i's open.
+    # A channel uses only bars completed before its signal observation.
     slow_prior = data[slow_sma].shift(20)
     eligible = data[[fast_sma, slow_sma, rsi_col, "adx", atr_col, entry_col]].notna().all(axis=1) & slow_prior.notna()
     volume_ok = data[rvol_col] >= strategy_config.min_rvol if strategy_config.use_volume_filter else pd.Series(True, index=data.index)
@@ -88,7 +100,9 @@ def trend_decisions(signals, strategy_config, direction_mode, compute_indicators
     momentum_long = trend_long & adx_ok & (data[rsi_col] > strategy_config.rsi_threshold)
     momentum_short = trend_short & adx_ok & (data[rsi_col] < 100 - strategy_config.rsi_threshold)
     long_entries = (eligible & volume_ok & momentum_long & (data["close"] > data[entry_col])).to_numpy()
-    entry_lows = data["low"].rolling(strategy_config.donchian_entry_period).min().shift(1)
+    short_entry_col = f"donchian_lower_{strategy_config.donchian_entry_period}"
+    entry_lows = (data[short_entry_col] if short_entry_col in data else
+                  data["low"].rolling(strategy_config.donchian_entry_period).min().shift(1))
     short_entries = (eligible & volume_ok & momentum_short & (data["close"] < entry_lows)).to_numpy()
     trend = trend_long | trend_short
     momentum = momentum_long | momentum_short
@@ -101,8 +115,11 @@ def trend_decisions(signals, strategy_config, direction_mode, compute_indicators
     }
     if strategy_config.use_volume_filter:
         diagnostics["undefined_relative_volume"] = data[rvol_col].isna().to_numpy()
-    exit_low = data["low"].rolling(strategy_config.donchian_exit_period).min().shift(1).to_numpy()
-    exit_high = data["high"].rolling(strategy_config.donchian_exit_period).max().shift(1).to_numpy()
+    short_exit_col = f"donchian_upper_{strategy_config.donchian_exit_period}"
+    exit_low = (data[exit_col] if exit_col in data else
+                data["low"].rolling(strategy_config.donchian_exit_period).min().shift(1)).to_numpy()
+    exit_high = (data[short_exit_col] if short_exit_col in data else
+                 data["high"].rolling(strategy_config.donchian_exit_period).max().shift(1)).to_numpy()
     atr = data[atr_col].to_numpy()
     latest = data.iloc[-1]
     strategy_indicators = {
@@ -122,6 +139,10 @@ TREND = Strategy(
     "trend-donchian", "2.0.0", "Trend confirmation and prior-channel breakout with ATR stops",
     ("1d", "4h", "1h", "2h", "1wk"), ("normalized", "venue"), StrategyConfig,
     ("SMA", "RSI", "ATR", "ADX", "Donchian", "RVOL"), required_warmup_bars, trend_decisions,
+    requires_volume=lambda config: config.use_volume_filter,
+    conditional_fields={"use_volume_filter": ("rvol_period", "min_rvol")},
+    search_space={"donchian_entry_period": (15, 20, 40), "donchian_exit_period": (7, 10, 20)},
+    constraints=(("sma_fast_period", "sma_slow_period"),),
 )
 register(TREND)
 

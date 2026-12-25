@@ -15,13 +15,18 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _LOCAL_AUTHORITY = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?", re.I)
 MAX_REQUEST_BYTES = 256 * 1024
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-_LIMITS = {"rest": 32, "stream": 8, "research": 2, "analytics": 4}
+_LIMITS = {"rest": 32, "stream": 8, "research": 2, "preflight": 2, "job_status": 4, "analytics": 4}
 
 
 def request_budget(path: str) -> str:
-    if path.rstrip("/") == "/api/market/quotes/stream":
+    path = path.rstrip("/")
+    if path == "/api/backtests/preflight":
+        return "preflight"
+    if path == "/api/backtests/jobs" or path.startswith("/api/backtests/jobs/"):
+        return "job_status"
+    if path == "/api/market/quotes/stream":
         return "stream"
-    if path.startswith("/api/backtests/"):
+    if path.startswith("/api/backtests/") and path != "/api/backtests/strategies":
         return "research"
     if path.startswith("/api/analytics/on-demand/") or path.endswith("/analytics-snapshot"):
         return "analytics"
@@ -78,7 +83,7 @@ class LocalAccessMiddleware:
             await self.app(scope, receive, send)
             return
 
-        async def reject(status: int, detail: str, extra: dict[str, str] | None = None) -> None:
+        async def reject(status: int, detail: str | dict[str, str], extra: dict[str, str] | None = None) -> None:
             headers = {"Cache-Control": "no-store", **(extra or {})}
             await JSONResponse({"detail": detail}, status, headers)(scope, receive, send)
 
@@ -117,7 +122,10 @@ class LocalAccessMiddleware:
             return
         budget = request_budget(path)
         if self._in_flight[budget] >= _LIMITS[budget]:
-            await reject(429, "Too many concurrent API requests", {"Retry-After": "1"})
+            await reject(429, {
+                "code": "concurrency_limit",
+                "message": "The local server is busy. Try again shortly.",
+            }, {"Retry-After": "1"})
             return
         if method not in _SAFE_METHODS and self._write_rate_limited():
             await reject(429, "Too many API write requests", {"Retry-After": "60"})

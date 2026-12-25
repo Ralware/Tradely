@@ -44,6 +44,7 @@ This index points to current user and engineering guidance. The source code, tes
 
 ## Verification
 
+- [Project audit](verification/PROJECT_AUDIT_2026_12_25.md) and [backtesting interval verification](verification/BACKTEST_INTERVAL_FOLLOWUP.md).
 - [Test report](verification/TEST_REPORT.md) — cleanup validation results and checks not run.
 - [Performance verification](verification/PERFORMANCE.md) — benchmark method and evidence limitations.
 

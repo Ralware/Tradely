@@ -2,7 +2,6 @@ import { parseTimestampToEpochSeconds } from '../components/charts/liveCandleUti
 import type { ReconciledCandle } from '../components/charts/candleReconcile';
 import { samePriceBasis, type DatasetIdentity } from './datasetPolicy';
 
-export type ReplayPhase = 'LIVE' | 'SELECTING_START' | 'REPLAY_PAUSED' | 'REPLAY_PLAYING' | 'REPLAY_FINISHED';
 export const replaySpeeds = [.25, .5, 1, 2, 5, 10] as const;
 export type ReplaySpeed = typeof replaySpeeds[number];
 

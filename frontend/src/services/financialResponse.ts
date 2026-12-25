@@ -1,6 +1,6 @@
 import { validateCandle } from '../components/charts/liveCandleUtils';
 import { isDatasetIdentity } from './datasetPolicy';
-import { record, validConfig } from './strategyParameters';
+import { parameterErrors, record, TREND_FALLBACK, validConfig } from './strategyParameters';
 
 function invalid(field: string): never {
   throw new Error('Invalid financial response at ' + field + '. Refresh the data before continuing.');
@@ -79,8 +79,16 @@ export function validateFinancialResponse(path: string, value: unknown, method: 
     return;
   }
   if (path.startsWith('/api/backtests/jobs')) {
+    if (path === '/api/backtests/jobs' && method === 'GET') {
+      rows(value.jobs, 'research jobs', (job, label) => {
+        if (typeof job.id !== 'string' || typeof job.stage !== 'string') invalid(label);
+      });
+      return;
+    }
     if (typeof value.id !== 'string' || typeof value.stage !== 'string') invalid('research job');
-    if (value.result != null && !(record(value.result) && value.result.kind === 'study')) {
+    if (value.result != null && !(record(value.result) && (
+      value.result.kind === 'study' || value.result.kind === 'research_dataset'
+    ))) {
       validateFinancialResponse('/api/backtests/trend-breakout', value.result, method);
     }
     return;
@@ -100,7 +108,8 @@ export function validateFinancialResponse(path: string, value: unknown, method: 
   }
   if (path === '/api/backtests/trend-breakout' || path.startsWith('/api/backtests/experiments/')) {
     numbers(value, 'backtest', ['initial_capital', 'final_equity', 'net_profit_loss', 'trade_count', 'net_return_pct']);
-    if (!validConfig(value.strategy_config) || value.strategy_config.sma_fast_period >= value.strategy_config.sma_slow_period)
+    if (!validConfig(value.strategy_config) || ((!value.strategy_id || value.strategy_id === TREND_FALLBACK.id) &&
+      Object.keys(parameterErrors(value.strategy_config, TREND_FALLBACK)).length))
       invalid('strategy_config');
     rows(value.trades, 'trades', (row, label) => numbers(row, label, ['quantity', 'entry_price', 'exit_price', 'net_pnl']));
     if (!Array.isArray(value.trades) || (value.compact !== true && value.trades.length !== value.trade_count)) invalid('trade_count');

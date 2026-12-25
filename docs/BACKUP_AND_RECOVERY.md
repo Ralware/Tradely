@@ -17,7 +17,7 @@ uv run --no-sync python -m app.research.recovery preview data/recovered.sqlite3 
 uv run --no-sync python -m app.research.recovery restore data/recovered.sqlite3 private.research-bundle
 ```
 
-Add --studies PATH when exporting a directory of study checkpoints. The bundle includes archived experiments, referenced datasets, optional study plans and outcomes, and the simulation inputs for new studies. Keep source frames for older studies that lack input references. Use study_inputs(directory, identity) in app.research.studies to check the recovered universe. Browser settings use the separate procedure below.
+Add `--studies PATH` to include study checkpoints, inputs, preregistration records and the holdout reveal ledger. The bundle always includes archived experiments and registered datasets. Keep source frames for older studies that lack input references. Use `study_inputs(directory, identity)` in `app.research.studies` to check the recovered universe. SQLite read indexes regenerate from the restored archives. Browser settings use the separate procedure below.
 
 Use a fresh destination, stop active writers and preview first. The unencrypted gzip bundle carries a version and SHA-256 checksum. Only accept trusted files. Checksums detect corruption and do not authenticate a sender. The expanded JSON limit is 128 MiB. Publication requires a local filesystem supporting hard links. Restore checks all references first, writes datasets before manifests, reuses verified duplicates and refuses study collisions. Publication is per object. An interruption can leave a partial new directory. Retry to a fresh destination and verify a reproduced experiment before retiring original copies. There is no automatic research deletion.
 

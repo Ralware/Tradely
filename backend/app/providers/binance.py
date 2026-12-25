@@ -181,10 +181,6 @@ class BinanceProvider(MarketDataProvider):
         )
         return frame
 
-    def latest_price(self, symbol: str) -> str:
-        self.symbol_info(symbol)
-        return str(self._get("ticker/price", symbol=symbol)["price"])
-
     def rolling_ticker(self, symbol: str) -> dict:
         self.symbol_info(symbol)
         ticker = self._get("ticker/24hr", symbol=symbol)

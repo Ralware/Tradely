@@ -11,6 +11,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: Size;
   loading?: boolean;
   icon?: IconName;
+  iconSize?: number;
   children?: ReactNode;
 }
 
@@ -35,12 +36,12 @@ export function Button({
   size = 'sm',
   loading,
   icon,
+  iconSize = size === 'sm' ? 12 : 14,
   children,
   className,
   disabled,
   ...rest
 }: ButtonProps) {
-  const iconSize = size === 'sm' ? 12 : 14;
   return (
     <button
       type="button"
@@ -57,7 +58,7 @@ export function Button({
       {loading ? (
         <span className="button-spinner inline-block shrink-0" style={{ width: iconSize, height: iconSize }} aria-hidden="true" />
       ) : icon ? (
-        <Icon name={icon} size={iconSize} />
+        <Icon name={icon} size={iconSize} className="shrink-0" />
       ) : loading === false ? <span className="shrink-0" style={{ width: iconSize }} aria-hidden="true" /> : null}
       {children}
     </button>

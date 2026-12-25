@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal
+from functools import partial
 from typing import Literal
 
 import numpy as np
 import pandas as pd
+from pydantic import BaseModel
 
 from app.core.fills import FeeSchedule
 from app.core.models import RuleWindow, VenueAssumptions
@@ -13,8 +15,13 @@ from app.core.timeframes import INTERVAL_SECONDS
 from app.research.jobs import check_cancelled
 from app.research.registry import STRATEGIES, TREND, required_warmup_bars, volume_issue
 from app.services.execution import ExecutionIncomplete, size_order, stop_price, validate_fill
-from app.services.indicators import trend_indicators as compute_indicators
-from app.services.observations import execution_prices, observations
+from app.services.indicators import trend_indicators as default_indicators
+from app.services.observations import (
+    NoEvaluableSignals,
+    execution_prices,
+    observations,
+    publication_schedule,
+)
 from app.services.performance_metrics import _risk_returns as _risk_returns
 from app.services.performance_metrics import _trade_streaks as _trade_streaks
 from app.services.performance_metrics import performance_metrics
@@ -22,17 +29,19 @@ from app.services.strategy_config import DEFAULT_STRATEGY_CONFIG, StrategyConfig
 from app.services.technical_rating_cache import SnapshotCalculationCache
 from app.services.tv_technical_rating import ohlcv_fingerprint
 
+compute_indicators = default_indicators
 decision_cache = SnapshotCalculationCache(
     max_entries=16, clone=dict, max_weight=32 * 1024 * 1024, weight=lambda entry: entry["bytes"],
 )
 
 
-def warmup_calendar_days(config: StrategyConfig, market: str, interval: str) -> int:
+def warmup_calendar_days(config: StrategyConfig | int, market: str, interval: str) -> int:
+    bars = config if isinstance(config, int) else required_warmup_bars(config)
     seconds = INTERVAL_SECONDS[interval]
     if market == "crypto":
-        return math.ceil(required_warmup_bars(config) * seconds / 86400) + 2
+        return math.ceil(bars * seconds / 86400) + 2
     bars_per_session = max(1, (6 * 3600) // seconds)
-    return math.ceil(required_warmup_bars(config) / bars_per_session * max(1, seconds / 86400) * 1.65) + 7
+    return math.ceil(bars / bars_per_session * max(1, seconds / 86400) * 1.65) + 7
 
 
 def run_trend_breakout_backtest(
@@ -50,7 +59,7 @@ def run_trend_breakout_backtest(
     interval: str = "1d",
     direction_mode: Literal["long_only", "short_only", "long_short"] = "long_only",
     strategy_id: str = TREND.id,
-    strategy_config: StrategyConfig = DEFAULT_STRATEGY_CONFIG,
+    strategy_config: BaseModel | None = None,
     evaluation_start: pd.Timestamp | None = None,
     cache_scope: str | None = None,
 ) -> dict:
@@ -64,7 +73,11 @@ def run_trend_breakout_backtest(
     if not isinstance(frame.index, pd.DatetimeIndex) or not frame.index.is_monotonic_increasing or not frame.index.is_unique:
         raise ValueError("Backtest requires unique, chronological candle timestamps")
     strategy = STRATEGIES.get(strategy_id)
-    if strategy is None or not isinstance(strategy_config, strategy.parameters):
+    if strategy is None:
+        raise ValueError("Unknown strategy")
+    if strategy_config is None:
+        strategy_config = DEFAULT_STRATEGY_CONFIG if strategy is TREND else strategy.parameters.model_validate({})
+    if not isinstance(strategy_config, strategy.parameters):
         raise ValueError("Unknown strategy or incompatible parameters")
     if rule_windows:
         if venue_rules or len({w.rules.instrument_id for w in rule_windows}) != 1:
@@ -76,9 +89,11 @@ def run_trend_breakout_backtest(
     if ("venue" if venue_rules or rule_windows else "normalized") not in strategy.modes:
         raise ValueError("Unsupported execution mode")
     indicator_warmup = strategy.warmup(strategy_config)
+    if indicator_warmup < 1:
+        raise ValueError("A strategy requires at least one completed lookback observation")
     if interval not in INTERVAL_SECONDS or interval not in strategy.intervals:
         raise ValueError(f"Unsupported backtest interval: {interval}")
-    execution, signals, ends = observations(frame, interval, market)
+    execution, signals, ends = observations(frame, interval, market, exchange=exchange)
     excluded_incomplete = len(execution) != len(frame)
     required_candles = indicator_warmup + int(evaluation_start is None)
     if len(signals) < indicator_warmup or len(execution) < required_candles:
@@ -91,14 +106,14 @@ def run_trend_breakout_backtest(
         raise ValueError("Invalid initial capital or risk fraction")
     if not (math.isfinite(cost_bps_per_side) and 0 <= slippage_bps_per_side <= cost_bps_per_side) or not 0 < max_position_fraction <= 1:
         raise ValueError("Invalid cost or max position setting")
-    if direction_mode not in ("long_only", "short_only", "long_short"):
+    if direction_mode not in strategy.directions:
         raise ValueError("Invalid direction_mode")
     ohlc = execution_prices(execution)
     if "volume" in execution:
         volume = execution.volume.dropna().to_numpy(dtype=float)
         if not np.isfinite(volume).all() or (volume < 0).any():
             raise ValueError("Invalid execution volume")
-    issue = volume_issue(signals, strategy_config.use_volume_filter)
+    issue = volume_issue(signals, strategy.requires_volume(strategy_config))
     if issue:
         raise ValueError(issue)
     check_cancelled("calculating_indicators")
@@ -110,7 +125,9 @@ def run_trend_breakout_backtest(
                         strategy.id, strategy.version, fingerprint)
 
         def calculate():
-            value = strategy.decide(signals, strategy_config, direction_mode, compute_indicators)
+            indicators = (partial(default_indicators, cache_key=(cache_scope, strategy.version, fingerprint))
+                          if compute_indicators is default_indicators else compute_indicators)
+            value = strategy.decide(signals, strategy_config, direction_mode, indicators)
             arrays = (value.long_entries, value.short_entries, value.long_exits, value.short_exits,
                       value.initial_distance, value.trailing_distance, *value.diagnostics.values())
             for array in arrays:
@@ -163,7 +180,7 @@ def run_trend_breakout_backtest(
         if uncertain:
             trade.update(exit_time=None, holding_hours=None)
         for key in ("signal_close", "signal_available_at", "order_scheduled_at",
-                    "initial_stop", "initial_risk", "intended_risk", "risk_utilization"):
+                    "decision_at", "initial_stop", "initial_risk", "intended_risk", "risk_utilization"):
             trade[key] = open_position[key]
         trade["r_multiple"] = net / open_position["initial_risk"]
         trade["realized_loss"] = max(0.0, -net)
@@ -195,10 +212,9 @@ def run_trend_breakout_backtest(
     if availability.hasnans or (availability < ends).any() or not availability.is_monotonic_increasing:
         raise ValueError("Invalid signal availability")
     full_rows = np.flatnonzero(signal_rows >= 0)
-    available_rows = availability[full_rows].searchsorted(opens, side="right") - 1
-    new_observation = np.r_[True, np.diff(available_rows) > 0]
-    evaluated = available_rows[first_bar:][new_observation[first_bar:]]
-    evaluated = evaluated[evaluated >= indicator_warmup - 1]
+    cursors, evaluated = publication_schedule(opens, availability[full_rows], first_bar, indicator_warmup)
+    if not len(evaluated):
+        raise NoEvaluableSignals()
     if ("undefined_relative_volume" in decisions.diagnostics and len(evaluated)
             and decisions.diagnostics["undefined_relative_volume"][evaluated].all()):
         raise ValueError("Relative volume is undefined throughout the evaluation window")
@@ -212,8 +228,8 @@ def run_trend_breakout_backtest(
     for i, close_time in enumerate(ends[first_bar:], first_bar):
         if i % 256 == 0:
             check_cancelled()
-        previous = available_rows[i] if new_observation[i] else -1
-        signal_bar = full_rows[previous] if previous >= 0 else -1
+        begin, end = cursors[i - 1], cursors[i]
+        previous = end - 1 if end > begin else -1
         exited_this_bar = False
         open_price, high, low, close = ohlc[i]
         if rule_windows:
@@ -234,15 +250,22 @@ def run_trend_breakout_backtest(
                     raise incomplete("Rule change invalidates an outstanding position", ts, "venue_rules", position, open_price)
             venue_rules = active
 
-        pending_exit = False
-        if position is not None and previous >= 0 and signal_bar >= position["entry_bar"]:
+        exit_signal = None
+        if position is not None and end > begin:
             long_position = position["direction"] == "LONG"
-            distance = decisions.trailing_distance[previous]
-            if pd.notna(distance):
-                candidate = ohlc[signal_bar, 3] + (-distance if long_position else distance)
-                ratchet = max if long_position else min
-                position["stop"] = ratchet(position["stop"], stop_price(candidate, position["direction"], venue_rules))
-            pending_exit = bool(decisions.long_exits[previous] if long_position else decisions.short_exits[previous])
+            exit_flags = decisions.long_exits if long_position else decisions.short_exits
+            ratchet = max if long_position else min
+            for signal in range(begin, end):
+                signal_bar = full_rows[signal]
+                if signal_bar < position["entry_bar"]:
+                    continue
+                if exit_flags[signal]:
+                    exit_signal = signal_bar
+                    break
+                distance = decisions.trailing_distance[signal]
+                if pd.notna(distance):
+                    candidate = ohlc[signal_bar, 3] + (-distance if long_position else distance)
+                    position["stop"] = ratchet(position["stop"], stop_price(candidate, position["direction"], venue_rules))
 
         stop_hit = (
             position is not None
@@ -253,23 +276,27 @@ def run_trend_breakout_backtest(
             )
         )
         # Check protective stop known before this candle. Gap-through stops fill at open.
-        if stop_hit and position is not None and not pending_exit:
+        if stop_hit and position is not None and exit_signal is None:
             stop = float(position["stop"])
             exit_price = _stop_fill(position, open_price, stop)
             equity += settle(position, opens[i], exit_price, "protective_stop", i, exit_price != open_price)
             position = None
             exited_this_bar = True
 
-        # A close-based exit signal from the previous bar executes at this bar's open.
-        elif position is not None and pending_exit:
+        # A published market exit executes at the current open, ahead of intrabar protection.
+        elif position is not None and exit_signal is not None:
             exit_price = open_price
             equity += settle(position, opens[i], exit_price, decisions.exit_reason, i)
+            trades[-1].update(exit_signal_time=data.index[exit_signal].isoformat(),
+                              exit_signal_available_at=availability[exit_signal].isoformat(),
+                              exit_decision_at=opens[i].isoformat())
             position = None
             exited_this_bar = True
 
         # Enter at this bar's open if the prior completed bar generated a full setup.
         if (position is None and not exited_this_bar and previous >= indicator_warmup - 1
                 and (long_entries[previous] or short_entries[previous])):
+            signal_bar = full_rows[previous]
             ts = opens[i]
             distance = float(decisions.initial_distance[previous])
             direction = "LONG" if long_entries[previous] else "SHORT"
@@ -294,6 +321,7 @@ def run_trend_breakout_backtest(
                     "signal_close": ends[signal_bar].isoformat(),
                     "signal_available_at": availability[signal_bar].isoformat(),
                     "order_scheduled_at": availability[signal_bar].isoformat(),
+                    "decision_at": ts.isoformat(),
                 }
 
         entry_stop_hit = (
@@ -324,8 +352,7 @@ def run_trend_breakout_backtest(
 
     # Close an open position on the final available close so metrics are fully realised.
     if position is not None:
-        last = data.iloc[-1]
-        exit_price = float(last["close"])
+        exit_price = float(ohlc[-1, 3])
         equity += settle(position, ends[-1], exit_price, "end_of_test", len(data) - 1)
         if equity_curve:
             equity_curve[-1]["equity"] = equity
@@ -396,6 +423,8 @@ def run_trend_breakout_backtest(
         "rule_basis": "dated_assumptions" if rule_windows else "assumptions" if static_rules else "normalized",
         "rejected_entries": rejected,
         "signal_diagnostics": diagnostics,
+        "evaluation_status": ("traded" if trades else "entries_rejected" if rejected else
+                              "signals_filtered" if not diagnostics["generated_entry_signals"] else "no_trades"),
         "requested_start": evaluation_start.isoformat() if evaluation_start is not None else None,
         "direction_mode": direction_mode,
         "strategy_config": strategy_config.model_dump(mode="json"),

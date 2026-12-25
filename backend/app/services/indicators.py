@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd
 
 from app.services.strategy_config import StrategyConfig
+from app.services.technical_rating_cache import SnapshotCalculationCache
+
+indicator_cache = SnapshotCalculationCache(
+    max_entries=96, clone=dict, max_weight=32 * 1024 * 1024, weight=lambda entry: entry["bytes"],
+)
 
 
 def validate_ohlcv(frame: pd.DataFrame, *, require_volume: bool = True) -> pd.DataFrame:
@@ -115,16 +122,17 @@ def atr(frame: pd.DataFrame, period: int = 14) -> pd.Series:
     return wilder_smooth(true_range(frame), period)
 
 
-def adx(frame: pd.DataFrame, period: int = 14) -> pd.DataFrame:
+def adx(frame: pd.DataFrame, period: int = 14, *, smoothed_range: pd.Series | None = None) -> pd.DataFrame:
     if period < 1:
         raise ValueError("period must be >= 1")
     up_move = frame["high"].diff()
     down_move = -frame["low"].diff()
     plus_dm = pd.Series(np.where((up_move > down_move) & (up_move > 0), up_move, 0.0), index=frame.index)
     minus_dm = pd.Series(np.where((down_move > up_move) & (down_move > 0), down_move, 0.0), index=frame.index)
-    tr_smoothed = wilder_smooth(true_range(frame), period)
-    plus_di = 100 * wilder_smooth(plus_dm, period) / tr_smoothed.replace(0, np.nan)
-    minus_di = 100 * wilder_smooth(minus_dm, period) / tr_smoothed.replace(0, np.nan)
+    tr_smoothed = wilder_smooth(true_range(frame), period) if smoothed_range is None else smoothed_range
+    nonzero_range = tr_smoothed.replace(0, np.nan)
+    plus_di = 100 * wilder_smooth(plus_dm, period) / nonzero_range
+    minus_di = 100 * wilder_smooth(minus_dm, period) / nonzero_range
     denominator = (plus_di + minus_di).replace(0, np.nan)
     dx = 100 * (plus_di - minus_di).abs() / denominator
     return pd.DataFrame(
@@ -221,19 +229,40 @@ def _stochastic_from_rsi(rsi_values: pd.Series, stoch_period: int) -> pd.Series:
     return 100 * (rsi_values - lowest) / (highest - lowest).replace(0, np.nan)
 
 
-def trend_indicators(frame: pd.DataFrame, *, strategy_config: StrategyConfig | None = None) -> pd.DataFrame:
+def trend_indicators(frame: pd.DataFrame, *, strategy_config: StrategyConfig | None = None,
+                     cache_key: tuple[str, str, str] | None = None) -> pd.DataFrame:
     """Compute only inputs consumed by the trend registry, using the shared formulas."""
     config = strategy_config or StrategyConfig()
-    data = validate_ohlcv(frame, require_volume=config.use_volume_filter)
+    # The indicator formulas do not consume provider metadata. Constructing a view
+    # avoids Pandas deep-copying the candle timing maps for every derived Series.
+    data = validate_ohlcv(pd.DataFrame(frame, copy=False), require_volume=config.use_volume_filter)
+
+    def component(name: str, period: int, calculate: Callable[[], pd.Series | pd.DataFrame]):
+        if cache_key is None:
+            return calculate()
+        scope, revision, fingerprint = cache_key
+
+        def snapshot():
+            value = calculate()
+            return {"value": value, "bytes": value.size * 8}
+
+        entry, _ = indicator_cache.get_or_compute(
+            key=(scope, (name, period, revision), fingerprint), scope=scope, ttl_seconds=600, compute=snapshot,
+        )
+        return entry["value"]
+
     for period in (config.sma_fast_period, config.sma_slow_period):
-        data[f"sma_{period}"] = sma(data.close, period)
-    data[f"rsi_{config.rsi_period}"] = rsi(data.close, config.rsi_period)
-    data[f"atr_{config.atr_period}"] = atr(data, config.atr_period)
-    data["adx"] = adx(data, config.adx_period)["adx"]
+        data[f"sma_{period}"] = component("sma", period, lambda: sma(data.close, period))
+    data[f"rsi_{config.rsi_period}"] = component("rsi", config.rsi_period, lambda: rsi(data.close, config.rsi_period))
+    atr_values = component("atr", config.atr_period, lambda: atr(data, config.atr_period))
+    data[f"atr_{config.atr_period}"] = atr_values
+    data["adx"] = component("adx", config.adx_period, lambda: adx(data, config.adx_period, smoothed_range=(
+        atr_values if config.atr_period == config.adx_period else None)))["adx"]
     if config.use_volume_filter:
-        data[f"rvol_{config.rvol_period}"] = relative_volume(data.volume, config.rvol_period)
+        data[f"rvol_{config.rvol_period}"] = component("rvol", config.rvol_period,
+                                                      lambda: relative_volume(data.volume, config.rvol_period))
     for period in dict.fromkeys((config.donchian_entry_period, config.donchian_exit_period)):
-        for key, values in donchian(data, period).items():
+        for key, values in component("donchian", period, lambda: donchian(data, period)).items():
             data[key] = values
     return data
 

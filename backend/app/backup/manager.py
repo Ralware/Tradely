@@ -45,10 +45,6 @@ class BackupLimitExceeded(BackupError):
     """A backup cannot be written without violating the configured limit."""
 
 
-class BackupVerificationError(BackupError):
-    """A written backup failed read-back validation."""
-
-
 @dataclass(frozen=True)
 class BackupLimits:
     max_total_bytes: int = 100 * 1024 * 1024

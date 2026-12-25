@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useResearchJob } from '../../hooks/useBacktestJob';
 import { backtestService } from '../../services/backtestService';
 import { record } from '../../services/strategyParameters';
-import type { StudyResult } from '../../types/api';
+import type { BacktestRequest, RegisteredDataset, StrategyDefinition, StudyResult } from '../../types/api';
 import { formatNumber, formatPercent } from '../../utils/format';
 import { Button } from '../common/Button';
 import { DateField } from '../common/DateField';
 import { Input, Select } from '../common/Field';
 import { Notice } from '../common/States';
+import { JobTrackingActions } from './JobTrackingActions';
 
 const LAST_STUDY = 'tradely.backtest.lastStudy';
 
@@ -21,10 +22,16 @@ function readPlan() {
   }
 }
 
-export function ResearchStudy({ experiments }: { experiments: { id: string; label: string }[] }) {
+export function ResearchStudy({ experiments, draft, strategy }: {
+  experiments: { id: string; label: string }[];
+  draft: BacktestRequest | null;
+  strategy?: StrategyDefinition;
+}) {
   const [selected, setSelected] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [datasets, setDatasets] = useState(() => String(readPlan()?.datasets ?? ''));
   const [search, setSearch] = useState('explicit');
-  const [definitions, setDefinitions] = useState('[{"donchian_entry_period":20},{"donchian_entry_period":40}]');
+  const [definitions, setDefinitions] = useState('');
   const [trainEnd, setTrainEnd] = useState('');
   const [holdout, setHoldout] = useState('');
   const [criterion, setCriterion] = useState('sharpe_annualized');
@@ -33,25 +40,35 @@ export function ResearchStudy({ experiments }: { experiments: { id: string; labe
   const [error, setError] = useState('');
   const [result, setResult] = useState<StudyResult>();
   const [lastPlan, setLastPlan] = useState(readPlan);
-  const job = useResearchJob('tradely.backtest.studyJob', backtestService.startStudy, setResult);
+  const job = useResearchJob('tradely.backtest.studyJob', backtestService.startStudy, setResult, 'study', open);
+  const captured = useCallback((saved: RegisteredDataset) =>
+    setDatasets(current => [...new Set([...current.split(/\s*,\s*/).filter(Boolean), saved.dataset_id])].join(', ')), []);
+  const capture = useResearchJob<BacktestRequest, RegisteredDataset>(
+    'tradely.backtest.datasetJob', backtestService.registerDataset, captured, 'dataset', open,
+  );
+  const registered = datasets.split(/\s*,\s*/).filter(Boolean);
+  const entry = Object.entries(strategy?.search_space ?? {})[0];
+  const defaults = search === 'explicit' ? (entry ? entry[1].slice(0, 2).map(value => ({ [entry[0]]: value })) : [{}])
+    : (entry ? { [entry[0]]: entry[1] } : {});
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
-    if (!selected.length || !trainEnd || !holdout || trainEnd >= holdout) {
+    if (!(selected.length + registered.length) || !trainEnd || !holdout || trainEnd >= holdout) {
       setError('Select saved datasets and place the training boundary before the final holdout.');
       return;
     }
     const data = new FormData(event.currentTarget);
     let parameters: unknown;
     try {
-      parameters = JSON.parse(definitions);
+      parameters = definitions ? JSON.parse(definitions) : defaults;
     } catch {
       setError('Enter valid JSON for the candidate configurations or grid.');
       return;
     }
     const plan = {
-      experiments: selected, train_end: trainEnd, holdout_start: holdout, criterion, search,
+      experiments: selected, datasets: registered, strategy_id: strategy?.id, train_end: trainEnd, holdout_start: holdout, criterion, search,
+      reveal_holdout: !registered.length,
       seed: Number(data.get('seed') ?? 42), random_candidates: Number(data.get('samples') ?? 4),
       trial_budget: Number(data.get('budget')), step_days: Number(data.get('step')),
       minimum_trades: Number(data.get('min_trades')),
@@ -67,9 +84,21 @@ export function ResearchStudy({ experiments }: { experiments: { id: string; labe
     await job.start(plan);
   }
 
-  return <details id="backtest-research" className="backtest-disclosure group panel-surface mb-3">
+  return <details id="backtest-research" className="backtest-disclosure group panel-surface mb-3"
+    onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold">Research studies</summary>
     <div className="space-y-3 border-t border-terminal-border p-3">
+      <div className="space-y-2">
+        <Button type="button" disabled={capture.active || !draft || draft.data_quality_policy !== 'strict_verified'}
+          loading={capture.active && !capture.trackingPaused}
+          onClick={() => { if (draft) void capture.start(draft); }}>Register selected history</Button>
+        {capture.canCancel && <Button type="button" onClick={() => void capture.cancel()}>Cancel registration</Button>}
+        <JobTrackingActions job={capture} />
+        {capture.label && <p role="status" className="text-xs text-terminal-muted">{capture.label}</p>}
+        {capture.error && <Notice tone="warning">{capture.error.message}</Notice>}
+        <Input label="Registered dataset IDs" value={datasets} onChange={event => setDatasets(event.target.value)}
+          hint="Separate dataset IDs with commas. Registered studies seal the holdout until you reveal it." />
+      </div>
       <form className="space-y-3" onSubmit={event => void submit(event)}>
         <fieldset disabled={job.active} className="min-w-0 space-y-3">
           <div className="space-y-1 text-xs">
@@ -100,8 +129,7 @@ export function ResearchStudy({ experiments }: { experiments: { id: string; labe
               { value: 'explicit', label: 'Explicit candidates' }, { value: 'grid', label: 'Grid' }, { value: 'random', label: 'Seeded random' },
             ]} onChange={event => {
               const next = event.target.value;
-              if ((next === 'explicit') !== (search === 'explicit')) setDefinitions(next === 'explicit'
-                ? '[{"donchian_entry_period":20},{"donchian_entry_period":40}]' : '{"donchian_entry_period":[15,20,40]}');
+              if ((next === 'explicit') !== (search === 'explicit')) setDefinitions('');
               setSearch(next);
             }} />
             {search === 'random' && <>
@@ -112,24 +140,35 @@ export function ResearchStudy({ experiments }: { experiments: { id: string; labe
           <label className="block text-xs">
             {search === 'explicit' ? 'Candidate overrides (JSON array)' : 'Grid values by parameter (JSON object)'}
             <textarea className="control mt-1 min-h-16 w-full font-mono" value={definitions}
-              onChange={event => setDefinitions(event.target.value)} required />
+              placeholder={JSON.stringify(defaults)} onChange={event => setDefinitions(event.target.value)} />
           </label>
         </fieldset>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" loading={job.active} disabled={!selected.length}>Run study</Button>
+          <Button type="submit" variant="primary" loading={job.active && !job.trackingPaused}
+            disabled={job.active || (!selected.length && !registered.length)}>Run study</Button>
           {lastPlan && <Button type="button" disabled={job.active} onClick={() => void job.start(lastPlan)}>Resume last plan</Button>}
+          {lastPlan?.reveal_holdout === false && <Button type="button" disabled={job.active}
+            onClick={() => void job.start({ ...lastPlan, reveal_holdout: true })}>Reveal final holdout</Button>}
           {job.canCancel && <Button type="button" onClick={() => void job.cancel()}>Cancel study</Button>}
+          <JobTrackingActions job={job} />
           <span role="status" className="text-xs text-terminal-muted">
             {job.label ?? (job.cancelled ? 'Study cancelled. Completed trials are checkpointed.' : '')}
             {job.active && job.trialsProcessed != null && ` · ${job.trialsProcessed} trials processed`}
+            {job.active && job.trialsPlanned != null && ` of up to ${job.trialsPlanned}`}
+            {job.active && !!job.trialsFailed && ` · ${job.trialsFailed} failed`}
           </span>
         </div>
       </form>
       {(error || job.error) && <Notice tone="warning">{error || job.error?.message}</Notice>}
       {result && <>
+        {result.study_status === 'no_valid_trials' && <Notice tone="warning">No valid out-of-sample trials completed.</Notice>}
+        {result.study_status === 'partially_completed' && <Notice tone="warning">Some inputs or trials failed. Available results follow.</Notice>}
         <p className="text-xs text-terminal-muted">
-          {result.trials.length} attempts · {result.trial_budget} declared maximum · Research candidates remain untested for production.
+          {result.trials.length} trial records · {result.reused_trials ?? 0} reused · {result.trial_budget} declared maximum
         </p>
+        {Object.entries(result.holdout_visibility ?? {}).map(([id, status]) => <p key={id} className="text-xs text-terminal-muted">
+          {id.slice(0, 10)} · {status.replaceAll('_', ' ')}
+        </p>)}
         {result.failures.map(failure => <Notice tone="warning" key={failure.experiment_id}>{failure.message}</Notice>)}
         <Select label="Study result filter" value={filter} onChange={event => setFilter(event.target.value)}
           options={['all', 'train', 'validation', 'holdout', 'failed'].map(value => ({ value, label: value }))} />

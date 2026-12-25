@@ -22,23 +22,34 @@ export function ExperimentTrades({ result, onInspectTrade }: {
   const [search, setSearch] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [exitStart, setExitStart] = useState('');
+  const [exitEnd, setExitEnd] = useState('');
   const [sort, setSort] = useState('entry_time');
   const [descending, setDescending] = useState(false);
-  const [selected, setSelected] = useState<BacktestTrade>();
+  const [selection, setSelection] = useState<{ key: string; trade: BacktestTrade }>();
   const [pricesOpen, setPricesOpen] = useState(false);
   const [offset, setOffset] = useState(0);
+  function resetPage() {
+    setSelection(undefined);
+    setOffset(0);
+  }
+
   const [page, setPage] = useState<{ key: string; trades: BacktestTrade[]; total: number; exit_reasons: string[] }>();
   const [error, setError] = useState('');
   const identity = result.compact && result.trade_count > 0 ? result.experiment_id : undefined;
   const pricePrecision = result.instrument?.price_precision ?? (
     result.venue_rules?.price_tick ? tickDecimals(result.venue_rules.price_tick) : 8
   );
-  const key = JSON.stringify({ offset, direction, outcome, reason, search, start, end, sort, descending });
+  const filters = JSON.stringify({ direction, outcome, reason, search, start, end, exit_start: exitStart,
+    exit_end: exitEnd, sort, descending });
+  const key = JSON.stringify({ ...JSON.parse(filters), offset });
+  const selected = selection?.key === filters ? selection.trade : undefined;
   useEffect(() => {
     if (!identity) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => void backtestService.trades(identity, JSON.parse(key), controller.signal)
       .then(data => {
+        if (controller.signal.aborted) return;
         setPage({ key, ...data });
         setError('');
       })
@@ -48,7 +59,7 @@ export function ExperimentTrades({ result, onInspectTrade }: {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [identity, key]);
   const select = (trade: BacktestTrade) => {
-    setSelected(trade);
+    setSelection({ key: filters, trade });
     setPricesOpen(true);
     onInspectTrade(trade);
   };
@@ -56,27 +67,31 @@ export function ExperimentTrades({ result, onInspectTrade }: {
   return <>
     {identity && <div className="mb-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
       <Input label="Search trades" value={search} maxLength={80} placeholder="Direction, date or reason"
-        onChange={event => { setSearch(event.target.value); setOffset(0); }} />
+        onChange={event => { setSearch(event.target.value); resetPage(); }} />
       <Select label="Trade direction" value={direction} options={[
         { value: '', label: 'All directions' }, { value: 'LONG', label: 'Long' }, { value: 'SHORT', label: 'Short' },
-      ]} onChange={event => { setDirection(event.target.value); setOffset(0); }} />
+      ]} onChange={event => { setDirection(event.target.value); resetPage(); }} />
       <Select label="Trade outcome" value={outcome} options={[
         { value: '', label: 'All outcomes' }, { value: 'win', label: 'Winning' }, { value: 'loss', label: 'Losing' },
         { value: 'even', label: 'Break-even' },
-      ]} onChange={event => { setOutcome(event.target.value); setOffset(0); }} />
+      ]} onChange={event => { setOutcome(event.target.value); resetPage(); }} />
       <Select label="Exit reason" value={reason} options={[
         { value: '', label: 'All exits' },
         ...(page?.exit_reasons ?? []).map(value => ({ value, label: value.replaceAll('_', ' ') })),
-      ]} onChange={event => { setReason(event.target.value); setOffset(0); }} />
+      ]} onChange={event => { setReason(event.target.value); resetPage(); }} />
       <DateField label="Entry date from (UTC)" value={start}
-        onChange={date => { setStart(date); setOffset(0); }} />
+        onChange={date => { setStart(date); resetPage(); }} />
       <DateField label="Entry date through (UTC)" value={end}
-        onChange={date => { setEnd(date); setOffset(0); }} />
+        onChange={date => { setEnd(date); resetPage(); }} />
+      <DateField label="Exit date from (UTC)" value={exitStart}
+        onChange={date => { setExitStart(date); resetPage(); }} />
+      <DateField label="Exit date through (UTC)" value={exitEnd}
+        onChange={date => { setExitEnd(date); resetPage(); }} />
       <Select label="Sort trades by" value={sort} options={[
         { value: 'entry_time', label: 'Entry time' }, { value: 'net_pnl', label: 'Net P&L' },
         { value: 'quantity', label: 'Quantity' }, { value: 'total_costs', label: 'Execution costs' },
-      ]} onChange={event => { setSort(event.target.value); setOffset(0); }} />
-      <Button type="button" aria-pressed={descending} onClick={() => { setDescending(!descending); setOffset(0); }}>
+      ]} onChange={event => { setSort(event.target.value); resetPage(); }} />
+      <Button type="button" aria-pressed={descending} onClick={() => { setDescending(!descending); resetPage(); }}>
         {descending ? 'Descending' : 'Ascending'}
       </Button>
       {page?.key === key && <>
@@ -84,8 +99,10 @@ export function ExperimentTrades({ result, onInspectTrade }: {
         <Button disabled={offset + 100 >= page.total} onClick={() => setOffset(offset + 100)}>Next</Button>
         <span className="text-xs text-terminal-muted">{page.total > 0 ? offset + 1 : 0}–{Math.min(offset + 100, page.total)} of {page.total}</span>
       </>}
-      {(start || end) && <Button type="button" onClick={() => { setStart(''); setEnd(''); setOffset(0); }}>
-        Clear entry dates
+      {(start || end || exitStart || exitEnd) && <Button type="button" onClick={() => {
+        setStart(''); setEnd(''); setExitStart(''); setExitEnd(''); resetPage();
+      }}>
+        Clear trade dates
       </Button>}
       <a className="self-center text-xs underline" download href={buildApiUrl(`/api/backtests/experiments/${identity}/trades.csv`)}>Export full trade CSV</a>
     </div>}

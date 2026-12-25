@@ -50,6 +50,15 @@ def verify(bundle):
         for number, outcome, checksum in study["trials"]:
             if digest(f"{key}/{number}/{outcome}".encode()) != checksum:
                 raise ValueError("Study trial mismatch")
+        if not isinstance(study.get("preregistered", False), bool):
+            raise ValueError("Invalid study registration")
+    for key, snapshot in bundle.get("registered_datasets", {}).items():
+        if digest(encode(snapshot)) != key or "registered" not in snapshot:
+            raise ValueError("Registered dataset checksum mismatch")
+    for item in bundle.get("holdout_reveals", []):
+        if (len(item) != 4 or not all(isinstance(value, str) and value for value in item)
+                or item[1] >= item[2] or not re.fullmatch("[0-9a-f]{64}", item[3])):
+            raise ValueError("Invalid holdout reveal record")
 
 
 def export_bundle(database: Path, target: Path, studies: Path | None = None):
@@ -77,9 +86,19 @@ def export_bundle(database: Path, target: Path, studies: Path | None = None):
                 bundle["studies"][path.stem] = dict(
                     manifest=db.execute("SELECT manifest FROM plan WHERE id=1").fetchone()[0],
                     trials=db.execute("SELECT id,outcome,checksum FROM trials ORDER BY id").fetchall())
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='preregistered'").fetchone():
+                    bundle["studies"][path.stem]["preregistered"] = bool(
+                        db.execute("SELECT id FROM preregistered").fetchone())
             refs = json.loads(bundle["studies"][path.stem]["manifest"]).get("inputs", {})
             for ref in refs.values():
                 bundle["study_inputs"][ref] = load(studies / "inputs", ref)
+        reveal_path = studies / "holdout-reveals.db"
+        if reveal_path.is_file() and not reveal_path.is_symlink():
+            with closing(sqlite3.connect(reveal_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                bundle["holdout_reveals"] = db.execute("SELECT instrument,start,end,plan FROM reveals ORDER BY 1,2,3,4").fetchall()
+    registered = database.with_name(database.name + ".research-datasets")
+    bundle["registered_datasets"] = {path.name.removesuffix(".json.gz"): load(registered, path.name.removesuffix(".json.gz"))
+                                     for path in registered.glob("*.json.gz")}
     verify(bundle)
     data = encode(bundle)
     if len(data) > LIMIT:
@@ -130,8 +149,22 @@ def restore_bundle(database: Path, source: Path, *, apply=False):
                     db.execute("CREATE TABLE trials (id INTEGER PRIMARY KEY, outcome TEXT, checksum TEXT)")
                     db.execute("INSERT INTO plan VALUES (1,?)", (study["manifest"],))
                     db.executemany("INSERT INTO trials VALUES (?,?,?)", study["trials"])
+                    if study.get("preregistered"):
+                        db.execute("CREATE TABLE preregistered (id INTEGER PRIMARY KEY CHECK(id=1))")
+                        db.execute("INSERT INTO preregistered VALUES(1)")
                 staged.chmod(0o600)
                 os.link(staged, studies / (key + ".sqlite3"))
+        for snapshot in bundle.get("registered_datasets", {}).values():
+            store(database.with_name(database.name + ".research-datasets"), snapshot)
+        if reveals := bundle.get("holdout_reveals"):
+            studies.mkdir(mode=0o700, exist_ok=True)
+            destination = studies / "holdout-reveals.db"
+            if destination.is_symlink():
+                raise ValueError("Linked holdout ledger")
+            with closing(sqlite3.connect(destination)) as db, db:
+                db.execute("CREATE TABLE IF NOT EXISTS reveals (instrument TEXT, start TEXT, end TEXT, plan TEXT, "
+                           "PRIMARY KEY(instrument,start,end,plan))")
+                db.executemany("INSERT OR IGNORE INTO reveals VALUES(?,?,?,?)", reveals)
     return {key: len(bundle[key]) for key in ("experiments", "datasets", "studies")}
 
 

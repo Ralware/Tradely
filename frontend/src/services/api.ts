@@ -24,6 +24,7 @@ export type QueryValue = string | number | boolean | Array<string | number> | nu
 export type QueryParams = Record<string, QueryValue>;
 
 interface RequestOptions {
+  requestId?: string;
   method?: 'GET' | 'POST' | 'DELETE';
   query?: QueryParams;
   body?: unknown;
@@ -81,9 +82,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     const response = await fetch(buildApiUrl(path, options.query), {
       method: options.method ?? 'GET',
-      headers: hasBody
-        ? { Accept: 'application/json', 'Content-Type': 'application/json' }
-        : { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.requestId ? { 'X-Tradely-Request-Id': options.requestId } : {}),
+      },
       body: hasBody ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
     });

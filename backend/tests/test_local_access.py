@@ -145,3 +145,43 @@ def test_concurrent_writes_share_one_budget_per_application():
                 assert (await client.get("/api/missing")).status_code == 404
 
     asyncio.run(scenario())
+
+
+def test_backtest_history_and_job_status_have_independent_request_budgets():
+    import asyncio
+
+    from httpx import ASGITransport, AsyncClient
+    from starlette.responses import JSONResponse
+
+    async def scenario():
+        archive = "/api/backtests/experiments"
+        preflight = "/api/backtests/preflight"
+        release = asyncio.Event()
+        started: asyncio.Queue[str] = asyncio.Queue()
+
+        async def app(scope, receive, send):
+            if scope["path"] in {archive, preflight} and not release.is_set():
+                started.put_nowait(scope["path"])
+                await release.wait()
+            await JSONResponse({"ok": True})(scope, receive, send)
+
+        transport = ASGITransport(app=LocalAccessMiddleware(app), client=("127.0.0.1", 50000))
+        async with AsyncClient(transport=transport, base_url="http://localhost") as client:
+            tasks = [asyncio.create_task(client.get(archive)) for _ in range(2)]
+            try:
+                for _ in range(2):
+                    assert await asyncio.wait_for(started.get(), timeout=2) == archive
+                tasks.extend(asyncio.create_task(client.post(preflight, json={})) for _ in range(2))
+                for _ in range(2):
+                    assert await asyncio.wait_for(started.get(), timeout=2) == preflight
+                busy = await client.post(preflight, json={})
+                assert busy.status_code == 429
+                assert busy.headers["retry-after"] == "1"
+                assert busy.json()["detail"]["code"] == "concurrency_limit"
+                assert (await client.get("/api/backtests/jobs/id")).status_code == 200
+            finally:
+                release.set()
+                await asyncio.gather(*tasks)
+            assert (await client.post(preflight, json={})).status_code == 200
+
+    asyncio.run(scenario())

@@ -33,20 +33,3 @@ export function Stat({
     </div>
   );
 }
-
-export function KeyValue({
-  label,
-  value,
-  className,
-}: {
-  label: string;
-  value: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn('flex items-baseline justify-between gap-3 py-1', className)}>
-      <dt className="text-2xs text-terminal-muted">{label}</dt>
-      <dd className="num text-right text-2xs font-medium text-terminal-text">{value}</dd>
-    </div>
-  );
-}

@@ -59,7 +59,7 @@ def measure(browser, directory, result, repeats, compact):
                                              "blocking_issues": [], "warnings": []},
                 "/api/backtests/experiments": {"items": [], "total": 0},
                 "/api/backtests/trend-breakout": payload,
-                "/api/backtests/jobs": job,
+                "/api/backtests/jobs": {"jobs": []} if route.request.method == "GET" else job,
                 "/api/backtests/jobs/benchmark": job,
             }
             route.fulfill(json=endpoints.get(path, {}))
@@ -104,14 +104,17 @@ if __name__ == "__main__":
     parser.add_argument("current", type=Path)
     parser.add_argument("--sizes", type=int, nargs="+", default=[1000, 5000, 10000, 25000, 50000, 100000])
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--both-compact", action="store_true")
     args = parser.parse_args()
     with sync_playwright() as playwright:
         with playwright.chromium.launch(args=["--enable-precise-memory-info"]) as browser:
             for size in args.sizes:
                 result = result_for(size)
-                for compact, directory in ((False, args.baseline), (True, args.current)):
+                for label, compact, directory in (
+                    ("baseline", args.both_compact, args.baseline), ("current", True, args.current)
+                ):
                     samples = measure(browser, directory, result, args.repeats, compact)
-                    print(json.dumps({"candles": size, "result": "compact" if compact else "full",
+                    print(json.dumps({"candles": size, "build": label, "result": "compact" if compact else "full",
                                       "median_ms": round(statistics.median(s["latency"] for s in samples), 1),
                                       "p95_ms": round(float(np.percentile([s["latency"] for s in samples], 95)), 1),
                                       "longest_task_ms": max(s["longest"] for s in samples),

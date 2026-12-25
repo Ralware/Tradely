@@ -136,7 +136,7 @@ class AnalyticsPrecompute:
                     identity = row["snapshot_id"]
                     try:
                         value = decode_snapshot(row["payload"], row["payload_checksum"]).get("provenance", {})
-                    except (OSError, ValueError, EOFError, TypeError):
+                    except (ValueError, TypeError):
                         value = None
                     self._remember_provenance(identity, value)
                     cached[identity] = value
@@ -510,18 +510,10 @@ class AnalyticsPrecompute:
         dataset["price_basis_status"] = frame.attrs.get("price_basis_status", dataset.get("price_basis_status"))
         if dataset.get("price_basis_status") == "pending":
             raise ValueError("Historical price basis is being rebuilt after a split")
-        if repository is not None and not bypass_cache:
-            with closing(self.db.connect()) as conn, conn:
-                row = conn.execute(
-                    """SELECT payload,payload_checksum FROM market_analytics_snapshots
-                       WHERE instrument_id=? AND interval=? AND provider_identity=? AND schema_version=?
-                       ORDER BY generated_at DESC LIMIT 1""", (instrument_id, interval, source, SCHEMA_VERSION),
-                ).fetchone()
-            if row:
-                old = decode_snapshot(row["payload"], row["payload_checksum"]).get("provenance", {})
-                if all(old.get(field) == value for field, value in dataset.items()):
-                    self._record("reused_dataset")
-                    return
+        if (repository is not None and not bypass_cache
+                and self.get_snapshot(instrument_id, interval, dataset=dataset) is not None):
+            self._record("reused_dataset")
+            return
         frame = frame.sort_index()
         frame = frame[~frame.index.duplicated(keep="last")]
         persisted_count = len(frame)
@@ -676,14 +668,16 @@ class AnalyticsPrecompute:
         key = self.market_service.key(instrument["symbol"], instrument["market"], instrument["exchange"], interval)
         return self.market_service.dataset_identity(key)
 
-    def get_snapshot(self, instrument_id: str, interval: str) -> dict[str, Any] | None:
+    def get_snapshot(self, instrument_id: str, interval: str, *,
+                     dataset: dict[str, Any] | None = None) -> dict[str, Any] | None:
         interval = canonical_interval(interval)
         started = time.perf_counter()
         try:
-            try:
-                dataset = self.dataset_identity(instrument_id, interval)
-            except ValueError:
-                return None
+            if dataset is None:
+                try:
+                    dataset = self.dataset_identity(instrument_id, interval)
+                except ValueError:
+                    return None
             if dataset.get("price_basis_status") == "pending":
                 return None
             with closing(self.db.connect()) as conn, conn:
@@ -694,12 +688,15 @@ class AnalyticsPrecompute:
                 for row in rows:
                     try:
                         payload = decode_snapshot(row["payload"], row["payload_checksum"])
-                        compatible = all(payload.get("provenance", {}).get(field) == value
-                                         for field, value in dataset.items())
-                        if compatible and self._snapshot_complete(payload, instrument_id, interval, row):
+                        provenance = payload.get("provenance")
+                        if not isinstance(provenance, dict):
+                            raise ValueError("Analytics snapshot provenance is missing")
+                        if any(provenance.get(field) != value for field, value in dataset.items()):
+                            continue
+                        if self._snapshot_complete(payload, instrument_id, interval, row):
                             return {**payload, "snapshot_id": row["snapshot_id"]}
                         logger.warning("[CACHE] incomplete snapshot skipped instrument=%s interval=%s", instrument_id, interval)
-                    except (ValueError, EOFError, OSError, TypeError, KeyError):
+                    except (ValueError, TypeError, KeyError):
                         logger.exception("[CACHE] invalid snapshot skipped instrument=%s interval=%s", instrument_id, interval)
             return None
         finally:

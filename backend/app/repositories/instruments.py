@@ -208,14 +208,6 @@ class InstrumentRepository(ABC):
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def add_alias(self, instrument_id: str, alias: str, kind: str = "alias") -> None:
-        with closing(self.connect()) as connection, connection:
-            connection.execute(
-                """INSERT OR IGNORE INTO instrument_aliases
-                   (alias, instrument_id, kind, created_at) VALUES(?,?,?,?)""",
-                (alias, instrument_id, kind, _utc_now_iso()),
-            )
-
     def upsert_catalogue_entries(self, entries: list[dict[str, Any]]) -> int:
         """Add provider-refreshed listings without changing catalogue version."""
         now = _utc_now_iso()
