@@ -12,6 +12,7 @@ from app.core.timeframes import BINANCE_TIMEFRAMES, HISTORY_DAYS, YAHOO_TIMEFRAM
 from app.instruments.capabilities import capabilities_for
 from app.research.coverage import CoverageError, validate_history, windows
 from app.research.registry import STRATEGIES
+from app.research.request_identity import request_fingerprint
 from app.services.backtest import warmup_calendar_days
 from app.services.observations import publication_schedule
 
@@ -156,6 +157,8 @@ def preflight(service, payload: BacktestRequest, instrument: dict) -> dict:
             except ValueError as exc:
                 warnings.append(str(exc))
     return {
+        "request_fingerprint": request_fingerprint(payload, instrument, strategy.version),
+        "local_series_revision": series["revision"],
         "runnable": not issues, "blocking_issues": issues, "warnings": warnings,
         "required_warmup": warmup, "minimum_observations": warmup + 1,
         "estimated_available_observations": estimated, "required_warmup_start": required_start,

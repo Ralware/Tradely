@@ -800,8 +800,82 @@ def test_venue_rules_are_explicit_and_timeframe_drafts_are_independent(page, sit
     result = completed.value.json()["result"]
     assert result["execution_mode"] == "venue" and result["venue_rules"]["instrument_id"] == "crypto:BINANCE:BTCUSDT"
     assert result["cost_bps_per_side"] == 0
+    page_requests = []
+    page.on("request", lambda request: page_requests.append(request.url))
+    expect(page.get_by_role("heading", name="Backtest result", exact=True)).to_be_visible()
+    assert not any("/trades" in url or "/prices" in url for url in page_requests)
     page.get_by_text(re.compile(r"^Trades ·")).click()
     expect(page.get_by_text("Venue assumptions from fixture")).to_be_visible()
+    page.get_by_label("Price tick", exact=True).fill("0.05")
+    expect(page.get_by_text("Configuration changed since this run.", exact=True)).to_be_visible()
+    page.get_by_label("Price tick", exact=True).fill("0.01")
+    expect(page.get_by_role("heading", name="Backtest result", exact=True)).to_be_visible()
+
+
+def test_backtest_request_edits_and_archive_disclosures(page, site):
+    page.goto(site + "/backtesting")
+    page.get_by_role("button", name="Run Backtest").click()
+    current = page.get_by_role("heading", name="Backtest result", exact=True)
+    changed = page.get_by_text("Configuration changed since this run.", exact=True)
+    expect(current).to_be_visible()
+    page.get_by_text("Strategy Configuration", exact=False).first.click()
+    for label, edit in [
+        ("Initial Capital", "1275"), ("Risk per Trade (%)", "0.75"), ("Max Position (%)", "80"),
+        ("Taker Commission per Fill (bps)", "9"), ("Slippage per Side (bps)", "7"),
+        ("Fast SMA Period", "35"),
+    ]:
+        field = page.get_by_label(label, exact=True)
+        before = field.input_value()
+        field.fill(edit)
+        expect(changed).to_be_visible()
+        field.fill(before)
+        expect(current).to_be_visible()
+
+    for label, edit in [("Strategy Direction", "Short Only"), ("Historical Data Policy", re.compile("Exploratory")),
+                        ("Research variant", "Variant B · untested"), ("Backtest Timeframe", "4H"),
+                        ("Evaluation end mode", "Fixed historical date")]:
+        field = page.get_by_role("combobox", name=label, exact=True)
+        field.click()
+        options = page.get_by_role("listbox", name=label, exact=True)
+        original = options.locator('[aria-selected="true"]').inner_text()
+        options.get_by_role("option", name=edit).click()
+        expect(changed).to_be_visible()
+        field.click()
+        options.get_by_role("option", name=original, exact=True).click()
+        expect(current).to_be_visible()
+
+    page.get_by_text("Detailed statistics", exact=True).click()
+    expect(page.get_by_text("Drawdown duration", exact=True)).to_be_visible()
+    page.get_by_text("Experiment actions", exact=True).click()
+    with page.expect_download() as export:
+        page.get_by_role("link", name="Export experiment", exact=True).click()
+    assert export.value.suggested_filename.endswith(".research.gz")
+    page.get_by_role("button", name="Reproduce saved run").click()
+    expect(page.get_by_text("Reproduction matched the saved result.")).to_be_visible()
+    page.get_by_text("Research studies", exact=True).click()
+    expect(page.get_by_role("button", name="Register selected history")).to_be_visible()
+    for width in (390, 768, 1024, 1366, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        expect(page.get_by_label("Backtest Equity Curve", exact=True)).to_be_visible()
+
+    page.get_by_text("Recent experiments", exact=True).click()
+    record = page.get_by_role("button", name=re.compile(r"^BTCUSDT · 1D ·")).first
+    record.click()
+    expect(page.get_by_role("heading", name="Archived backtest result")).to_be_visible()
+    record.locator("..").get_by_role("button", name="Name and notes").click()
+    page.get_by_label("Experiment name").fill("Temporary browser experiment")
+    page.get_by_role("button", name="Save notes").click()
+    renamed = page.get_by_role("button", name=re.compile(r"Temporary browser experiment"))
+    expect(renamed).to_be_visible()
+    renamed.locator("..").get_by_role("button", name="Name and notes").click()
+    page.get_by_role("button", name="Remove experiment", exact=True).click()
+    page.get_by_role("button", name="Keep experiment").click()
+    expect(renamed).to_be_visible()
+    renamed.locator("..").get_by_role("button", name="Name and notes").click()
+    page.get_by_role("button", name="Remove experiment", exact=True).click()
+    page.get_by_role("button", name="Confirm removal").click()
+    expect(renamed).to_have_count(0)
 
 
 def test_private_preferences_roundtrip(page, site, tmp_path):

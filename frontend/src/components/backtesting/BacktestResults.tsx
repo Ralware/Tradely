@@ -1,12 +1,57 @@
-import { memo, useMemo, useState } from 'react';
+import { lazy, memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { BacktestResult } from '../../types/api';
+import { buildApiUrl } from '../../services/api';
+import { backtestService } from '../../services/backtestService';
 import { formatNumber, formatPercent } from '../../utils/format';
 import { Button } from '../common/Button';
 import { Card } from '../common/Card';
 import { Notice } from '../common/States';
 import { Stat } from '../common/Stat';
 import { TimeSeriesChart } from '../charts/TimeSeriesChart';
+import { BacktestDisclosure } from './BacktestDisclosure';
 import tokens from '../../styles/tokens.json';
+
+const ExperimentTrades = lazy(() => import('./ExperimentTrades').then(module => ({ default: module.ExperimentTrades })));
+const ExperimentStatistics = lazy(() => import('./ExperimentStatistics').then(module => ({ default: module.ExperimentStatistics })));
+
+function ArchiveActions({ identity, canReproduce }: { identity: string; canReproduce: boolean }) {
+  const pending = useRef<AbortController | null>(null);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function reproduce() {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setStatus('');
+    try {
+      const verification = await backtestService.reproduce(identity, controller.signal);
+      if (!controller.signal.aborted) setStatus(verification.matches
+        ? 'Reproduction matched the saved result.'
+        : 'Reproduction differed in ' + verification.differences.join(', ') + '.');
+    } catch (error) {
+      if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : 'Reproduction failed.');
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return <div className="space-y-2 text-xs">
+    <div className="flex flex-wrap items-center gap-3">
+      <a className="underline" download href={buildApiUrl('/api/backtests/experiments/' + encodeURIComponent(identity) + '/export')}>
+        Export experiment
+      </a>
+      <Button type="button" disabled={!canReproduce || busy} onClick={() => void reproduce()}>
+        {busy ? 'Reproducing…' : 'Reproduce saved run'}
+      </Button>
+    </div>
+    {!canReproduce && <p className="text-terminal-muted">The archive has no original input dataset.</p>}
+    {status && <p role="status">{status}</p>}
+  </div>;
+}
 
 const profitFactor = (result: BacktestResult) =>
   result.profit_factor === 'infinite' ? '∞' : formatNumber(result.profit_factor, 2);
@@ -19,10 +64,11 @@ const comparisonMetrics: { label: string; value: (result: BacktestResult) => str
   { label: 'Max drawdown', value: result => formatPercent(result.max_drawdown_pct) },
 ];
 
-export const BacktestResults = memo(function BacktestResults({ result, comparisons, previous }: {
+export const BacktestResults = memo(function BacktestResults({ result, comparisons, title, detail }: {
   result: BacktestResult;
   comparisons: BacktestResult[];
-  previous: boolean;
+  title: string;
+  detail?: string;
 }) {
   const [range, setRange] = useState<[number, number]>([0, 1]);
   const [scale, setScale] = useState<'currency' | 'return' | 'log'>('currency');
@@ -43,11 +89,12 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
   return (
     <div className="space-y-3">
       {result.data_quality_warning && <Notice tone="warning">{result.data_quality_warning}</Notice>}
-      <Card title={previous ? 'Previous backtest result' : 'Backtest result'}
+      <Card title={title}
         subtitle={[result.symbol, result.interval?.toUpperCase(),
           result.effective_start && result.effective_end
             ? result.effective_start.slice(0, 10) + ' to ' + result.effective_end.slice(0, 10) + ' UTC'
             : null].filter(Boolean).join(' · ')}>
+        {detail && <p className="mb-2 text-xs text-terminal-amber" role="status">{detail}</p>}
         <div className="workstation-metrics">
           <div className="workstation-metric-group workstation-metric-group--highlighted">
             <Stat surface={false} label="Net Return" value={formatPercent(result.net_return_pct, 2, true)}
@@ -73,6 +120,15 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
           valueFormatter={scale === 'return' ? value => formatPercent(value) : value => formatNumber(value, 2)}
           ariaLabel="Backtest Equity Curve" />
       </Card>
+      <BacktestDisclosure label={'Trades · ' + result.trade_count}>
+        <ExperimentTrades result={result} />
+      </BacktestDisclosure>
+      <BacktestDisclosure label="Detailed statistics">
+        <ExperimentStatistics result={result} />
+      </BacktestDisclosure>
+      {result.experiment_id && <BacktestDisclosure label="Experiment actions">
+        <ArchiveActions identity={result.experiment_id} canReproduce={Boolean(result.dataset_id)} />
+      </BacktestDisclosure>}
       {comparisons.length > 1 && <Card title="Backtest Comparison">
         <div className="workstation-ledger-scroll" role="region" aria-label="Backtest comparison table" tabIndex={0}>
           <table className="workstation-table workstation-comparison-table text-left text-2xs">
@@ -80,7 +136,8 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
               <tr>
                 <th scope="col">Metric</th>
                 {comparisons.map((item, index) => <th key={index} scope="col" className="text-right">
-                  {item.symbol} · {item.interval?.toUpperCase()}
+                  {[item.symbol, item.interval?.toUpperCase(), item.variant && 'Variant ' + item.variant,
+                    item.effective_start?.slice(0, 10)].filter(Boolean).join(' · ')}
                 </th>)}
               </tr>
             </thead>
@@ -94,7 +151,7 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
             </tbody>
           </table>
         </div>
-        {conditionsDiffer && <p className="mt-2 text-2xs text-terminal-amber">The runs used different or unverified conditions.</p>}
+        {conditionsDiffer && <p className="mt-2 text-2xs text-terminal-amber">Research conditions are not comparable. The runs used different or unverified conditions.</p>}
       </Card>}
     </div>
   );

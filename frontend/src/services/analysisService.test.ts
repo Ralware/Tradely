@@ -161,6 +161,7 @@ describe('market analysis cache', () => {
       const failed = url.pathname.endsWith(encodeURIComponent('global:NASDAQ:MSFT') + '/analytics-snapshot');
       return Promise.resolve({
         ok: !failed,
+        headers: new Headers(),
         status: failed ? 502 : 200,
         statusText: failed ? 'Bad Gateway' : 'OK',
         text: async () => JSON.stringify(failed ? { detail: 'provider timeout' } : { source: 'test-provider' }),
@@ -271,6 +272,7 @@ describe('market analysis cache', () => {
       const failed = url.searchParams.get('interval') === '1wk';
       return Promise.resolve({
         ok: !failed,
+        headers: new Headers(),
         status: failed ? 502 : 200,
         statusText: failed ? 'Bad Gateway' : 'OK',
         text: async () => JSON.stringify(failed ? { detail: 'provider timeout' } : { source: 'test-provider', is_adjusted: true }),

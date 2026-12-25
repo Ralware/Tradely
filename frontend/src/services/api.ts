@@ -13,7 +13,8 @@ export const API_BASE_URL = configuredBase.replace(/\/+$/, '');
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(message: string, status = 0, readonly code?: string, readonly detail?: unknown) {
+  constructor(message: string, status = 0, readonly code?: string, readonly detail?: unknown,
+    readonly retryAfterSeconds?: number) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -102,6 +103,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
 
     if (!response.ok) {
+      const retryAfter = response.headers.get('Retry-After');
+      const retrySeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined;
       let detail = `HTTP ${response.status} ${response.statusText}`;
       if (isRecord(payload) && typeof payload.detail === 'string') {
         detail = payload.detail;
@@ -114,12 +117,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         if (info.watchlist_saved === true && info.prefetch_registration === 'failed') {
           detail = `Instrument saved to the watchlist, but prefetch registration failed. Retry Add to Watchlist to reconcile it. ${String(info.error ?? '')}`.trim();
         } else if (typeof info.message === 'string') {
-          throw new ApiError(info.message, response.status, typeof info.code === 'string' ? info.code : undefined, info);
+          throw new ApiError(info.message, response.status, typeof info.code === 'string' ? info.code : undefined, info, retrySeconds);
         } else {
           detail = JSON.stringify(info);
         }
       }
-      throw new ApiError(detail, response.status);
+      throw new ApiError(detail, response.status, undefined, undefined, retrySeconds);
     }
 
     try {

@@ -1,5 +1,6 @@
 """Measure local startup, median/p95 API and browser timings against a disposable ledger."""
 
+import argparse
 import math
 import os
 import pathlib
@@ -25,9 +26,11 @@ def report(name, values):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("before", "after"):
-        raise SystemExit("Usage: python scripts/benchmark_workspaces.py before|after")
-    out = pathlib.Path(".work/refinement") / sys.argv[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=("before", "after"))
+    parser.add_argument("--output", type=pathlib.Path)
+    options = parser.parse_args()
+    out = options.output if options.output is not None else pathlib.Path(".work/refinement") / options.phase
     out.mkdir(exist_ok=True, parents=True)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -70,7 +73,7 @@ def main():
                     try:
                         client.get("/").raise_for_status()
                         break
-                    except httpx.ConnectError:
+                    except (httpx.ConnectError, httpx.ReadError):
                         time.sleep(0.03)
                 times.append(round(1000 * (time.perf_counter() - start)))
                 print("ready", times, flush=True)

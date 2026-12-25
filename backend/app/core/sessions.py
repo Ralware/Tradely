@@ -4,6 +4,12 @@ from functools import lru_cache
 
 import pandas as pd
 
+# Standard cash-market windows from NSE CMTR/70319, CMTR/76941 and the
+# corresponding BSE equity notices. Auction eligibility varies by listing.
+_INDIAN_SPECIAL_CASH_SESSIONS = {
+    "2025-10-21": ("08:15", "09:15"),
+    "2026-11-08": ("08:50", "10:00"),
+}
 
 @lru_cache(maxsize=16)
 def _calendar(name: str):
@@ -27,14 +33,14 @@ def _schedule(name: str, exchange: str | None) -> pd.DataFrame:
     schedule = _calendar(name).schedule
     if exchange not in {"NSE", "BSE"}:
         return schedule
-    # Use the latest possible continuous close to avoid making any bar
-    # available early. Intraday bars on this session are signal-ineligible.
-    session = pd.Timestamp("2026-11-08")
     schedule = schedule.copy()
-    schedule.loc[session, ["open", "close"]] = (
-        pd.Timestamp("2026-11-08 08:50", tz="UTC"),
-        pd.Timestamp("2026-11-08 10:00", tz="UTC"),
-    )
+    for day, (opens, closes) in _INDIAN_SPECIAL_CASH_SESSIONS.items():
+        # Use the latest continuous close. Intraday bars are signal-ineligible
+        # until normal-market and auction coverage can be proven by listing.
+        schedule.loc[pd.Timestamp(day), ["open", "close"]] = (
+            pd.Timestamp(f"{day} {opens}", tz="UTC"),
+            pd.Timestamp(f"{day} {closes}", tz="UTC"),
+        )
     if exchange == "NSE":
         holidays = pd.to_datetime([
             "2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31", "2026-04-03",
@@ -49,11 +55,13 @@ def calendar_estimated(exchange: str | None, start=None, end=None) -> bool:
     if exchange == "NSE":
         return True
     return bool(exchange == "BSE" and start is not None and end is not None
-                and start <= pd.Timestamp("2026-11-08 08:50", tz="UTC") <= end)
+                and any(start <= pd.Timestamp(f"{day} {closes}", tz="UTC")
+                        and end >= pd.Timestamp(f"{day} {opens}", tz="UTC")
+                        for day, (opens, closes) in _INDIAN_SPECIAL_CASH_SESSIONS.items()))
 
 
 def uncertain_intraday_session(exchange: str | None, opened: pd.Timestamp) -> bool:
-    return bool(exchange in {"NSE", "BSE"} and opened.date().isoformat() == "2026-11-08")
+    return exchange in {"NSE", "BSE"} and opened.date().isoformat() in _INDIAN_SPECIAL_CASH_SESSIONS
 
 
 def session_status(market: str, now: datetime | None = None, exchange: str | None = None) -> str:

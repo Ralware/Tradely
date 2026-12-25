@@ -109,7 +109,7 @@ export function useResearchJob<Payload = BacktestRequest, Result = BacktestResul
         const message = caught instanceof Error ? caught.message : 'Research job status unavailable.';
         const notFound = caught instanceof ApiError && (caught.status === 404 || caught.status === 410);
         setError({ message: readingArchive ? 'The completed backtest could not be reopened. ' + message : message });
-        if (readingArchive && notFound) {
+        if (readingArchive && (notFound || (caught instanceof ApiError && caught.status === 422))) {
           finish(identity);
           return;
         }
@@ -163,7 +163,8 @@ export function useResearchJob<Payload = BacktestRequest, Result = BacktestResul
       setId(accepted.id);
     } catch (caught) {
       if (!controller.signal.aborted) {
-        if (!(caught instanceof ApiError) || caught.status === 0 || caught.status >= 500) {
+        if (!(caught instanceof ApiError) || caught.status === 0
+          || (caught.status >= 500 && caught.code !== 'research_journal_unavailable')) {
           setId(requestId);
         } else {
           try {

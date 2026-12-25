@@ -176,9 +176,15 @@ def reopen(database: Path, identity: str, *, verify_inputs: bool = True) -> dict
 def index_record(root: Path, identity: str) -> dict:
     index = root / "index" / (identity + ".json")
     if index.is_file() and not index.is_symlink() and not index.parent.is_symlink() and index.stat().st_size <= 16384:
-        data = json.loads(index.read_bytes())
-        if isinstance(data, dict):
-            return data
+        try:
+            data = json.loads(index.read_bytes())
+            if isinstance(data, dict) and all(
+                data.get(field) is None or isinstance(data[field], str)
+                for field in INDEX_FIELDS if field != "trade_count"
+            ):
+                return data
+        except (OSError, ValueError, RecursionError):
+            pass  # The archived manifest remains authoritative if its index is damaged.
     return load(root, identity)
 
 

@@ -1,5 +1,6 @@
 import { StrategyPresets } from '../components/backtesting/StrategyPresets';
 import { BacktestResults } from '../components/backtesting/BacktestResults';
+import { BacktestDisclosure } from '../components/backtesting/BacktestDisclosure';
 import { ExecutionFields } from '../components/backtesting/ExecutionFields';
 import { ExperimentLibrary } from '../components/backtesting/ExperimentLibrary';
 import { HistoryFields, todayUtc, useHistoryPreflight } from '../components/backtesting/HistoryFields';
@@ -7,10 +8,11 @@ import { JobTrackingActions } from '../components/backtesting/JobTrackingActions
 import { useBacktestJob } from '../hooks/useBacktestJob';
 import { readVenueRules } from '../services/venueRules';
 import { TREND_FALLBACK, parameterErrors, record, validConfig } from '../services/strategyParameters';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { InstrumentSearch } from '../components/instruments/InstrumentSearch';
 import { backtestService } from '../services/backtestService';
+import { backtestResultStatus } from '../services/backtestStatus';
 import type { BacktestDataQualityPolicy, BacktestInterval, BacktestRegistry, BacktestRequest, BacktestResult, DirectionMode, Instrument, BacktestParameters, VenueRules } from '../types/api';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
@@ -19,6 +21,8 @@ import { Icon } from '../components/common/Icon';
 import { PageHeader } from '../components/common/PageHeader';
 import { ErrorState, Notice } from '../components/common/States';
 import '../styles/workspaces.css';
+
+const ResearchStudy = lazy(() => import('../components/backtesting/ResearchStudy').then(module => ({ default: module.ResearchStudy })));
 
 const BACKTEST_INTERVALS: Array<{ value: BacktestInterval; label: string }> = [
   { value: '1h', label: '1H' },
@@ -96,6 +100,7 @@ export function BacktestingPage() {
   }
   const [latestRun, setLatestRun] = useState<string>();
   const [comparisons, setComparisons] = useState<BacktestResult[]>([]);
+  const [archived, setArchived] = useState(false);
   const [configurationOpen, setConfigurationOpen] = useState(true);
   const strategyErrors = parameterErrors(strategyConfig, strategy);
 
@@ -104,8 +109,9 @@ export function BacktestingPage() {
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const completed = useCallback((result: BacktestResult) => {
-    setComparisons(items => [...items.slice(-1), result]);
+    setComparisons(items => [...items.filter(item => item.experiment_id !== result.experiment_id).slice(-1), result]);
     setLatestRun(result.experiment_id);
+    setArchived(false);
   }, []);
   const job = useBacktestJob(completed);
   const active = loading || job.active;
@@ -145,7 +151,10 @@ export function BacktestingPage() {
     commission_bps_per_side: parsedCost, slippage_bps_per_side: parsedSlippage, cost_bps_per_side: parsedCost + parsedSlippage,
     variant, direction_mode: directionMode, data_quality_policy: dataQualityPolicy, strategy_config: strategyConfig, ...period,
   } : null;
-  const { check: preflight, retry: retryPreflight } = useHistoryPreflight(preflightPayload);
+  const { check: preflight, refresh: refreshPreflight, retry: retryPreflight } = useHistoryPreflight(preflightPayload);
+  useEffect(() => {
+    if (latestRun) refreshPreflight();
+  }, [latestRun, refreshPreflight]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -195,7 +204,8 @@ export function BacktestingPage() {
     try {
       const completed = await backtestService.reopen(id, controller.signal);
       if (controller.signal.aborted) return;
-      setComparisons(items => [...items.slice(-1), completed]);
+      setComparisons(items => [...items.filter(item => item.experiment_id !== completed.experiment_id).slice(-1), completed]);
+      setArchived(true);
     } catch (caught) {
       if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : 'Unable to reopen experiment.');
     } finally {
@@ -407,7 +417,10 @@ export function BacktestingPage() {
           </div>
         </form>
 
-        <ExperimentLibrary active={active} revision={latestRun} registry={registry} reopen={reopen} />
+        <ExperimentLibrary active={active} revision={latestRun} registry={registry} reopen={reopen} removed={id => {
+          setComparisons(items => items.filter(item => item.experiment_id !== id));
+          if (result?.experiment_id === id) setArchived(true);
+        }} />
         {(error || job.error) && <ErrorState className="mt-2" message={error ?? job.error!.message} />}
       </Card>
 
@@ -419,9 +432,18 @@ export function BacktestingPage() {
       {storageWarning && <Notice tone="warning">{storageWarning}</Notice>}
       {result && (
         <BacktestResults key={result.experiment_id} result={result} comparisons={comparisons}
-          previous={Boolean(active || job.error || job.cancelled || result.instrument?.instrument_id !== instrument?.instrument_id
-            || result.interval !== interval || result.strategy_id !== strategyId || (result.variant ?? 'A') !== variant)} />
+          {...backtestResultStatus(result, preflight?.data, {
+            archived, running: job.active, cancelled: job.cancelled, failed: Boolean(job.error),
+            validDraft: Boolean(preflightPayload),
+          })} />
       )}
+      <BacktestDisclosure label="Research studies">
+        <ResearchStudy draft={preflightPayload} strategy={strategy} experiments={comparisons.flatMap(item =>
+          item.experiment_id && item.dataset_id && item.data_quality_policy === 'strict_verified'
+            ? [{ id: item.experiment_id, label: [item.symbol, item.interval?.toUpperCase(),
+              item.effective_start?.slice(0, 10), item.experiment_id.slice(0, 8)].filter(Boolean).join(' · ') }]
+            : [])} />
+      </BacktestDisclosure>
 
     </div>
   );

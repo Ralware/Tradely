@@ -39,6 +39,7 @@ from app.research.history import configuration, preflight, requested_range, warm
 from app.research.jobs import check_cancelled
 from app.research.read_index import compact_experiment, price_window, trade_export, trade_page
 from app.research.registry import STRATEGIES, research_variants
+from app.research.request_identity import request_fingerprint
 from app.research.study_requests import StudyRequest, research_dataset_root, run_study
 from app.services.execution import ExecutionIncomplete
 from app.services.observations import NoEvaluableSignals, observations
@@ -114,6 +115,7 @@ def start_backtest_job(request: Request, payload: BacktestRequest, request_id: s
 )) -> dict:
     instrument = instrument_for(request, payload)
     normalized = payload.model_copy(update={"instrument_id": instrument["instrument_id"], "symbol": ""})
+    strategy = configuration(normalized, instrument)
 
     def run() -> dict:
         try:
@@ -128,8 +130,8 @@ def start_backtest_job(request: Request, payload: BacktestRequest, request_id: s
         return summary(_run(request, normalized, instrument))
 
     return request.app.state.research_jobs.start(
-        normalized.model_dump_json(), f"{instrument['symbol']} · {payload.interval.upper()}",
-        run, request_id=request_id,
+        request_fingerprint(normalized, instrument, strategy.version), f"{instrument['symbol']} · {payload.interval.upper()}",
+        run, request_id=request_id, legacy_key=normalized.model_dump_json() if request_id else None,
     )
 
 
@@ -149,8 +151,11 @@ def cancel_backtest_job(request: Request, identity: str) -> dict:
 
 
 @router.post("/backtests/trend-breakout")
-def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[str, Any]:
-    return _run(request, payload, instrument_for(request, payload))
+async def backtest_trend_breakout(request: Request, payload: BacktestRequest) -> dict[str, Any]:
+    def run() -> dict[str, Any]:
+        return _run(request, payload, instrument_for(request, payload))
+
+    return await request.app.state.research_jobs.run_compatibility(run, request.is_disconnected)
 
 
 @router.post("/backtests/research-datasets", status_code=202)
@@ -288,6 +293,8 @@ def _run(request: Request, payload: BacktestRequest, instrument: dict, *, regist
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     result.update({"cache_hit": cache_hit, "fingerprint": fingerprint, "availability_digest": availability,
+                   "request_fingerprint": request_fingerprint(payload, instrument, strategy.version),
+                   "local_series_revision": frame.attrs.get("data_revision"),
                    "requested_days": payload.days, "requested_evaluation_start": payload.model_dump(mode="json")["evaluation_start"],
                    "requested_evaluation_end": payload.model_dump(mode="json")["evaluation_end"], "coverage_quality": frame.attrs.get("coverage_quality"),
                    "symbol": symbol, "market": market, "instrument": instrument,
@@ -501,10 +508,13 @@ def discard_experiment(request: Request, identity: str) -> Response:
 
 
 @router.post("/backtests/experiments/{identity}/reproduce")
-def reproduce_experiment(request: Request, identity: str) -> dict:
-    try:
-        return reproduce(request.app.state.db.file_path, identity)
-    except FileNotFoundError as exc:
-        raise HTTPException(404, "Experiment or input dataset missing") from exc
-    except (OSError, EOFError, ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(409, "Original inputs or compatible engine unavailable") from exc
+async def reproduce_experiment(request: Request, identity: str) -> dict:
+    def run() -> dict:
+        try:
+            return reproduce(request.app.state.db.file_path, identity)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "Experiment or input dataset missing") from exc
+        except (OSError, EOFError, ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(409, "Original inputs or compatible engine unavailable") from exc
+
+    return await request.app.state.research_jobs.run_compatibility(run, request.is_disconnected)

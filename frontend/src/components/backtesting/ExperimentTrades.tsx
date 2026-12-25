@@ -13,9 +13,7 @@ function tickDecimals(tick: number) {
   return Math.max(0, Math.min(15, (coefficient.split('.')[1]?.length ?? 0) - Number(exponent)));
 }
 
-export function ExperimentTrades({ result, onInspectTrade }: {
-  result: BacktestResult; onInspectTrade: (trade: BacktestTrade) => void;
-}) {
+export function ExperimentTrades({ result }: { result: BacktestResult }) {
   const [direction, setDirection] = useState('');
   const [outcome, setOutcome] = useState('');
   const [reason, setReason] = useState('');
@@ -61,10 +59,12 @@ export function ExperimentTrades({ result, onInspectTrade }: {
   const select = (trade: BacktestTrade) => {
     setSelection({ key: filters, trade });
     setPricesOpen(true);
-    onInspectTrade(trade);
   };
   const trades = page?.key === key ? page.trades : null;
   return <>
+    {result.venue_rules?.source && <p className="mb-2 text-xs text-terminal-muted">
+      Venue assumptions from {result.venue_rules.source}
+    </p>}
     {identity && <div className="mb-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
       <Input label="Search trades" value={search} maxLength={80} placeholder="Direction, date or reason"
         onChange={event => { setSearch(event.target.value); resetPage(); }} />
@@ -104,8 +104,11 @@ export function ExperimentTrades({ result, onInspectTrade }: {
       }}>
         Clear trade dates
       </Button>}
-      <a className="self-center text-xs underline" download href={buildApiUrl(`/api/backtests/experiments/${identity}/trades.csv`)}>Export full trade CSV</a>
     </div>}
+    {result.experiment_id && <a className="mb-2 inline-block text-xs underline" download
+      href={buildApiUrl('/api/backtests/experiments/' + encodeURIComponent(result.experiment_id) + '/trades.csv')}>
+      Export full trade CSV
+    </a>}
     {error && <p role="alert">{error}</p>}
     {!identity || trades ? <TradesTable trades={trades ?? result.trades} pricePrecision={pricePrecision} utc
       onSelect={result.dataset_id ? select : undefined} /> : !error && <p role="status">Loading trades…</p>}

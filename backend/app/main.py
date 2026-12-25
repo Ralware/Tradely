@@ -38,8 +38,8 @@ if settings.host not in {"127.0.0.1", "localhost", "::1"}:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # The durable queue survives restarts; only one bounded worker is started
-    # in this process. Expired leases are recovered when jobs are claimed.
+    # Keep the bound worker and its journal scoped to this lifespan.
+    fallback_jobs = getattr(app.state, "research_jobs", None)
     app.state.research_jobs = ResearchJobs(getattr(app.state.db, "file_path", None))
     if settings.analytics_snapshot_retention_enabled:
         try:
@@ -65,7 +65,10 @@ async def lifespan(app: FastAPI):
         app.state.market_stream.stop()
         app.state.market_service.stop_requests()
         app.state.research_jobs.close()
-        del app.state.research_jobs
+        if fallback_jobs is None:
+            del app.state.research_jobs
+        else:
+            app.state.research_jobs = fallback_jobs
         app.state.analytics_precompute.stop()
         app.state.news_service.close()
         if settings.maintenance_checkpoint_on_shutdown:
