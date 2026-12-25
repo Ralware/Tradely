@@ -12,10 +12,11 @@ from app.research.studies import study_engine_digest
 from app.research.study_requests import StudyRequest, run_study
 
 
-def ingest(db: sqlite3.Connection, manifest: Path, budget: int) -> int:
+def ingest(db: sqlite3.Connection, manifest: Path, budget: int) -> tuple[int, int]:
     if manifest.stat().st_size > LIMIT:
         raise ValueError("Batch manifest exceeds 128 MiB")
     total = 0
+    duplicates = 0
     with manifest.open("rb") as source:
         db.execute("BEGIN IMMEDIATE")
         with db:
@@ -34,6 +35,7 @@ def ingest(db: sqlite3.Connection, manifest: Path, budget: int) -> int:
                 identity = hashlib.sha256(study_engine_digest().encode() + payload).hexdigest()
                 row = db.execute("SELECT selected FROM queue WHERE id=?", (identity,)).fetchone()
                 if row and row[0]:
+                    duplicates += 1
                     continue
                 total += planned
                 if total > budget:
@@ -42,7 +44,7 @@ def ingest(db: sqlite3.Connection, manifest: Path, budget: int) -> int:
                            "ON CONFLICT(id) DO UPDATE SET selected=1", (identity, payload))
     if not total:
         raise ValueError("The batch contains no studies")
-    return total
+    return total, duplicates
 
 
 def execute(database: Path, identity: str, body: bytes) -> tuple[str, bytes]:
@@ -64,8 +66,8 @@ def run(database: Path, manifest: Path, ledger: Path, budget: int, workers: int)
             db.execute("INSERT OR IGNORE INTO workspace VALUES(1,?)", (str(database.resolve()),))
         if db.execute("SELECT path FROM workspace WHERE id=1").fetchone()[0] != str(database.resolve()):
             raise ValueError("Batch ledger belongs to a different workspace")
-        planned = ingest(db, manifest, budget)
-        ran = 0
+        planned, duplicates = ingest(db, manifest, budget)
+        ran = executed = failed = reused = 0
         with ProcessPoolExecutor(max_workers=workers) as pool:
             while rows := db.execute(
                 "SELECT id,request FROM queue WHERE selected=1 AND outcome IS NULL ORDER BY id LIMIT ?", (workers * 2,),
@@ -73,12 +75,23 @@ def run(database: Path, manifest: Path, ledger: Path, budget: int, workers: int)
                 futures = [pool.submit(execute, database, identity, request) for identity, request in rows]
                 for future in futures:
                     identity, outcome = future.result()
+                    metrics = json.loads(outcome)
                     with db:
                         db.execute("UPDATE queue SET outcome=? WHERE id=?", (outcome, identity))
                     ran += 1
+                    executed += metrics["executed_trials"]
+                    failed += sum("error" in row and not row["checkpoint_reused"] for row in metrics["trials"])
+                    reused += metrics["reused_trials"]
         completed = db.execute("SELECT count(*) FROM queue WHERE selected=1 AND outcome IS NOT NULL").fetchone()[0]
+        failed_requests, observed_trials = db.execute(
+            """SELECT coalesce(sum(json_extract(outcome,'$.study_status') = 'no_valid_trials'), 0),
+                      coalesce(sum(json_extract(outcome,'$.executed_trials') + json_extract(outcome,'$.reused_trials')), 0)
+               FROM queue WHERE selected=1 AND outcome IS NOT NULL"""
+        ).fetchone()
     return {"planned_attempts": planned, "study_requests": completed, "executed_requests": ran,
-            "resumed_requests": completed - ran}
+            "resumed_requests": completed - ran, "deduplicated_requests": duplicates,
+            "failed_requests": failed_requests, "executed_trials": executed, "failed_trials": failed,
+            "checkpoint_trials_reused": reused, "ledger_trials_reused": observed_trials - executed - reused}
 
 
 def main():

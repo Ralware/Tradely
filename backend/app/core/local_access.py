@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import math
 import re
 import time
 from collections import deque
@@ -15,13 +16,18 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 _LOCAL_AUTHORITY = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?", re.I)
 MAX_REQUEST_BYTES = 256 * 1024
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-_LIMITS = {"rest": 32, "stream": 8, "research": 2, "preflight": 2, "job_status": 4, "analytics": 4}
+_LIMITS = {"rest": 32, "stream": 8, "research": 2, "preflight": 2, "simulation": 1, "job_status": 4, "analytics": 4}
+_RATE_LIMITS = {"write": 120, "preflight": 120, "research": 120}
 
 
 def request_budget(path: str) -> str:
     path = path.rstrip("/")
     if path == "/api/backtests/preflight":
         return "preflight"
+    if path == "/api/backtests/trend-breakout" or (
+        path.startswith("/api/backtests/experiments/") and path.endswith("/reproduce")
+    ):
+        return "simulation"
     if path == "/api/backtests/jobs" or path.startswith("/api/backtests/jobs/"):
         return "job_status"
     if path == "/api/market/quotes/stream":
@@ -63,17 +69,18 @@ class LocalAccessMiddleware:
     def __init__(self, app: ASGIApp, *, monotonic: Callable[[], float] = time.monotonic):
         self.app = app
         self._monotonic = monotonic
-        self._mutations: deque[float] = deque()
+        self._requests: dict[str, deque[float]] = {budget: deque() for budget in _RATE_LIMITS}
         self._in_flight = dict.fromkeys(_LIMITS, 0)
 
-    def _write_rate_limited(self) -> bool:
+    def _rate_limit(self, budget: str) -> int:
+        requests = self._requests[budget]
         now = self._monotonic()
-        while self._mutations and self._mutations[0] <= now - 60:
-            self._mutations.popleft()
-        if len(self._mutations) >= 120:
-            return True
-        self._mutations.append(now)
-        return False
+        while requests and requests[0] <= now - 60:
+            requests.popleft()
+        if len(requests) >= _RATE_LIMITS[budget]:
+            return max(1, math.ceil(requests[0] + 60 - now))
+        requests.append(now)
+        return 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
@@ -127,9 +134,20 @@ class LocalAccessMiddleware:
                 "message": "The local server is busy. Try again shortly.",
             }, {"Retry-After": "1"})
             return
-        if method not in _SAFE_METHODS and self._write_rate_limited():
-            await reject(429, "Too many API write requests", {"Retry-After": "60"})
-            return
+        if method not in _SAFE_METHODS:
+            rate_budget = (
+                "preflight" if budget == "preflight" else
+                "research" if budget in {"simulation", "job_status"} or path.rstrip("/") in {
+                    "/api/backtests/studies", "/api/backtests/research-datasets",
+                } else "write"
+            )
+            retry = self._rate_limit(rate_budget)
+            if retry:
+                detail: str | dict[str, str] = "Too many API write requests" if rate_budget == "write" else {
+                    "code": f"{rate_budget}_rate_limit", "message": "Too many research requests. Try again later.",
+                }
+                await reject(429, detail, {"Retry-After": str(retry)})
+                return
         self._in_flight[budget] += 1
         try:
             lengths = headers.getlist("content-length")

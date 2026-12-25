@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DateField } from '../common/DateField';
 import { Select } from '../common/Field';
 import { Button } from '../common/Button';
@@ -7,6 +7,25 @@ import { ApiError } from '../../services/api';
 import type { BacktestPreflight, BacktestRequest } from '../../types/api';
 
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+function serializeRequest(payload: BacktestRequest): string {
+  return JSON.stringify(payload, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left === right ? 0 : 1))
+      : value);
+}
+
+const pendingChecks = new Map<string, Promise<BacktestPreflight>>();
+
+function checkHistoryOnce(key: string) {
+  const pending = pendingChecks.get(key);
+  if (pending) return pending;
+  const request = backtestService.preflight(JSON.parse(key));
+  if (pendingChecks.size >= 8) return request;
+  const tracked = request.finally(() => pendingChecks.delete(key));
+  pendingChecks.set(key, tracked);
+  return tracked;
+}
 
 const presets = [
   [3, '3 months'], [6, '6 months'], [12, '1 year'], [24, '2 years'], [60, '5 years'],
@@ -23,10 +42,15 @@ function monthsBefore(end: string, months: number) {
 }
 
 export function useHistoryPreflight(payload: BacktestRequest | null) {
-  const serialized = payload && JSON.stringify(payload);
+  const serialized = payload && serializeRequest(payload);
   const [check, setCheck] = useState<{ key: string; data?: BacktestPreflight; error?: string }>();
   const [attempt, setAttempt] = useState(0);
+  const refresh = useCallback(() => setAttempt(current => current + 1), []);
   const pending = useRef(Promise.resolve());
+  useEffect(() => {
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
   useEffect(() => {
     if (!serialized) return;
     const key = serialized;
@@ -39,7 +63,7 @@ export function useHistoryPreflight(payload: BacktestRequest | null) {
       pending.current = pending.current.then(async () => {
         if (obsolete) return;
         try {
-          const data = await backtestService.preflight(JSON.parse(key) as BacktestRequest);
+          const data = await checkHistoryOnce(key);
           if (!obsolete) setCheck({ key, data });
         } catch (error) {
           if (obsolete) return;
@@ -47,11 +71,14 @@ export function useHistoryPreflight(payload: BacktestRequest | null) {
             && (error.code === 'concurrency_limit' || error.message === 'Too many concurrent API requests');
           if (busy && retries < 3) {
             retries++;
-            timer = window.setTimeout(checkHistory, 1000);
-          } else {
-            setCheck({ key, error: busy ? 'History check is busy. Try again shortly.'
-              : error instanceof Error ? error.message : 'History check unavailable.' });
+            const delay = Math.max(1, error.retryAfterSeconds ?? 1) * 1000;
+            if (delay <= 10_000) {
+              timer = window.setTimeout(checkHistory, delay + Math.random() * 200);
+              return;
+            }
           }
+          setCheck({ key, error: busy ? 'History check is busy. Try again shortly.'
+            : error instanceof Error ? error.message : 'History check unavailable.' });
         }
       });
     }
@@ -63,6 +90,7 @@ export function useHistoryPreflight(payload: BacktestRequest | null) {
   }, [serialized, attempt]);
   return {
     check: check?.key === serialized ? check : undefined,
+    refresh,
     retry() {
       setCheck(undefined);
       setAttempt(current => current + 1);

@@ -6,7 +6,7 @@ Start in Backtesting. Daily bars are the initial selection. The 1D, 4H and 1H ti
 
 Recent experiments shows up to 30 records from a persistent local index. Opening a record adds it to the comparison without requesting market history. The archive lives next to the database with an added `.experiments` suffix. Each compressed JSON filename identifies its uncompressed content by a SHA-256 digest. The loader verifies that digest. Comparison identity uses the effective dates, evaluation data and observation clocks, instrument, adjustment basis, execution assumptions, direction and engine revision. Fixed evaluation dates keep the comparison meaningful when configs require different warm-up lengths.
 
-The datasets subdirectory holds the exact simulation observations and recorded timing boundaries. The [reproduction API](../API_REFERENCE.md) compares fields using the original inputs and requires compatible simulation source and dependency versions. Older result manifests can still be opened. Comparison eligibility for older manifests without a comparison hash is unverified. The SQLite read index is rebuilt from the archives as needed. A removed manifest can be restored by moving its digest-named file from `removed` back to the archive root. Use the [research backup procedure](../BACKUP_AND_RECOVERY.md#research-bundles) for portable bundles.
+The datasets subdirectory holds the exact simulation observations and recorded timing boundaries. The reproduction API compares fields using the original inputs and requires the recorded engine source digest and dependency versions. Changes to session rules affect that digest. Use the original checkout and lockfile to reproduce a run from an earlier engine. Older result manifests can still be opened. Comparison eligibility for older manifests without a comparison hash is unverified. The SQLite read index is rebuilt from the archives as needed. A removed manifest can be restored by moving its digest-named file from `removed` back to the archive root. See the [reproduction API](../API_REFERENCE.md) and the [research backup procedure](../BACKUP_AND_RECOVERY.md#research-bundles).
 
 ## Offline validation
 
@@ -36,4 +36,10 @@ The offline worker accepts one study request per line in a JSONL manifest. Run f
 python scripts/run_research_batch.py data/tradely.sqlite3 plans.jsonl batch.sqlite3 --budget 512 --workers 2
 ```
 
-Each study uses the interactive request schema and retains its own statistical family. The batch enforces a shared reserved attempt ceiling, deduplicates requests for the current engine, processes bounded chunks in up to four processes, and stores results in the SQLite ledger. Rerun the same manifest and ledger to resume. Use a fresh prospective period when qualifying a candidate after earlier holdout review.
+Each study uses the interactive request schema and retains its own statistical family. The batch enforces a shared reserved attempt ceiling, deduplicates requests for the current engine, processes bounded chunks in up to four processes, and stores results in the SQLite ledger. Rerun the same manifest and ledger to resume. The command reports newly executed and failed trials for that invocation, reused study checkpoints, and trials recovered from completed batch ledger entries. Use a fresh prospective period when qualifying a candidate after earlier holdout review.
+
+The deterministic throughput check uses 720 synthetic 1H bars in a temporary workspace. It measures sealing and revealing a holdout separately and checks batch resume without counting reused trials as new research.
+
+```text
+uv run --no-sync python scripts/benchmark_research_batch.py --trials 100 --workers 2
+```

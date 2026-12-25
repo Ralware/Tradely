@@ -75,9 +75,10 @@ def forbidden_reason(path: str) -> str | None:
     if (name != ".env.example" and re.search(r"\.env(?:\.|$)", name)) or name == ".envrc":
         return "environment file may contain secrets"
     if (normalized.startswith("data/") and normalized != "data/.gitkeep"
-            or {"private_reports", "portfolio_exports", "trading view source files"} & set(parents)
+            or {"private_reports", "portfolio_exports", "trading view source files", ".auth", "user data"} & set(parents)
             or any(part.endswith((".studies", ".experiments")) for part in parents)
             or name.endswith((".har", ".sql", ".dump", ".local.json", ".private.json", ".log"))
+            or ".log." in name or re.fullmatch(r"(?:storage[_-]?state|local[_-]?storage|session[_-]?storage)(?:[._-].+)?\.json", name)
             or name.startswith("secrets.") or name == "cookies.txt"
             or re.search(r"(?:portfolio|transactions?|holdings?|ledger)[_-]?(?:export|history)?\d*\.(?:csv|tsv|xlsx)", name)):
         return "private configuration, financial export or captured application state"

@@ -67,6 +67,14 @@ id_ed25519
 *.har
 cookies.txt
 Trading View Source Files/
+.auth/
+User Data/
+storage-state*.json
+storage_state*.json
+local-storage*.json
+local_storage*.json
+session-storage*.json
+session_storage*.json
 
 # Local databases, journals, financial backups and study outputs
 /data/*

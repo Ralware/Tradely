@@ -1,3 +1,5 @@
+import asyncio
+import sqlite3
 from threading import Event
 from time import monotonic, sleep
 
@@ -15,6 +17,7 @@ from app.services.backtest import run_trend_breakout_backtest
 from app.services.market import MarketService
 from app.services.strategy_config import StrategyConfig
 from conftest import loopback_client
+from fastapi import HTTPException
 
 
 def quotes(periods=230, *, volume=100.0):
@@ -57,11 +60,14 @@ def test_230_daily_bars_preflight_simulation_and_reopen(monkeypatch):
     job = wait_for_job(lambda: client.get(f"/api/backtests/jobs/{identity}").json())
     assert job["stage"] == "completed", job
     result = job["result"]
+    assert result["request_fingerprint"] == preflight["request_fingerprint"]
+    assert result["request_fingerprint"] not in (result["dataset_id"], result["comparison_hash"])
     assert result["validation"]["available_warmup"] == 220
     assert result["effective_bars"] == 10
     assert result["initial_capital"] == result["final_equity"]
     assert result["compact"] and calls[0]["repair_history"]
     experiment = "/api/backtests/experiments/" + result["experiment_id"]
+    assert client.get(experiment, params={"compact": True}).json()["request_fingerprint"] == result["request_fingerprint"]
     assert client.get(experiment + "/trades").json() == {"total": 0, "trades": [], "exit_reasons": []}
     assert len(client.get(experiment + "/prices", params={"limit": 60}).json()["candles"]) == 60
     assert client.get(experiment + "/trades.csv").headers["content-type"].startswith("text/csv")
@@ -178,6 +184,88 @@ def test_jobs_coalesce_queue_and_cancel_without_running_queued_work():
     finally:
         release.set()
         jobs.close()
+
+
+def test_lost_duplicate_submission_can_poll_its_original_id_after_restart(tmp_path):
+    database = tmp_path / "portfolio.sqlite3"
+    jobs = ResearchJobs(database)
+    started, release = Event(), Event()
+    primary, alias = "a" * 32, "b" * 32
+
+    def run():
+        started.set()
+        assert release.wait(5)
+        return {"experiment_id": "c" * 64}
+
+    try:
+        jobs.start("request", "BTCUSDT", run, request_id=primary)
+        assert started.wait(5)
+        accepted = jobs.start("request", "BTCUSDT", lambda: pytest.fail("duplicate work"), request_id=alias)
+        assert accepted["id"] == alias
+        assert [job["id"] for job in jobs.active()] == [primary]
+        with pytest.raises(HTTPException, match="different configuration"):
+            jobs.start("different", "BTCUSDT", run, request_id=alias)
+        release.set()
+        assert wait_for_job(lambda: jobs.get(alias))["result"]["experiment_id"] == "c" * 64
+    finally:
+        release.set()
+        jobs.close()
+    restarted = ResearchJobs(database)
+    try:
+        assert restarted.get(alias)["id"] == alias
+        assert restarted.get(alias)["experiment_id"] == "c" * 64
+        assert restarted.start("request", "BTCUSDT", run, request_id=alias)["stage"] == "completed"
+    finally:
+        restarted.close()
+
+
+def test_completion_journal_failure_is_visible(monkeypatch, tmp_path):
+    jobs = ResearchJobs(tmp_path / "portfolio.sqlite3")
+    record = jobs._record
+
+    def fail_completed(job):
+        if job.stage == "completed":
+            raise sqlite3.OperationalError("fixture disk write failure")
+        record(job)
+
+    monkeypatch.setattr(jobs, "_record", fail_completed)
+    try:
+        accepted = jobs.start("request", "BTCUSDT", lambda: {"experiment_id": "c" * 64})
+        finished = wait_for_job(lambda: jobs.get(accepted["id"]))
+        assert finished["stage"] == "failed"
+        assert finished["result"] is None
+        assert finished["error"]["detail"]["code"] == "research_journal_unavailable"
+    finally:
+        jobs.close()
+
+
+def test_compatibility_simulation_cannot_bypass_worker_and_cancels_when_disconnected():
+    async def scenario():
+        jobs = ResearchJobs()
+        release = Event()
+        entered = Event()
+
+        def backtest():
+            entered.set()
+            assert release.wait(5)
+            return {}
+
+        async def disconnected():
+            return True
+
+        try:
+            active = jobs.start("request", "BTCUSDT", backtest)
+            assert await asyncio.to_thread(entered.wait, 5)
+            with pytest.raises(HTTPException) as dropped:
+                await jobs.run_compatibility(lambda: pytest.fail("ran around the occupied worker"), disconnected)
+            assert dropped.value.status_code == 499
+            release.set()
+            assert (await asyncio.to_thread(wait_for_job, lambda: jobs.get(active["id"])))["stage"] == "completed"
+        finally:
+            release.set()
+            await asyncio.to_thread(jobs.close)
+
+    asyncio.run(scenario())
 
 
 def test_seeded_study_grid_is_bounded_and_deterministic():

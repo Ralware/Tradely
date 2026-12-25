@@ -422,6 +422,8 @@ export interface EquityPoint {
 }
 
 export interface BacktestResult {
+  request_fingerprint?: string;
+  local_series_revision?: number | null;
   compact?: boolean;
   variant?: 'A' | 'B' | 'C';
   effective_end?: string;
@@ -517,6 +519,8 @@ export interface BacktestResult {
 }
 
 export interface BacktestPreflight {
+  request_fingerprint: string;
+  local_series_revision: number;
   runnable: boolean;
   data_quality_status?: 'blocked' | 'verified_local' | 'pending_validation';
   blocking_issues: string[];

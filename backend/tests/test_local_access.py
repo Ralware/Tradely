@@ -185,3 +185,18 @@ def test_backtest_history_and_job_status_have_independent_request_budgets():
             assert (await client.post(preflight, json={})).status_code == 200
 
     asyncio.run(scenario())
+
+
+def test_history_preflight_does_not_consume_financial_write_budget():
+    from starlette.responses import JSONResponse
+
+    async def app(scope, receive, send):
+        await JSONResponse({"ok": True})(scope, receive, send)
+
+    client = TestClient(LocalAccessMiddleware(app), base_url="http://localhost", client=("127.0.0.1", 50000))
+    for _ in range(120):
+        assert client.post("/api/backtests/preflight", json={}).status_code == 200
+    limited = client.post("/api/backtests/preflight", json={})
+    assert limited.status_code == 429 and limited.json()["detail"]["code"] == "preflight_rate_limit"
+    assert int(limited.headers["retry-after"]) > 0
+    assert client.post("/api/portfolio/transactions", json={}).status_code == 200

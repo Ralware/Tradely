@@ -9,7 +9,7 @@ export function ExperimentStatistics({ result }: { result: BacktestResult }) {
   const history = (period === 'monthly' ? result.monthly_returns : result.annual_returns) ?? [];
   const max = history.reduce((largest, row) => Math.max(largest, Math.abs(row.return_pct)), 0);
   const distribution = result.trade_distribution;
-  return <div className="space-y-3 border-t border-terminal-border p-3">
+  return <div className="space-y-3">
     <div className="grid gap-2 sm:grid-cols-3">
       <Stat label="Drawdown duration" value={formatNumber(result.max_drawdown_days, 1)} hint="Days below the prior equity peak" />
       <Stat label="Consecutive losses" value={formatNumber(result.max_consecutive_losses, 0)} />

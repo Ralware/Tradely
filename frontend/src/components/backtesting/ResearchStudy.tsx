@@ -28,7 +28,6 @@ export function ResearchStudy({ experiments, draft, strategy }: {
   strategy?: StrategyDefinition;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
-  const [open, setOpen] = useState(false);
   const [datasets, setDatasets] = useState(() => String(readPlan()?.datasets ?? ''));
   const [search, setSearch] = useState('explicit');
   const [definitions, setDefinitions] = useState('');
@@ -40,11 +39,11 @@ export function ResearchStudy({ experiments, draft, strategy }: {
   const [error, setError] = useState('');
   const [result, setResult] = useState<StudyResult>();
   const [lastPlan, setLastPlan] = useState(readPlan);
-  const job = useResearchJob('tradely.backtest.studyJob', backtestService.startStudy, setResult, 'study', open);
+  const job = useResearchJob('tradely.backtest.studyJob', backtestService.startStudy, setResult, 'study');
   const captured = useCallback((saved: RegisteredDataset) =>
     setDatasets(current => [...new Set([...current.split(/\s*,\s*/).filter(Boolean), saved.dataset_id])].join(', ')), []);
   const capture = useResearchJob<BacktestRequest, RegisteredDataset>(
-    'tradely.backtest.datasetJob', backtestService.registerDataset, captured, 'dataset', open,
+    'tradely.backtest.datasetJob', backtestService.registerDataset, captured, 'dataset',
   );
   const registered = datasets.split(/\s*,\s*/).filter(Boolean);
   const entry = Object.entries(strategy?.search_space ?? {})[0];
@@ -84,10 +83,7 @@ export function ResearchStudy({ experiments, draft, strategy }: {
     await job.start(plan);
   }
 
-  return <details id="backtest-research" className="backtest-disclosure group panel-surface mb-3"
-    onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold">Research studies</summary>
-    <div className="space-y-3 border-t border-terminal-border p-3">
+  return <div id="backtest-research" className="space-y-3">
       <div className="space-y-2">
         <Button type="button" disabled={capture.active || !draft || draft.data_quality_policy !== 'strict_verified'}
           loading={capture.active && !capture.trackingPaused}
@@ -191,6 +187,5 @@ export function ResearchStudy({ experiments, draft, strategy }: {
           </table>
         </div>
       </>}
-    </div>
-  </details>;
+    </div>;
 }

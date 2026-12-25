@@ -2,6 +2,7 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
@@ -56,6 +57,9 @@ def test_hourly_backtest_restores_active_job_and_cancels(page, site):
 
 
 def test_dated_daily_backtest_keeps_results_focused(page, site):
+    detail_requests = []
+    page.on("request", lambda request: detail_requests.append(request.url)
+            if "/api/backtests/experiments" in request.url or "kind=study" in request.url else None)
     page.goto(site + "/backtesting")
     select_option(page, "Historical period", "3 months")
     result = completed_job(page, "Run Backtest")
@@ -63,12 +67,63 @@ def test_dated_daily_backtest_keeps_results_focused(page, site):
     assert result["requested_evaluation_start"]
     expect(page.get_by_label("Backtest Equity Curve", exact=True)).to_be_visible()
     for text in ("View selected result", "Reproduce from saved data", "Export experiment",
-                 "Archive actions", "Research studies", "Performance and execution metrics", "Signal diagnostics"):
+                 "Archive actions", "Performance and execution metrics", "Signal diagnostics"):
         expect(page.get_by_text(text, exact=True)).to_have_count(0)
     expect(page.get_by_role("navigation", name="Backtest result sections")).to_have_count(0)
-    expect(page.get_by_text("Trades ·", exact=False)).to_have_count(0)
+    for label in (r"^Trades · ", "^Detailed statistics$", "^Research studies$"):
+        disclosure = page.locator("summary").filter(has_text=re.compile(label))
+        expect(disclosure).to_be_visible()
+        assert disclosure.evaluate("(summary) => !summary.parentElement.open")
+    expect(page.get_by_role("button", name="Register selected history")).to_have_count(0)
+    assert not detail_requests
     path = "/api/backtests/experiments/" + result["experiment_id"]
     assert page.request.get(site + path + "/export").headers["content-type"] == "application/gzip"
+
+
+def test_trade_ledger_filters_and_loads_saved_entry_and_exit_candles(page, site):
+    page.goto(site + "/backtesting")
+    select_instrument(page, "SOLUSDT")
+    select_option(page, "Backtest Timeframe", "1H")
+    page.get_by_text("Strategy Configuration", exact=False).first.click()
+    for label, value in (
+        ("Fast SMA Period", "4"), ("Slow SMA Period", "12"), ("ATR Period", "4"),
+        ("Minimum ADX", "0"), ("RSI Period", "3"), ("Donchian Entry", "3"),
+        ("Donchian Exit", "3"), ("Minimum Relative Volume", "0"),
+    ):
+        page.get_by_label(label, exact=True).fill(value)
+    result = completed_job(page, "Run Backtest")
+    assert result["trade_count"] > 0
+    page.get_by_text(re.compile(r"^Trades ·")).click()
+    trades = page.get_by_role("table").filter(has=page.get_by_role("columnheader", name="Entry Price"))
+    expect(trades).to_be_visible()
+    with page.expect_response(lambda response: "/trades?" in response.url and "sort=net_pnl" in response.url) as response:
+        select_option(page, "Sort trades by", "Net P&L")
+    sorted_trades = response.value.json()["trades"]
+    pnl = [trade["net_pnl"] for trade in sorted_trades]
+    assert pnl and pnl == sorted(pnl)
+    selection = next(((index, trade) for index, trade in enumerate(sorted_trades)
+                      if trade["entry_observation"] != trade["exit_observation"]), None)
+    assert selection is not None, "Fixture must contain a trade spanning distinct candles"
+    index, inspected = selection
+
+    def prices_at(response, anchor):
+        return (response.ok and "/prices?" in response.url
+                and parse_qs(urlsplit(response.url).query).get("anchor") == [anchor])
+
+    with page.expect_response(lambda response: prices_at(response, inspected["exit_observation"])):
+        with page.expect_response(lambda response: prices_at(response, inspected["entry_observation"])):
+            trades.get_by_role("button").nth(index).click()
+        expect(page.get_by_label("Saved backtest price chart", exact=True)).to_be_visible()
+        exit_button = page.get_by_role("button", name="Show exit", exact=True)
+        exit_button.click()
+        expect(exit_button).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_label("Saved backtest price chart", exact=True)).to_be_visible()
+    with page.expect_download() as csv:
+        page.get_by_role("link", name="Export full trade CSV").click()
+    assert csv.value.suggested_filename.endswith(".csv")
+    with page.expect_response(lambda response: "/trades?" in response.url and "direction=SHORT" in response.url) as filtered:
+        select_option(page, "Trade direction", "Short")
+    assert filtered.value.json()["total"] == 0
 
 
 def test_indian_calendar_requires_explicit_exploratory_policy(page, site):
@@ -202,7 +257,8 @@ def test_backtest_recovers_after_repeated_status_failures_without_resubmitting(p
     assert submissions == [site + "/api/backtests/jobs"]
 
 
-def test_missing_completed_backtest_archive_releases_run_button(page, site):
+@pytest.mark.parametrize(("status", "message"), [(404, "Experiment not found"), (422, "Invalid or damaged experiment")])
+def test_unavailable_completed_backtest_archive_releases_run_button(page, site, status, message):
     experiment = "f" * 64
     identity = "e" * 32
     page.add_init_script(f"localStorage.setItem('tradely.backtest.activeJob', '{identity}')")
@@ -211,10 +267,10 @@ def test_missing_completed_backtest_archive_releases_run_button(page, site):
         "experiment_id": experiment, "error": None, "result": None,
     }))
     page.route(f"**/api/backtests/experiments/{experiment}?*", lambda route: route.fulfill(
-        status=404, json={"detail": "Experiment not found"},
+        status=status, json={"detail": message},
     ))
     page.goto(site + "/backtesting")
-    expect(page.get_by_text("The completed backtest could not be reopened. Experiment not found")).to_be_visible()
+    expect(page.get_by_text("The completed backtest could not be reopened. " + message)).to_be_visible()
     expect(page.get_by_role("button", name="Run Backtest", exact=True)).to_be_enabled()
     assert page.evaluate("localStorage.getItem('tradely.backtest.activeJob')") is None
 

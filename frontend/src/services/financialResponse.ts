@@ -72,6 +72,15 @@ export function validateFinancialResponse(path: string, value: unknown, method: 
   if (path === '/api/portfolio/transactions' && method === 'GET') {
     rows(value.transactions, 'transactions', (row, label) => numbers(row, label, ['quantity', 'price', 'fees']));
   }
+  if (path === '/api/backtests/preflight') {
+    if (typeof value.runnable !== 'boolean' || !Number.isSafeInteger(value.local_series_revision)
+      || Number(value.local_series_revision) < 0 || !isRequestFingerprint(value.request_fingerprint)
+      || !['blocking_issues', 'warnings'].every(field => {
+        const items = value[field];
+        return Array.isArray(items) && items.every(item => typeof item === 'string');
+      })) invalid('history preflight');
+    return;
+  }
   if (path.startsWith('/api/backtests/experiments/') && path.endsWith('/reproduce')) {
     if (typeof value.matches !== 'boolean' || !Array.isArray(value.differences)
       || value.differences.some(field => typeof field !== 'string')
@@ -108,11 +117,24 @@ export function validateFinancialResponse(path: string, value: unknown, method: 
   }
   if (path === '/api/backtests/trend-breakout' || path.startsWith('/api/backtests/experiments/')) {
     numbers(value, 'backtest', ['initial_capital', 'final_equity', 'net_profit_loss', 'trade_count', 'net_return_pct']);
+    if (value.request_fingerprint != null && !isRequestFingerprint(value.request_fingerprint)) invalid('request_fingerprint');
+    if (value.local_series_revision != null && (!Number.isSafeInteger(value.local_series_revision)
+      || Number(value.local_series_revision) < 0)) invalid('local_series_revision');
+    if (Number(value.initial_capital) <= 0 || !Number.isSafeInteger(value.trade_count)
+      || Number(value.trade_count) < 0) invalid('backtest capital or trade count');
     if (!validConfig(value.strategy_config) || ((!value.strategy_id || value.strategy_id === TREND_FALLBACK.id) &&
       Object.keys(parameterErrors(value.strategy_config, TREND_FALLBACK)).length))
       invalid('strategy_config');
     rows(value.trades, 'trades', (row, label) => numbers(row, label, ['quantity', 'entry_price', 'exit_price', 'net_pnl']));
     if (!Array.isArray(value.trades) || (value.compact !== true && value.trades.length !== value.trade_count)) invalid('trade_count');
-    rows(value.equity_curve, 'equity_curve', (row, label) => numbers(row, label, ['equity']));
+    rows(value.equity_curve, 'equity_curve', (row, label) => {
+      numbers(row, label, ['equity']);
+      if (row.benchmark_equity != null) numbers(row, label, ['benchmark_equity']);
+      if (typeof row.timestamp !== 'string' || !Number.isFinite(Date.parse(row.timestamp))) invalid(label + '.timestamp');
+    });
   }
+}
+
+function isRequestFingerprint(value: unknown): boolean {
+  return typeof value === 'string' && /^v[1-9]\d*:[a-f0-9]{64}$/.test(value);
 }

@@ -5,9 +5,10 @@ import { Button } from '../common/Button';
 import { DateField } from '../common/DateField';
 import { Input, Select } from '../common/Field';
 
-export function ExperimentLibrary({ active, revision, registry, reopen }: {
+export function ExperimentLibrary({ active, revision, registry, reopen, removed }: {
   active: boolean; revision?: string; registry?: BacktestRegistry;
   reopen: (id: string) => Promise<void>;
+  removed: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -19,6 +20,8 @@ export function ExperimentLibrary({ active, revision, registry, reopen }: {
   const [offset, setOffset] = useState(0);
   const [records, setRecords] = useState<{ items: ExperimentRecord[]; total: number }>();
   const [editing, setEditing] = useState<ExperimentRecord>();
+  const [deleting, setDeleting] = useState<ExperimentRecord>();
+  const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -28,6 +31,7 @@ export function ExperimentLibrary({ active, revision, registry, reopen }: {
       void backtestService.list(controller.signal, {
         offset, query: search, interval, variant, strategy, start: from, end: through,
       }).then(value => {
+        if (controller.signal.aborted) return;
         setRecords(value);
         setError('');
       }).catch((failure: unknown) => {
@@ -35,7 +39,24 @@ export function ExperimentLibrary({ active, revision, registry, reopen }: {
       });
     }, search ? 200 : 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [open, offset, search, interval, variant, strategy, from, through, revision]);
+  }, [open, offset, search, interval, variant, strategy, from, through, revision, refresh]);
+
+  async function remove() {
+    if (!deleting || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await backtestService.remove(deleting.id);
+      removed(deleting.id);
+      if (records?.items.length === 1 && offset > 0) setOffset(offset - 30);
+      setDeleting(undefined);
+      setRefresh(value => value + 1);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not remove the experiment.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function saveNotes() {
     if (!editing || saving) return;
@@ -97,6 +118,17 @@ export function ExperimentLibrary({ active, revision, registry, reopen }: {
         <div className="flex gap-2">
           <Button type="button" disabled={saving} onClick={() => void saveNotes()}>Save notes</Button>
           <Button type="button" disabled={saving} onClick={() => setEditing(undefined)}>Close editor</Button>
+          <Button type="button" disabled={saving || active} onClick={() => {
+            setDeleting(editing);
+            setEditing(undefined);
+          }}>Remove experiment</Button>
+        </div>
+      </div>}
+      {deleting && <div className="space-y-2 rounded border border-terminal-border p-2" role="group" aria-label="Remove experiment">
+        <p>Remove {deleting.title || deleting.symbol || deleting.id.slice(0, 8)} from the library? Its saved inputs remain on disk for recovery.</p>
+        <div className="flex gap-2">
+          <Button type="button" disabled={saving || active} onClick={() => void remove()}>Confirm removal</Button>
+          <Button type="button" disabled={saving} onClick={() => setDeleting(undefined)}>Keep experiment</Button>
         </div>
       </div>}
       {records && records.total > 30 && <div className="flex items-center gap-2">

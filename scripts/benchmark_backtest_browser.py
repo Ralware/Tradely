@@ -15,6 +15,8 @@ from app.services.backtest import run_trend_breakout_backtest
 from app.services.strategy_config import StrategyConfig
 from playwright.sync_api import sync_playwright
 
+FIXTURE_REQUEST = "v1:" + "f" * 64
+
 
 class Frontend(SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -38,7 +40,8 @@ def result_for(size):
                                          direction_mode="long_short", strategy_config=config)
     return {**result, "symbol": "BTCUSDT", "market": "crypto", "interval": "1h", "source": "fixture",
             "strategy": "Trend + Donchian", "strategy_version": "fixture", "data_adjusted": False,
-            "experiment_id": "f" * 64, "history_bars": size}
+            "experiment_id": "f" * 64, "history_bars": size,
+            "request_fingerprint": FIXTURE_REQUEST, "local_series_revision": 1}
 
 
 def measure(browser, directory, result, repeats, compact):
@@ -56,6 +59,7 @@ def measure(browser, directory, result, repeats, compact):
             endpoints = {
                 "/api/backtests/strategies": {"strategies": [], "variants": {}},
                 "/api/backtests/preflight": {"runnable": True, "required_warmup": 220,
+                                             "request_fingerprint": FIXTURE_REQUEST, "local_series_revision": 1,
                                              "blocking_issues": [], "warnings": []},
                 "/api/backtests/experiments": {"items": [], "total": 0},
                 "/api/backtests/trend-breakout": payload,

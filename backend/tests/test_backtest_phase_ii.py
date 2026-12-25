@@ -121,6 +121,36 @@ def test_financial_statistics_reconcile_with_independent_reference():
         assert result[key] == pytest.approx(value, rel=1e-10, abs=1e-8), key
 
 
+@pytest.mark.parametrize(("pnl", "factor", "win_rate", "drawdown"), [
+    (None, None, None, 0), (10, "infinite", 100, 0),
+    (0, None, 0, 0), (-120, 0, 0, -120),
+])
+def test_financial_statistics_distinguish_undefined_ratios_from_zero(pnl, factor, win_rate, drawdown):
+    from app.services.performance_metrics import performance_metrics
+
+    labels = pd.date_range("2024-01-01", periods=367, freq="D", tz="UTC")
+    final_equity = 100 + (pnl or 0)
+    marks = [100.] * 366 + [final_equity]
+    trades = [] if pnl is None else [
+        dict(gross_pnl=pnl, net_pnl=pnl, total_costs=0, taker_fees=0, slippage=0,
+             entry_time=labels[-2].isoformat(), exit_earliest=labels[-1].isoformat(),
+             exit_latest=labels[-1].isoformat(), entry_notional=100, exit_notional=100 + abs(pnl),
+             holding_hours=24, direction="SHORT", r_multiple=pnl / 5, net_return_pct=pnl),
+    ]
+    result = performance_metrics(trades=trades, equity_curve=[{"equity": equity} for equity in marks], labels=labels,
+                                 valuation_times=labels, initial_capital=100, equity=final_equity, elapsed_days=366,
+                                 market="crypto", exchange=None, interval="1d", first_open=100., final_close=100.,
+                                 entry_cost_fraction=0)
+    assert result["profit_factor"] == factor
+    assert result["win_rate_pct"] == win_rate
+    assert result["max_drawdown_pct"] == pytest.approx(drawdown)
+    assert result["final_equity"] == 100 + result["net_pnl"]
+    assert result["sortino_annualized"] is None
+    if pnl in (None, 0, -120):
+        assert result["sharpe_annualized"] is None
+    if pnl == -120:
+        assert result["cagr_pct"] is None and result["calmar_ratio"] is None
+
 def test_canonical_comparison_covers_publication_and_survives_reopen(monkeypatch):
     from app.main import app
     from conftest import loopback_client
@@ -222,6 +252,18 @@ def test_direct_trial_budget_reserves_out_of_sample_attempts():
         list(walk_forward({"asset": frame}, plan, Event(), lambda *a, **kw: pytest.fail("trial was not funded")))
 
 
+def test_corrupt_uncached_experiment_index_uses_authoritative_manifest(tmp_path):
+    from app.research.experiments import index_record, store, write_index
+
+    record = {"symbol": "BTCUSDT", "interval": "1d", "effective_start": "2025-01-01"}
+    identity = store(tmp_path, record)
+    write_index(tmp_path, identity, record)
+    index = tmp_path / "index" / (identity + ".json")
+    for content in (b"{", b'{"effective_start":42}'):
+        index.write_bytes(content)
+        assert index_record(tmp_path, identity) == record
+
+
 def test_indian_cash_4h_replays_full_and_partial_buckets():
     from app.research.coverage import windows
     from app.services.aggregation import aggregate_candles
@@ -239,6 +281,20 @@ def test_indian_cash_4h_replays_full_and_partial_buckets():
         assert len(execution) == 2 and list(signals.index) == [start]
         assert list(ends) == [pd.Timestamp("2025-01-06T07:45Z"), finish]
         assert bar.volume.tolist() == [400, 300]
+
+
+@pytest.mark.parametrize("exchange", ["NSE", "BSE"])
+def test_indian_2025_muhurat_window_is_available_for_execution_only(exchange):
+    from app.core.sessions import calendar_estimated
+    from app.research.coverage import windows
+
+    opens = pd.Timestamp("2025-10-21T08:15Z")
+    closes = pd.Timestamp("2025-10-21T09:15Z")
+    special = windows("india", exchange, "1h", opens, closes).loc[opens:closes]
+    assert special.index.tolist() == [opens]
+    assert special.closed.tolist() == [closes]
+    assert special.full.tolist() == [False]
+    assert calendar_estimated(exchange, opens + pd.Timedelta("1min"), closes)
 
 
 def test_yahoo_repairs_short_session_using_only_verified_lower_bars(tmp_path, monkeypatch):
