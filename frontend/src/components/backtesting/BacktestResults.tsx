@@ -4,7 +4,6 @@ import { buildApiUrl } from '../../services/api';
 import { backtestService } from '../../services/backtestService';
 import { formatNumber, formatPercent } from '../../utils/format';
 import { Button } from '../common/Button';
-import { Card } from '../common/Card';
 import { Notice } from '../common/States';
 import { Stat } from '../common/Stat';
 import { TimeSeriesChart } from '../charts/TimeSeriesChart';
@@ -87,39 +86,52 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
   );
 
   return (
-    <div className="space-y-3">
+    <div className="backtest-results">
       {result.data_quality_warning && <Notice tone="warning">{result.data_quality_warning}</Notice>}
-      <Card title={title}
-        subtitle={[result.symbol, result.interval?.toUpperCase(),
-          result.effective_start && result.effective_end
-            ? result.effective_start.slice(0, 10) + ' to ' + result.effective_end.slice(0, 10) + ' UTC'
-            : null].filter(Boolean).join(' · ')}>
-        {detail && <p className="mb-2 text-xs text-terminal-amber" role="status">{detail}</p>}
-        <div className="workstation-metrics">
-          <div className="workstation-metric-group workstation-metric-group--highlighted">
+      <section className="backtest-panel">
+        <div className="backtest-panel-head">
+          <div>
+            <h2>{title}</h2>
+            <p>{[result.symbol, result.interval?.toUpperCase(),
+              result.effective_start && result.effective_end
+                ? result.effective_start.slice(0, 10) + ' to ' + result.effective_end.slice(0, 10) + ' UTC'
+                : null].filter(Boolean).join(' · ')}</p>
+          </div>
+        </div>
+        <div>
+          {detail && <p className="mb-2 px-3 pt-2 text-xs text-terminal-amber" role="status">{detail}</p>}
+          <div className="backtest-results-stats">
+          <div className="workstation-metric-group">
             <Stat surface={false} label="Net Return" value={formatPercent(result.net_return_pct, 2, true)}
               tone={result.net_return_pct > 0 ? 'positive' : result.net_return_pct < 0 ? 'negative' : 'neutral'} />
             <Stat surface={false} label={result.currency ? 'Net P/L (' + result.currency + ')' : 'Net P/L'}
               value={formatNumber(result.net_profit_loss, 2)} tone={result.net_profit_loss >= 0 ? 'positive' : 'negative'} />
           </div>
-          <div className="workstation-metric-group workstation-metric-group--three">
+          <div className="workstation-metric-group">
             <Stat surface={false} label="Max Drawdown" value={formatPercent(result.max_drawdown_pct)} tone="negative" />
             <Stat surface={false} label="Trades" value={String(result.trade_count)} hint={'Win Rate ' + formatPercent(result.win_rate_pct)} />
             <Stat surface={false} label="Net Profit Factor" value={profitFactor(result)} />
           </div>
+          </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-1" role="group" aria-label="Equity scale">
-          {([['currency', 'Equity'], ['return', 'Return %'], ['log', 'Log equity']] as const).map(([value, label]) =>
-            <Button key={value} aria-pressed={scale === value} disabled={value === 'log' && !canLog}
-              onClick={() => setScale(value)}>{label}</Button>
-          )}
+        <div className="backtest-equity-panel">
+          <div className="backtest-equity-toolbar">
+            <div role="group" aria-label="Equity scale">
+              {([['currency', 'Equity'], ['return', 'Return %'], ['log', 'Log equity']] as const).map(([value, label]) =>
+                <Button key={value} aria-pressed={scale === value} disabled={value === 'log' && !canLog}
+                  onClick={() => setScale(value)}>{label}</Button>
+              )}
+            </div>
+          </div>
+          <div className="backtest-chart-surface">
+            <TimeSeriesChart points={points} benchmark={benchmark.length ? benchmark : undefined}
+              range={range} onRangeChange={setRange} logarithmic={scale === 'log'} intraday={result.interval?.endsWith('h')}
+              height={260} color={tokens.colors.marketBlue} baseline={scale === 'return' ? 0 : result.initial_capital}
+              valueFormatter={scale === 'return' ? value => formatPercent(value) : value => formatNumber(value, 2)}
+              ariaLabel="Backtest Equity Curve" />
+          </div>
         </div>
-        <TimeSeriesChart points={points} benchmark={benchmark.length ? benchmark : undefined}
-          range={range} onRangeChange={setRange} logarithmic={scale === 'log'} intraday={result.interval?.endsWith('h')}
-          height={240} color={tokens.colors.marketBlue} baseline={scale === 'return' ? 0 : result.initial_capital}
-          valueFormatter={scale === 'return' ? value => formatPercent(value) : value => formatNumber(value, 2)}
-          ariaLabel="Backtest Equity Curve" />
-      </Card>
+      </section>
       <BacktestDisclosure label={'Trades · ' + result.trade_count}>
         <ExperimentTrades result={result} />
       </BacktestDisclosure>
@@ -129,7 +141,9 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
       {result.experiment_id && <BacktestDisclosure label="Experiment actions">
         <ArchiveActions identity={result.experiment_id} canReproduce={Boolean(result.dataset_id)} />
       </BacktestDisclosure>}
-      {comparisons.length > 1 && <Card title="Backtest Comparison">
+      {comparisons.length > 1 && <section className="backtest-panel">
+        <div className="backtest-panel-head"><h2>Backtest Comparison</h2></div>
+        <div className="p-3">
         <div className="workstation-ledger-scroll" role="region" aria-label="Backtest comparison table" tabIndex={0}>
           <table className="workstation-table workstation-comparison-table text-left text-2xs">
             <thead>
@@ -152,7 +166,8 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
           </table>
         </div>
         {conditionsDiffer && <p className="mt-2 text-2xs text-terminal-amber">Research conditions are not comparable. The runs used different or unverified conditions.</p>}
-      </Card>}
+        </div>
+      </section>}
     </div>
   );
 });

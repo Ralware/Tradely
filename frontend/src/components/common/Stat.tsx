@@ -26,10 +26,10 @@ export function Stat({
   } as const;
 
   return (
-    <div className={cn('min-w-0', surface && 'metric-surface', className)} {...rest}>
-      <p className="metric-label">{label}</p>
-      <p className={cn('metric-value num mt-1', tones[tone])}>{value}</p>
-      {hint ? <p className="mt-1 text-2xs text-terminal-muted">{hint}</p> : null}
+    <div className={cn('min-w-0', surface && 'common-stat', className)} {...rest}>
+      <p className="text-xs font-medium text-terminal-muted">{label}</p>
+      <p className={cn('num mt-1 text-base font-semibold leading-6', tones[tone])}>{value}</p>
+      {hint ? <p className="mt-0.5 text-xs text-terminal-muted">{hint}</p> : null}
     </div>
   );
 }

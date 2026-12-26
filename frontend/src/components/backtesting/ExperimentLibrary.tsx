@@ -75,9 +75,9 @@ export function ExperimentLibrary({ active, revision, registry, reopen, removed 
     }
   }
 
-  return <details className="mt-2 text-xs text-terminal-muted" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer">Recent experiments</summary>
-    <div className="mt-2 space-y-2">
+  return <details className="backtest-disclosure text-xs text-terminal-muted" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="flex cursor-pointer items-center justify-between">Recent experiments</summary>
+    <div className="space-y-2 p-3">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <Input label="Search experiments" placeholder="Instrument, name or notes" value={search} maxLength={80}
           onChange={event => { setSearch(event.target.value); setOffset(0); }} />
@@ -100,15 +100,15 @@ export function ExperimentLibrary({ active, revision, registry, reopen, removed 
       </Button>}
       {error && <p className="text-terminal-amber" role="alert">{error}</p>}
       {records?.total === 0 && <p>No matching experiments.</p>}
-      {records?.items.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2 border-b border-terminal-borderSoft py-1">
-        <button type="button" disabled={active} className="min-w-0 flex-1 break-words text-left hover:text-terminal-text"
+      {records?.items.map(item => <div key={item.id} className="backtest-library-record">
+        <button type="button" disabled={active}
           onClick={() => void reopen(item.id)}>
           {item.damaged ? `Damaged experiment ${item.id.slice(0, 8)}`
             : `${item.symbol ?? 'Experiment'} · ${item.interval?.toUpperCase() ?? '—'} · ${item.title || item.effective_start?.slice(0, 10) || item.id.slice(0, 8)}`}
         </button>
         {!item.damaged && <Button type="button" onClick={() => setEditing(item)}>Name and notes</Button>}
       </div>)}
-      {editing && <div className="space-y-2 rounded border border-terminal-border p-2">
+      {editing && <div className="backtest-inline-editor space-y-2">
         <Input label="Experiment name" value={editing.title ?? ''} maxLength={100}
           onChange={event => setEditing({ ...editing, title: event.target.value })} />
         <label className="block">Research notes
@@ -124,7 +124,7 @@ export function ExperimentLibrary({ active, revision, registry, reopen, removed 
           }}>Remove experiment</Button>
         </div>
       </div>}
-      {deleting && <div className="space-y-2 rounded border border-terminal-border p-2" role="group" aria-label="Remove experiment">
+      {deleting && <div className="backtest-inline-editor space-y-2" role="group" aria-label="Remove experiment">
         <p>Remove {deleting.title || deleting.symbol || deleting.id.slice(0, 8)} from the library? Its saved inputs remain on disk for recovery.</p>
         <div className="flex gap-2">
           <Button type="button" disabled={saving || active} onClick={() => void remove()}>Confirm removal</Button>

@@ -5,9 +5,7 @@ import type {
 } from 'react';
 import { useId, useState } from 'react';
 import { cn } from '../../utils/format';
-
 const controlClasses = 'control';
-
 export function inputError(input: HTMLInputElement): string | null {
   const { validity } = input;
   if (validity.valid) return null;
@@ -20,7 +18,6 @@ export function inputError(input: HTMLInputElement): string | null {
   if (validity.tooShort) return 'Use at least ' + input.minLength + ' characters.';
   return 'Check the value and try again.';
 }
-
 interface FieldProps {
   label: string;
   htmlFor?: string;
@@ -29,7 +26,6 @@ interface FieldProps {
   children: ReactNode;
   className?: string;
 }
-
 export function Field({ label, htmlFor, hint, error, children, className }: FieldProps) {
   return (
     <div className={cn('min-w-0', className)}>
@@ -41,21 +37,19 @@ export function Field({ label, htmlFor, hint, error, children, className }: Fiel
       </label>
       {children}
       {error ? (
-        <p id={htmlFor ? `${htmlFor}-message` : undefined} role="alert" className="mt-0.5 text-2xs text-terminal-red">{error}</p>
+        <p id={htmlFor ? `${htmlFor}-message` : undefined} role="alert" className="mt-1 text-2xs text-terminal-red">{error}</p>
       ) : hint ? (
-        <p id={htmlFor ? `${htmlFor}-message` : undefined} className="mt-0.5 text-2xs text-terminal-muted">{hint}</p>
+        <p id={htmlFor ? `${htmlFor}-message` : undefined} className="mt-1 text-2xs text-terminal-muted">{hint}</p>
       ) : null}
     </div>
   );
 }
-
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   hint?: ReactNode;
   error?: string | null;
   wrapperClassName?: string;
 }
-
 export function Input({ label, hint, error, wrapperClassName, id, className, ...rest }: InputProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -74,16 +68,13 @@ export function Input({ label, hint, error, wrapperClassName, id, className, ...
     </Field>
   );
 }
-
 export { Select } from './Select';
-
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
   hint?: ReactNode;
   error?: string | null;
   wrapperClassName?: string;
 }
-
 export function Textarea({
   label,
   hint,
@@ -96,7 +87,7 @@ export function Textarea({
   const generatedId = useId();
   const textareaId = id ?? generatedId;
   const control = (
-    <textarea aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${textareaId}-message` : undefined} id={textareaId} className={cn(controlClasses, 'min-h-[70px]', className)} {...rest} />
+    <textarea aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${textareaId}-message` : undefined} id={textareaId} className={cn(controlClasses, 'min-h-[70px] py-2', className)} {...rest} />
   );
   if (!label) {
     return control;

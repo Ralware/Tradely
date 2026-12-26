@@ -119,10 +119,10 @@ export function AnalysisWatchlist({
   return (
     <div className="flex h-full flex-col bg-terminal-panel text-terminal-text">
       {/* Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-terminal-border px-3">
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-terminal-border px-3">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold tracking-wide text-terminal-text">Watchlist</span>
-          <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-terminal-border bg-terminal-panelAlt px-1 text-2xs font-semibold text-terminal-muted">
+          <span className="text-sm font-semibold tracking-normal text-terminal-text">Watchlist</span>
+          <span className="inline-flex min-w-[20px] items-center justify-center text-xs font-normal text-terminal-muted">
             {items.length}
           </span>
         </div>
@@ -135,7 +135,7 @@ export function AnalysisWatchlist({
               refresh();
             }}
             aria-label="Refresh Watchlist"
-            className="flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
+            className="flex h-7 w-7 items-center justify-center rounded-control text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
           >
             <Icon name="refresh" size={12} />
           </button>
@@ -147,7 +147,7 @@ export function AnalysisWatchlist({
             aria-controls={`${addInput}-panel`}
             aria-label="Add Instrument"
             className={cn(
-              'flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text',
+              'flex h-7 w-7 items-center justify-center rounded-control text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text',
               addOpen && 'bg-[image:var(--surface-selected)] text-terminal-accent',
             )}
           >
@@ -161,7 +161,7 @@ export function AnalysisWatchlist({
               type="button"
               onClick={onClose}
               aria-label="Close Drawer"
-              className="analytics-watchlist-close flex h-6 w-6 items-center justify-center rounded text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
+              className="analytics-watchlist-close flex h-7 w-7 items-center justify-center rounded-control text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-text"
             >
               <Icon name="close" size={13} />
             </button>
@@ -230,7 +230,7 @@ export function AnalysisWatchlist({
             return (
               <div key={key} className={cn(
                 'group flex min-w-0 items-center gap-0.5 border-b border-l-2 border-b-terminal-border pr-1 transition-colors',
-                isSelected ? 'border-l-terminal-accent bg-[image:var(--surface-selected)]' : 'border-l-transparent hover:bg-terminal-hover',
+                isSelected ? 'border-l-terminal-accent bg-terminal-selected' : 'border-l-transparent hover:bg-terminal-hover',
               )}>
                 <button type="button" aria-label={`Open analysis for ${item.symbol}`}
                   aria-description={['Last price ' + formatNumber(quote?.price, digits),
@@ -238,7 +238,7 @@ export function AnalysisWatchlist({
                   aria-current={isSelected ? 'true' : undefined} onClick={() => onSelectInstrument(item)}
                   className="analytics-watchlist-row focus-visible:outline-offset-[-2px]">
                   <span className="min-w-0 truncate">
-                    <span className={cn('block truncate text-xs font-semibold', isSelected && 'text-terminal-accent')}>
+                    <span className={cn('block truncate text-xs font-semibold', isSelected && 'text-terminal-text')}>
                       {item.symbol}
                     </span>
 

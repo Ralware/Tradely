@@ -32,7 +32,7 @@
 }
 
 .dialog-motion[open]::backdrop {
-  background-color: rgb(var(--c-bg) / 72%);
+  background-color: rgb(var(--c-bg) / 28%);
   pointer-events: auto;
   transition-duration: var(--motion-standard);
   transition-timing-function: var(--ease-enter);
@@ -42,10 +42,18 @@
   position: fixed;
   inset: auto;
   margin: 0;
+  border: 1px solid rgb(var(--c-border-strong) / 1);
+  border-radius: 6px;
+  background: rgb(var(--c-elevated) / 1);
+  color: rgb(var(--c-text) / 1);
+  box-shadow: var(--shadow-overlay);
+  font-size: 13px;
   overflow-y: auto;
   overscroll-behavior: contain;
   translate: 0 -3px;
 }
+
+.modal-panel { border-radius: 6px; }
 
 .anchored-popover[data-placement="above"] { --popover-enter-y: 3px; }
 .anchored-popover[data-placement="left"] { --popover-enter-x: 3px; --popover-enter-y: 0px; }
@@ -87,6 +95,33 @@
 .interaction-surface:active:not(:disabled) {
   opacity: .86;
   transition-duration: var(--motion-fast);
+}
+
+/* Shared forms use the same compact geometry across workspaces. */
+.control {
+  min-block-size: 32px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+.control:focus {
+  border-color: rgb(var(--c-accent) / 1);
+  outline: 0;
+  box-shadow: 0 0 0 1px rgb(var(--c-accent) / 1);
+}
+
+.field-label {
+  margin-block-end: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+@media (forced-colors: active) {
+  .control:focus { border-color: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {

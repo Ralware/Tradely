@@ -115,8 +115,8 @@ export function HistoryFields({ start, end, endMode, setStart, setEnd, setEndMod
     !firstAvailable || monthsBefore(effectiveEnd, months) >= firstAvailable) : [];
   const selected = start ? choices.find(([months]) => monthsBefore(effectiveEnd, months) === start)?.[0] ?? 'custom' : 'all';
 
-  return <div className="space-y-2">
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+  return <div className="backtest-period-fields space-y-2">
+    <div className="backtest-period-grid">
       <div className="col-span-2 min-w-0 sm:col-span-1"><Select label="Historical period" value={String(selected)} options={[
         { value: 'all', label: 'Maximum available' },
         ...choices.map(([months, label]) => ({ value: String(months), label })),

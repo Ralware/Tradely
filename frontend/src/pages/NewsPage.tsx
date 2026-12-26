@@ -10,7 +10,7 @@ import { AnchoredPopover, revealPopoverOption } from '../components/common/Ancho
 import { Icon } from '../components/common/Icon';
 import { PageHeader } from '../components/common/PageHeader';
 import { InstrumentOption } from '../components/instruments/InstrumentOption';
-import '../styles/workspaces.css';
+import '../styles/news.css';
 
 const PAGE_SIZE = 20;
 const NEWS_REFRESH_MS = 10_000;
@@ -32,7 +32,16 @@ function timeLabel(value: string | null): string {
   if (!value) return 'Publication time unavailable';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Publication time unavailable';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  const elapsed = Date.now() - date.getTime();
+  const age = Math.round(Math.abs(elapsed) / 60_000);
+  if (age < 60) {
+    return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(elapsed > 0 ? -age : age, 'minute');
+  }
+  if (age < 24 * 60) {
+    const hours = Math.round(age / 60);
+    return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(elapsed > 0 ? -hours : hours, 'hour');
+  }
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
 }
 
 function ArticleRow({ article }: { article: NewsArticle }) {
@@ -48,8 +57,8 @@ function ArticleRow({ article }: { article: NewsArticle }) {
           className="news-thumbnail"
         />
       ) : null}
-      <div className="min-w-0 flex-1">
-        <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-terminal-muted">
+      <div className="news-article-copy">
+        <div className="news-article-meta">
           <span>{article.publisher || 'Yahoo Finance'}</span>
           <span aria-hidden="true">·</span>
           <time dateTime={article.published_at ?? undefined}>{timeLabel(article.published_at)}</time>
@@ -59,21 +68,21 @@ function ArticleRow({ article }: { article: NewsArticle }) {
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm font-semibold leading-5 text-terminal-text decoration-terminal-accent/60 underline-offset-4 group-hover:underline"
+            className="news-article-title"
           >
             {article.title}
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
         ) : (
-          <h2 className="text-sm font-semibold leading-5 text-terminal-text">{article.title}</h2>
+          <h2 className="news-article-title">{article.title}</h2>
         )}
         {article.summary ? (
-          <p className="mt-1 line-clamp-2 text-xs leading-5 text-terminal-muted">{article.summary}</p>
+          <p className="news-article-summary">{article.summary}</p>
         ) : null}
         {article.related_symbols.length ? (
-          <div className="mt-2 flex flex-wrap gap-1">
+          <div className="news-symbols">
             {article.related_symbols.slice(0, 6).map((symbol) => (
-              <Badge key={symbol}>{symbol}</Badge>
+              <Badge key={symbol} className="news-symbol">{symbol}</Badge>
             ))}
           </div>
         ) : null}
@@ -84,7 +93,7 @@ function ArticleRow({ article }: { article: NewsArticle }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Open original article: ${article.title}`}
-          className="mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-terminal-muted transition-colors hover:bg-terminal-hover hover:text-terminal-accent sm:flex"
+          className="news-external-link"
         >
           <Icon name="external" size={14} />
         </a>
@@ -253,18 +262,22 @@ export function NewsPage() {
   }
 
   return (
-    <div className="app-page workstation-page text-terminal-text">
+    <div className="app-page news-page text-terminal-text">
       <PageHeader title="News" subtitle="Yahoo Finance" actions={
         <Button size="sm" variant="secondary" icon="refresh" loading={loading && page === 1} disabled={Boolean(dateRangeError)}
+          className="news-control"
           onClick={() => requestPage(1)}>
           Refresh News
         </Button>
       } />
-      <div className="workstation-subcard mb-3 px-3 pb-1.5 pt-2.5 sm:px-4" role="region" aria-label="News filters">
-        <div className="grid items-end gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="relative">
+      <div className="news-layout">
+        <aside className="news-sidebar" role="region" aria-label="News filters">
+          <div className="news-filter-heading">Yahoo Finance</div>
+          <p className="news-filter-description">Filter headlines by instrument or publication date.</p>
+          <div className="news-filter-search relative">
             <label className="sr-only" htmlFor="news-instrument-search">Search supported instruments</label>
-            <div ref={searchAnchor} className="workstation-filter">
+            <span className="news-filter-label">Instrument</span>
+            <div ref={searchAnchor} className="news-search-control">
               <Icon name="search" size={14} className="shrink-0" />
               <input
                 id="news-instrument-search"
@@ -325,7 +338,7 @@ export function NewsPage() {
                 id={resultsId}
                 role="listbox"
                 aria-label="Supported instruments"
-                className="floating-menu"
+                className="floating-menu news-search-menu"
               >
                 {suggestions.map((candidate, index) => (
                   <InstrumentOption
@@ -340,43 +353,42 @@ export function NewsPage() {
               </AnchoredPopover>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2">
-            <DateField label="From" value={dateFrom} onChange={value => updateDateRange('news_date_from', value)} />
-            <DateField label="To" value={dateTo} onChange={value => updateDateRange('news_date_to', value)} />
+          <div className="news-date-filters">
+            <DateField label="From" value={dateFrom} onChange={value => updateDateRange('news_date_from', value)} className="news-control news-date-control" />
+            <DateField label="To" value={dateTo} onChange={value => updateDateRange('news_date_to', value)} className="news-control news-date-control" />
           </div>
-        </div>
-        <div className="mt-1.5 min-h-4 text-2xs text-terminal-muted" role="status">
+        <div className="news-search-status" role="status">
           {searchOpen && searchError ? <span className="text-terminal-amber">{searchError}</span> :
             searchOpen && searchQuery && !searching && suggestions.length === 0 ? 'No supported Yahoo Finance listings match.' : null}
         </div>
-      </div>
+          {selectedId ? <Button className="news-control news-general-feed" variant="secondary" onClick={clearSelection}>Back to general feed</Button> : null}
+        </aside>
 
-      <section className="panel-surface" aria-label="Yahoo Finance news articles">
-        <header className="workstation-toolbar flex-wrap">
+      <section className="news-feed" aria-label="Yahoo Finance news articles">
+        <header className="news-feed-header">
           <div className="min-w-0">
-            <h2 className="truncate text-xs font-semibold text-terminal-text">
+            <h2 className="news-feed-title">
               {selectedId ? heading : 'Market feed'}
               {selectedId && heading !== selectedSymbol ? <span className="ml-1.5 font-medium text-terminal-accent">{selectedSymbol}</span> : null}
             </h2>
-            <p className="text-2xs text-terminal-muted">{selectedId ? 'Instrument headlines' : feed?.coverage || 'Watchlist headlines'}</p>
+            <p className="news-feed-coverage">{selectedId ? 'Instrument headlines' : feed?.coverage || 'Watchlist headlines'}</p>
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            <p className="num self-center text-right text-2xs text-terminal-muted">
+          <div className="news-provenance">
+            <p className="num">
               {feed?.stale ? <span className="mr-2 text-terminal-amber">Cached</span> : null}
               {feed?.last_updated || feed?.last_successful_refresh
                 ? `Updated ${timeLabel(feed.last_updated ?? feed.last_successful_refresh ?? null)}`
                 : loading ? 'Loading headlines…' : null}
             </p>
-            {selectedId ? <Button size="sm" variant="ghost" onClick={clearSelection}>Back to general feed</Button> : null}
           </div>
         </header>
-        <div className="px-3 sm:px-4">
+        <div className="news-feed-content">
         {dateRangeError ? (
           <div role="alert" className="py-12 text-center text-sm text-terminal-amber">{dateRangeError}</div>
         ) : loading && !snapshot ? (
-          <div aria-label="Loading news" className="space-y-3 py-4">
+          <div aria-label="Loading news" className="news-loading">
             {[1, 2, 3, 4].map((item) => (
-              <div key={item} className="flex gap-3 border-b border-terminal-borderSoft pb-3">
+              <div key={item} className="news-article news-loading-card">
                 <div className="skeleton-block news-thumbnail" />
                 <div className="flex-1 space-y-2 py-1">
                   <div className="skeleton-block h-2 w-1/4" />
@@ -387,11 +399,11 @@ export function NewsPage() {
             ))}
           </div>
         ) : error && articles.length === 0 ? (
-          <div role="alert" className="py-12 text-center">
+          <div role="alert" className="news-empty-state">
             <p className="text-sm font-medium text-terminal-text">News could not be loaded</p>
             <p className="mt-1 text-xs text-terminal-muted">{error}</p>
             <Button
-              className="mt-3"
+              className="news-control mt-3"
               size="sm"
               variant="secondary"
               icon="refresh"
@@ -401,14 +413,14 @@ export function NewsPage() {
             </Button>
           </div>
         ) : articles.length === 0 ? (
-          <div className="py-12 text-center">
+          <div className="news-empty-state">
             <p className="text-sm font-medium text-terminal-text">No cached headlines yet</p>
             <p className="mt-1 text-xs text-terminal-muted">
               Yahoo Finance may not have ticker-specific coverage for this instrument. Check back after the background refresh.
             </p>
             {selectedId ? (
               <Button
-                className="mt-3"
+                className="news-control mt-3"
                 size="sm"
                 variant="secondary"
                 icon="refresh"
@@ -421,15 +433,16 @@ export function NewsPage() {
         ) : (
           <>
             {error ? (
-              <div role="status" className="border-b border-terminal-border py-2 text-xs text-terminal-amber">
+              <div role="status" className="news-refresh-warning">
                 Showing previously cached headlines. Refresh issue: {error}
               </div>
             ) : null}
             {articles.map((article) => <ArticleRow key={article.id} article={article} />)}
             {canLoadMore ? (
-              <div className="flex justify-center py-4">
+              <div className="news-load-more">
                 <Button
                   variant="secondary"
+                  className="news-control"
                   loading={loading}
                   onClick={() => requestPage(snapshot.page + 1)}
                 >
@@ -441,6 +454,7 @@ export function NewsPage() {
         )}
         </div>
       </section>
+      </div>
     </div>
   );
 }

@@ -57,11 +57,11 @@ export function TradesTable({ trades, pricePrecision = 2, utc = false, onSelect 
               <th scope="col" className="text-right">Quantity</th>
               <th scope="col" className="text-right">Costs</th>
               <th scope="col" className="text-right">Net P&amp;L</th>
-              <th scope="col">Risk budget</th>
-              <th scope="col">Initial risk</th>
-              <th scope="col">Risk used</th>
-              <th scope="col">Net R</th>
-              <th scope="col">Gap loss</th>
+              <th scope="col" className="text-right">Risk budget</th>
+              <th scope="col" className="text-right">Initial risk</th>
+              <th scope="col" className="text-right">Risk used</th>
+              <th scope="col" className="text-right">Net R</th>
+              <th scope="col" className="text-right">Gap loss</th>
               <th scope="col">Reason</th>
             </tr>
           </thead>
@@ -114,13 +114,13 @@ export function TradesTable({ trades, pricePrecision = 2, utc = false, onSelect 
                   >
                     {formatNumber(trade.net_pnl, 2)}
                   </td>
-                  <td className="text-terminal-muted">
+                  <td className="num text-right text-terminal-muted">
                     {formatNumber(trade.intended_risk, 2)}
                   </td>
-                  <td className="num">{formatNumber(trade.initial_risk, 2)}</td>
-                  <td className="num">{trade.risk_utilization == null ? '-' : formatNumber(100 * trade.risk_utilization, 1) + '%'}</td>
-                  <td className="num">{formatNumber(trade.r_multiple, 2)}</td>
-                  <td className="num">{formatNumber(trade.gap_excess_loss, 2)}</td>
+                  <td className="num text-right">{formatNumber(trade.initial_risk, 2)}</td>
+                  <td className="num text-right">{trade.risk_utilization == null ? '-' : formatNumber(100 * trade.risk_utilization, 1) + '%'}</td>
+                  <td className="num text-right">{formatNumber(trade.r_multiple, 2)}</td>
+                  <td className="num text-right">{formatNumber(trade.gap_excess_loss, 2)}</td>
                   <td className="text-terminal-muted">
                     {trade.exit_reason}
                   </td>

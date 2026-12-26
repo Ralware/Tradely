@@ -167,16 +167,16 @@ export function ClosePositionDialog({
   if (!position) return null;
   const sideName = directionLabel(direction);
 
-  return <Dialog open={open} title={`Close ${sideName} · ${position.symbol}`} initialFocus="heading" onClose={onClose} busy={saving}>
-      <Button type="button" aria-label="Close dialog" icon="close" variant="ghost" onClick={onClose} disabled={saving} className="absolute right-3 top-2.5 w-7 px-0" />
+  return <Dialog className="portfolio-dialog" open={open} title={`Close ${sideName} · ${position.symbol}`} initialFocus="heading" onClose={onClose} busy={saving}>
+      <Button type="button" aria-label="Close dialog" icon="close" variant="ghost" onClick={onClose} disabled={saving} className="absolute right-3 top-3 h-8 w-8 px-0" />
       <p className="mb-3 text-xs text-terminal-muted">Available: {formatNumber(available, 8)} · {position.currency}</p>
       <form onInvalid={event => { event.preventDefault(); if (event.target instanceof HTMLInputElement) setError(inputError(event.target)); }} onSubmit={submit} className="space-y-3">
         <div>
-          <span className="mb-1.5 block text-xs font-medium text-terminal-muted">{positionLabels.size} to close</span>
+          <span className="mb-1 block text-xs font-medium text-terminal-muted">{positionLabels.size} to close</span>
           <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Close quantity percentage">
             {PRESETS.map((value) => <button key={value} type="button" aria-pressed={preset === value}
               onClick={() => { setPreset(value); setError(null); }} disabled={saving}
-              className="workstation-toggle px-2 py-2 text-sm font-semibold text-terminal-muted hover:text-terminal-text aria-pressed:text-terminal-accent">
+              className="workstation-toggle h-8 rounded px-2 py-1 text-xs font-semibold text-terminal-muted hover:text-terminal-text aria-pressed:text-terminal-accent">
               {value}%
             </button>)}
           </div>
@@ -184,12 +184,12 @@ export function ClosePositionDialog({
         <label className="block text-xs font-medium text-terminal-muted">Custom quantity
           <input type="number" min="0" max={available} step="any" inputMode="decimal" value={customQuantity}
             onChange={(event) => { setPreset(null); setCustomQuantity(event.target.value); setError(null); }} disabled={saving}
-            className="control num mt-1 h-9 px-3 text-sm" />
+            className="control num mt-1 h-8 px-3 text-sm" />
         </label>
-        <div className="workstation-subcard px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2"><span className="text-2xs font-semibold uppercase tracking-wide text-terminal-muted">Reference quote</span>
+        <div className="workstation-subcard px-0 py-2">
+          <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-terminal-muted">Reference quote</span>
             <span className={cn('text-2xs font-medium', quoteIsLive ? 'text-terminal-green' : 'text-terminal-amber')}>{quoteIsLive ? 'Live' : 'Unavailable'}</span></div>
-          <div className="mt-1 flex items-baseline justify-between gap-2"><span className="num text-lg font-semibold">{quoteIsLive && quote?.price != null ? formatMoney(quote.price, position.currency, 6) : '—'}</span>
+          <div className="mt-1 flex items-baseline justify-between gap-2"><span className="num text-lg font-medium">{quoteIsLive && quote?.price != null ? formatMoney(quote.price, position.currency, 6) : '—'}</span>
             <span className="text-xs text-terminal-muted">{quoteIsLive ? `Selected ${formatNumber(quantity, 8)} · ${formatMoney(amount, position.currency)}` : 'A live quote is required'}</span></div>
         </div>
         <label className="flex items-center gap-2 text-xs text-terminal-muted">
@@ -201,7 +201,7 @@ export function ClosePositionDialog({
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-terminal-muted">Fees ({position.currency})
             <input type="number" min="0" step="any" value={fees} onChange={(event) => setFees(event.target.value)} disabled={saving}
-              className="control num mt-1 h-9 px-3 text-sm" />
+              className="control num mt-1 h-8 px-3 text-sm" />
           </label>
           <div className="flex flex-col justify-end pb-2 text-right text-xs text-terminal-muted">Closes the exact remaining quantity at 100%</div>
         </div>
@@ -209,7 +209,7 @@ export function ClosePositionDialog({
           <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} disabled={saving}
             className="control mt-1 resize-y px-3 py-2 text-sm" />
         </label>
-        <div className="workstation-subcard divide-y divide-terminal-borderSoft px-3 py-1 text-xs [&>*]:py-1">
+        <div className="workstation-subcard divide-y divide-terminal-borderSoft px-0 py-1 text-xs [&>*]:py-1">
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Close quantity</span><span className="num">{quantityValid ? formatNumber(quantity, 8) : '—'}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Estimated {positionLabels.realized}</span><span className="num">{formatMoney(preview?.estimated_realized_pnl ?? null, position.currency)}</span></div>
           <div className="flex justify-between gap-2"><span className="text-terminal-muted">Reference notional</span><span className="num">{referenceReady ? formatMoney(amount, position.currency) : '—'}</span></div>

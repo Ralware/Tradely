@@ -15,7 +15,6 @@ import { backtestService } from '../services/backtestService';
 import { backtestResultStatus } from '../services/backtestStatus';
 import type { BacktestDataQualityPolicy, BacktestInterval, BacktestRegistry, BacktestRequest, BacktestResult, DirectionMode, Instrument, BacktestParameters, VenueRules } from '../types/api';
 import { Button } from '../components/common/Button';
-import { Card } from '../components/common/Card';
 import { Input, Select } from '../components/common/Field';
 import { Icon } from '../components/common/Icon';
 import { PageHeader } from '../components/common/PageHeader';
@@ -216,18 +215,18 @@ export function BacktestingPage() {
 
 
   return (
-    <div className="app-page workstation-page">
-      <PageHeader title="Backtesting" />
+    <div className="app-page workstation-page backtest-workspace">
+      <div className="backtest-page-header"><PageHeader title="Backtesting" /></div>
 
-      <Card
-        className="mb-3"
-        title="Backtest Configuration"
-        actions={<Button type="button" variant="ghost" aria-controls="backtest-configuration-fields" aria-expanded={configurationOpen}
+      <section className="backtest-panel mb-3">
+        <div className="backtest-panel-head">
+          <h2>Backtest Configuration</h2>
+          <Button type="button" variant="ghost" aria-controls="backtest-configuration-fields" aria-expanded={configurationOpen}
           icon={configurationOpen ? 'chevronUp' : 'chevronDown'} onClick={() => setConfigurationOpen((current) => !current)}>
           {configurationOpen ? 'Hide configuration' : 'Show configuration'}
-        </Button>}
-      >
-        <form onSubmit={runBacktest} className="space-y-3" onChange={event => {
+          </Button>
+        </div>
+        <form onSubmit={runBacktest} className="backtest-configuration-form" onChange={event => {
           if (!instrument || !(event.target instanceof HTMLInputElement) || !event.target.name) return;
           const identity = instrument.instrument_id;
           try {
@@ -242,7 +241,7 @@ export function BacktestingPage() {
             setError(event.target.validationMessage);
           }
         }}>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="backtest-toolbar">
             <Button type="submit" variant="primary" icon="flask" loading={active && !job.trackingPaused}
               disabled={active || !preflightPayload || !preflight?.data?.runnable}>
               Run Backtest
@@ -257,14 +256,13 @@ export function BacktestingPage() {
           </div>
           {!active && configIssues[0] && <p className="text-xs text-terminal-amber">{configIssues[0]}</p>}
           <div id="backtest-configuration-fields" className="backtest-disclosure-body" data-expanded={configurationOpen} inert={!configurationOpen}>
-          <fieldset disabled={active} className="min-w-0 space-y-3">
-          <section className="workstation-subcard p-2.5 sm:p-3" aria-labelledby="backtest-assumptions-title">
-            <h3 id="backtest-assumptions-title" className="mb-2 border-b border-terminal-border pb-1.5 text-2xs font-semibold uppercase tracking-wider text-terminal-muted">
+          <fieldset disabled={active} className="min-w-0">
+          <section className="backtest-configuration-fields" aria-labelledby="backtest-assumptions-title">
+            <h3 id="backtest-assumptions-title" className="backtest-section-title">
               Instrument, Timeframe &amp; Execution Assumptions
             </h3>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <div className="col-span-2 min-w-0 sm:col-span-1">
-              <label htmlFor="backtest-instrument" className="mb-1 block text-2xs font-medium text-terminal-muted">Instrument</label>
+            <div className="backtest-field-wide min-w-0">
+              <label htmlFor="backtest-instrument" className="mb-1 block text-xs font-medium text-terminal-muted">Instrument</label>
               <InstrumentSearch
                 inputId="backtest-instrument"
                 value={instrument?.symbol}
@@ -358,18 +356,15 @@ export function BacktestingPage() {
               min={0}
               max={100}
               step="any"
-              value={maxPositionPercent}
-              onChange={(event) => setMaxPositionPercent(event.target.value)}
-            />
-            </div>
-            <div className="mt-3">
-              <HistoryFields start={startDate} end={endDate} endMode={endMode} setEndMode={setEndMode} setStart={setStartDate} setEnd={setEndDate}
-                preflight={preflight?.data} error={dateError ?? preflight?.error} />
-            </div>
+                value={maxPositionPercent}
+                onChange={(event) => setMaxPositionPercent(event.target.value)}
+              />
+            <HistoryFields start={startDate} end={endDate} endMode={endMode} setEndMode={setEndMode} setStart={setStartDate} setEnd={setEndDate}
+              preflight={preflight?.data} error={dateError ?? preflight?.error} />
             {instrument?.market === 'crypto' && (!strategy?.execution_modes || strategy.execution_modes.includes('venue')) && <ExecutionFields key={instrument.instrument_id + strategyId} />}
           </section>
-          <details className="backtest-disclosure workstation-subcard group">
-            <summary className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-2 text-xs font-semibold text-terminal-text hover:bg-terminal-hover">
+          <details className="backtest-disclosure group mt-2">
+            <summary className="flex cursor-pointer items-center justify-between gap-2">
               <span>
                 Strategy Configuration{' '}
                 {JSON.stringify(strategyConfig) !== JSON.stringify(variantDefault) ? (
@@ -384,7 +379,7 @@ export function BacktestingPage() {
                 className="shrink-0 text-terminal-muted transition-transform group-open:rotate-180"
               />
             </summary>
-            <div className="space-y-2 border-t border-terminal-border p-2">
+            <div className="backtest-strategy-body space-y-2">
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {Object.entries(strategy?.parameters.properties ?? {}).map(([key, field]) => {
                   const value = strategyConfig[key] ?? field.default;
@@ -417,12 +412,14 @@ export function BacktestingPage() {
           </div>
         </form>
 
+        <div className="p-3 pt-0">
         <ExperimentLibrary active={active} revision={latestRun} registry={registry} reopen={reopen} removed={id => {
           setComparisons(items => items.filter(item => item.experiment_id !== id));
           if (result?.experiment_id === id) setArchived(true);
         }} />
+        </div>
         {(error || job.error) && <ErrorState className="mt-2" message={error ?? job.error!.message} />}
-      </Card>
+      </section>
 
       {result?.calendar_estimated && <Notice tone="warning">The exchange calendar includes estimated sessions.</Notice>}
       {result?.market !== 'crypto' && result?.adjustment_mode && <Notice tone="warning">

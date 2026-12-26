@@ -20,7 +20,7 @@ export function ColorSwatch({ label, value, onChange }: {
     <button
       ref={button} type="button" aria-label={label + ' picker'} aria-expanded={open}
       aria-controls={open ? id : undefined}
-      className="interaction-surface h-[27px] w-12 shrink-0 rounded border border-terminal-border bg-terminal-input p-1 hover:border-terminal-borderStrong"
+      className="interaction-surface h-8 w-12 shrink-0 rounded-md border border-terminal-border bg-terminal-input p-1 hover:border-terminal-borderStrong"
       onClick={() => setOpen(value => !value)}
     >
       <span aria-hidden="true" className="block h-full w-full rounded-sm" style={{ backgroundColor: rgb }} />

@@ -21,12 +21,12 @@ export function Card({
   padded = true,
 }: CardProps) {
   return (
-    <section className={cn('panel-surface flex min-w-0 flex-col overflow-hidden', className)}>
+    <section className={cn('common-card flex min-w-0 flex-col overflow-hidden', className)}>
       {title || actions ? (
-        <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-terminal-border px-3 py-2.5 sm:px-4">
+        <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-terminal-border px-3 py-2">
           <div className="min-w-0">
             {title ? (
-              <h2 className="text-sm font-semibold tracking-tight text-terminal-text">{title}</h2>
+              <h2 className="text-[13px] font-semibold text-terminal-text">{title}</h2>
             ) : null}
             {subtitle ? <p className="text-2xs text-terminal-muted">{subtitle}</p> : null}
           </div>

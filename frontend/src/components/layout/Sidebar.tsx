@@ -38,9 +38,13 @@ export function WorkspaceNavigation({
   );
 }
 
-export function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+export function Sidebar({ expanded, onToggle, placement = 'left' }: {
+  expanded: boolean;
+  onToggle: () => void;
+  placement?: 'left' | 'right';
+}) {
   return (
-    <aside className="workstation-sidebar" data-expanded={expanded} aria-label="Application sidebar">
+    <aside className="workstation-sidebar" data-expanded={expanded} data-placement={placement} aria-label="Application sidebar">
       <Link to="/" className="workstation-brand" aria-label="Tradely home">
         <TradelyMark />
         <span className="workstation-nav-label" aria-hidden="true">Tradely</span>

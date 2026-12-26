@@ -4,12 +4,12 @@ import { cn } from '../../utils/format';
 export type BadgeTone = 'neutral' | 'positive' | 'negative' | 'warning' | 'accent' | 'violet';
 
 const tones: Record<BadgeTone, string> = {
-  neutral: 'border-terminal-border text-terminal-muted',
-  positive: 'border-terminal-positiveBorder text-terminal-green',
-  negative: 'border-terminal-negativeBorder text-terminal-red',
-  warning: 'border-terminal-warningBorder text-terminal-amber',
-  accent: 'border-terminal-borderActive text-terminal-accent',
-  violet: 'border-terminal-violetBorder text-terminal-violet',
+  neutral: 'text-terminal-muted',
+  positive: 'text-terminal-green',
+  negative: 'text-terminal-red',
+  warning: 'text-terminal-amber',
+  accent: 'text-terminal-accent',
+  violet: 'text-terminal-violet',
 };
 
 interface BadgeProps {
@@ -25,7 +25,7 @@ export function Badge({ tone = 'neutral', children, className, dot = false, titl
     <span
       tabIndex={title ? 0 : undefined} data-tooltip={title}
       className={cn(
-        'inline-flex items-center gap-1 rounded-control border bg-terminal-surface px-1.5 text-2xs font-medium leading-4',
+        'inline-flex items-center gap-1 rounded bg-terminal-surface2 px-1.5 py-0.5 text-xs font-medium leading-4',
         tones[tone],
         className,
       )}

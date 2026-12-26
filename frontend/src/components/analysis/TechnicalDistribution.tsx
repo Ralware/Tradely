@@ -10,6 +10,33 @@ type TechnicalDistributionProps =
   | { label: string; summary: TechnicalCounts }
   | { label?: never; summary: TechnicalSummaryGroup };
 
+export function TechnicalSummaryTable({ summary }: { summary: TechnicalSummaryGroup }) {
+  const groups = [
+    { label: 'Moving Averages', counts: summary.moving_averages },
+    { label: 'Oscillators', counts: summary.oscillators },
+    { label: 'Overall', counts: summary.overall },
+  ];
+  return (
+    <div className="tv-technical-summary">
+      <table aria-label="Technical summary">
+        <thead>
+          <tr><th scope="col">Indicators</th><th scope="col">Sell</th><th scope="col">Neutral</th><th scope="col">Buy</th></tr>
+        </thead>
+        <tbody>
+          {groups.map(({ label, counts }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td className="tv-rating-count-sell num">{counts.sell}</td>
+              <td className="num">{counts.neutral}</td>
+              <td className="tv-rating-count-buy num">{counts.buy}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function TechnicalDistribution({ label, summary }: TechnicalDistributionProps) {
   const isGroupSummary = 'overall' in summary;
   const groups = isGroupSummary

@@ -28,6 +28,7 @@ import { ProvisionalRating } from './ProvisionalRating';
 import type { OverlayToggles } from '../charts/PriceChart';
 import { TechnicalGauge } from './TechnicalGauge';
 import { TechnicalTable } from './TechnicalTable';
+import { TechnicalSummaryTable } from './TechnicalDistribution';
 import { TimeframeSelector } from './TimeframeSelector';
 import { AddIntervalPopover } from '../charts/AddIntervalPopover';
 import { CHART_DISPLAY_TYPES, type ChartDisplayType } from '../charts/chartDisplay';
@@ -619,6 +620,7 @@ export function AnalysisWorkspace({
                 <LoadingPanel label="Loading technical ratings" rows={3} />
               )}
             </div>
+            {technicals && <TechnicalSummaryTable summary={technicals.summary} />}
             {data && <ProvisionalRating instrumentId={instrumentId} interval={displayedInterval} />}
           </section>
 

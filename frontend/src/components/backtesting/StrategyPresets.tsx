@@ -82,12 +82,12 @@ export function StrategyPresets({ scope, config, onLoad, reset, validate }: {
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
   return <div className="space-y-2">
-    <div className="flex flex-wrap items-end gap-2 rounded-md border border-terminal-borderSoft bg-terminal-panel p-2">
+    <div className="backtest-preset-toolbar">
       <Button type="button" onClick={reset}>Reset Variant</Button>
-      <Input label="Preset Name" wrapperClassName="w-48" value={name} maxLength={100}
+      <Input label="Preset Name" wrapperClassName="w-48" value={name} maxLength={100} className="h-8"
         onChange={event => setName(event.target.value)} />
       <Button type="button" onClick={save}>{source ? 'Save rename' : 'Save Preset'}</Button>
-      <label className="cursor-pointer rounded border border-terminal-border px-2 py-1 text-xs">
+      <label className="cursor-pointer">
         Import Preset
         <input type="file" accept=".json,application/json" className="sr-only" onChange={event => {
           void importFile(event.target.files?.[0]);
@@ -97,7 +97,7 @@ export function StrategyPresets({ scope, config, onLoad, reset, validate }: {
     </div>
     {error && <p className="text-xs text-terminal-amber" role="alert">{error}</p>}
     {presets.filter(scoped).map(item => <div key={JSON.stringify([item.strategy, item.interval, item.variant, item.name])}
-      className="flex flex-wrap items-center gap-2 rounded-md border border-terminal-borderSoft bg-terminal-panel px-2 py-1 text-xs">
+      className="flex flex-wrap items-center gap-1 border-b border-terminal-borderSoft py-1 text-xs">
       <span className="min-w-24 flex-1 truncate">{item.name} · {item.revision ?? 'Legacy'}</span>
       <Button type="button" variant="ghost" onClick={() => {
         if (compatible(item)) onLoad(item.config);

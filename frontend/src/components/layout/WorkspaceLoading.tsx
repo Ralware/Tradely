@@ -8,10 +8,10 @@ export function WorkspaceLoading({ pathname }: { pathname: string }) {
       <div className="workstation-placeholder" aria-hidden="true" data-workspace={pathname.slice(1)}>
         <div className="skeleton-block workstation-placeholder-title" />
         <div className="workstation-placeholder-toolbar">
-          <div className="skeleton-block" /><div className="skeleton-block" /><div className="skeleton-block" />
+          <div className="skeleton-block" /><div className="skeleton-block" />
         </div>
         <div className="workstation-placeholder-panel">
-          {Array.from({ length: 6 }, (_, row) => <div key={row} className="workstation-placeholder-row"><div className="skeleton-block" /></div>)}
+          {Array.from({ length: 3 }, (_, row) => <div key={row} className="workstation-placeholder-row"><div className="skeleton-block" /></div>)}
         </div>
       </div>
     </div>

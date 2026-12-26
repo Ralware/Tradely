@@ -12,7 +12,6 @@ import type {
 import { Dialog } from "../components/common/Dialog";
 import { Badge } from "../components/common/Badge";
 import { Button } from "../components/common/Button";
-import { Card } from "../components/common/Card";
 import { PageHeader } from "../components/common/PageHeader";
 import { Stat } from "../components/common/Stat";
 import { ErrorState, LoadingPanel, Notice } from "../components/common/States";
@@ -228,8 +227,8 @@ export function PortfolioPage() {
   const infinite = summary?.profit_factor_result === "infinite";
 
   return (
-    <div className="app-page workstation-page">
-      <PageHeader title="Portfolio" actions={<>
+    <div className="app-page workstation-page portfolio-workspace">
+      <div className="portfolio-page-header"><PageHeader title="Portfolio" actions={<>
           <span
             className={
               !marks.length ? "text-terminal-muted" : connected ? "text-terminal-green" : "text-terminal-amber"
@@ -240,7 +239,7 @@ export function PortfolioPage() {
           <Button size="sm" icon="refresh" onClick={reloadPortfolio} loading={positions.refreshing || transactions.refreshing}>
             Refresh
           </Button>
-      </>} />
+      </>} /></div>
       {message ? (
         <Notice tone="positive" className="mb-3">
           {message}
@@ -324,22 +323,23 @@ export function PortfolioPage() {
           />
         </div>
       </section>
-      <Card
-        className="mb-3"
-        title={positionLabels.positions}
-        actions={
+      <section className="portfolio-panel mb-3">
+        <div className="portfolio-panel-head">
+          <h2>{positionLabels.positions}</h2>
+          <div className="flex items-center gap-2">
           <span className="text-xs text-terminal-muted">
             {positionRows.length} positions
           </span>
-        }
-      >
+          </div>
+        </div>
+        <div>
         {positions.error && snapshot ? <Notice tone="warning" className="mb-2">Showing the last available positions. {positions.error}</Notice> : null}
         {positions.loading && !snapshot ? (
           <LoadingPanel label="Loading positions" rows={4} />
         ) : positions.error && !snapshot ? (
           <ErrorState message={positions.error} onRetry={positions.reload} />
         ) : positionRows.length ? (
-          <div className="workstation-table-scroll" role="region" aria-label="Open positions table" tabIndex={0}>
+          <div className="workstation-table-scroll portfolio-table-scroll" role="region" aria-label="Open positions table" tabIndex={0}>
             <table className="workstation-table portfolio-table text-xs">
               <colgroup>
                 <col className="w-[19%]" />
@@ -436,16 +436,20 @@ export function PortfolioPage() {
             tracking exposure.
           </div>
         )}
-      </Card>
+        </div>
+      </section>
       <div className="grid gap-3 xl:grid-cols-12">
-        <div className="xl:col-span-5">
+        <aside className="portfolio-panel portfolio-entry-panel xl:col-span-5">
+          <div className="portfolio-panel-head"><h2>Open Position</h2></div>
           <TransactionForm
             recoveryPending={Boolean(pendingKey)}
             positions={positionRows}
             onRecorded={handleRecorded}
           />
-        </div>
-        <Card className="xl:col-span-7" title="Position details" bodyClassName="portfolio-detail-state">
+        </aside>
+        <section className="portfolio-panel portfolio-detail-panel xl:col-span-7">
+          <div className="portfolio-panel-head"><h2>Position details</h2></div>
+          <div className="portfolio-detail-state">
           <PositionDetailPanel
             detail={detail.data}
             loading={detail.loading}
@@ -462,17 +466,19 @@ export function PortfolioPage() {
             }}
             onClosePosition={startClosePosition}
           />
-        </Card>
+          </div>
+        </section>
       </div>
-      <Card
-        className="mt-3"
-        title="Position history"
-        actions={
+      <section className="portfolio-panel mt-3">
+        <div className="portfolio-panel-head">
+          <h2>Position history</h2>
+          <div className="flex items-center gap-2">
           <span className="text-xs text-terminal-muted">
             {transactions.data?.transactions.length ?? 0} ledger rows
           </span>
-        }
-      >
+          </div>
+        </div>
+        <div>
         {transactions.error && transactions.data ? <Notice tone="warning" className="mb-2">Showing the last available history. {transactions.error}</Notice> : null}
         {transactions.loading && !transactions.data ? (
           <LoadingPanel label="Loading history" rows={4} />
@@ -492,8 +498,9 @@ export function PortfolioPage() {
             deleting={deleting}
           />
         )}
-      </Card>
-      {pendingDelete ? <Dialog open={deleteOpen} title="Delete transaction?" onClose={() => setDeleteOpen(false)} busy={deleting !== null}>
+        </div>
+      </section>
+      {pendingDelete ? <Dialog className="portfolio-dialog" open={deleteOpen} title="Delete transaction?" onClose={() => setDeleteOpen(false)} busy={deleting !== null}>
         <p className="text-xs leading-relaxed text-terminal-muted">Delete the {intentLabel(pendingDelete)} for {pendingDelete.symbol}? The ledger will be revalidated.</p>
         {error ? <p role="alert" className="mt-2 text-xs text-terminal-red">{error}</p> : null}
         <div className="mt-4 flex justify-end gap-2">

@@ -130,53 +130,41 @@ export function WatchlistPage() {
   }
 
   return (
-    <div className="app-page workstation-page">
+    <div className="app-page workstation-page watchlist-page">
       <PageHeader
         title="Watchlist"
         actions={
-          <>
-            <Button
-              onClick={handleRefreshAll}
-              aria-label="Refresh watchlist data"
-              className="min-h-[30px] w-[30px] !px-0"
-              icon="refresh"
-              iconSize={20}
-              loading={watchlist.refreshing}
-            />
-            <Button
-              size="sm"
-              variant="primary"
-              className="min-h-[30px]"
-              icon="plus"
-              onClick={() => {
-                setAddingError(null);
-                setAddSearchSession((current) => current + 1);
-                setAddModalOpen(true);
-              }}
-            >
-              Add Instrument
-            </Button>
-          </>
+          <Button icon="plus" onClick={() => {
+            setAddingError(null);
+            setAddSearchSession((current) => current + 1);
+            setAddModalOpen(true);
+          }}>
+            Add Instrument
+          </Button>
         }
       />
 
       {actionError ? (
-        <Notice tone="negative" className="mb-3">
+        <Notice tone="negative" className="mx-3 mb-3 mt-3">
           {actionError}
         </Notice>
       ) : null}
 
-      <section className="panel-surface watchlist-panel" aria-label="Tracked instruments">
+      <section className="watchlist-panel" aria-label="Tracked instruments">
         <div className="workstation-toolbar">
-          <label className="workstation-filter">
-            <Icon name="search" size={14} aria-hidden="true" />
-            <span className="sr-only">Filter watchlist</span>
-            <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" />
-          </label>
-          <span className="num text-right text-2xs text-terminal-muted" role="status">
-            {watchlist.refreshing ? 'Refreshing quotes and watchlist…' :
-              watchlist.data ? `${displayedItems.length} of ${watchlistItems.length} instruments` : 'Tracked instruments'}
-          </span>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <label className="workstation-filter">
+              <Icon name="search" size={14} aria-hidden="true" />
+              <span className="sr-only">Filter watchlist</span>
+              <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter instruments" />
+            </label>
+            <span className="num shrink-0 text-right text-xs text-terminal-muted" role="status">
+              {watchlist.refreshing ? 'Refreshing quotes and watchlist…' :
+                watchlist.data ? `${displayedItems.length} of ${watchlistItems.length} instruments` : 'Tracked instruments'}
+            </span>
+          </div>
+          <Button onClick={handleRefreshAll} aria-label="Refresh watchlist data"
+            className="!h-8 !w-8 !px-0" icon="refresh" iconSize={16} loading={watchlist.refreshing} />
         </div>
         {watchlist.error && watchlist.data ? (
           <Notice tone="warning" className="m-3">Showing the last available watchlist. {watchlist.error}</Notice>

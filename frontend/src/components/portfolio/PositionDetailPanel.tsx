@@ -16,8 +16,8 @@ function toneClass(value: number | null | undefined): string {
 }
 function Metric({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
   return <div>
-    <dt className="text-2xs font-semibold uppercase tracking-wide text-terminal-muted">{label}</dt>
-    <dd className={cn('num mt-0.5 text-xs font-semibold', tone ?? 'text-terminal-text')}>
+    <dt className="metric-label text-terminal-muted">{label}</dt>
+    <dd className={cn('num metric-value mt-0.5 text-sm font-medium', tone ?? 'text-terminal-text')}>
       <span>{value}</span>
       {hint ? <span className="mt-0.5 block text-2xs font-normal text-terminal-muted">{hint}</span> : null}
     </dd>
@@ -47,9 +47,9 @@ export function PositionDetailPanel({ detail, loading, refreshing, error, onRelo
   const unrealized = valuation?.unrealizedPnl ?? null;
 
   return <div className="space-y-3">
-    <header className="flex flex-wrap items-start justify-between gap-2">
+    <header className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0"><div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-terminal-text">{position.symbol}</h3>
+        <h3 className="text-base font-semibold text-terminal-text">{position.symbol}</h3>
         <Badge tone={isShort ? 'negative' : 'positive'}>{directionLabel(direction)}</Badge>
         <span className="truncate text-2xs text-terminal-muted">{position.name}</span>
       </div></div>
@@ -78,13 +78,13 @@ export function PositionDetailPanel({ detail, loading, refreshing, error, onRelo
       <Metric label={positionLabels.totalFees} value={formatMoney(position.fees_total, currency)} />
     </dl>
 
-    <div><p className="mb-1 text-2xs font-medium tracking-wide text-terminal-muted">Price Chart</p>
+    <div><p className="mb-2 text-xs font-medium text-terminal-muted">Price Chart</p>
       {detail.candle_error ? <p className="mb-1 text-2xs text-terminal-amber">{detail.candle_error}</p> : null}
       <PositionChart key={positionIdentity(position)} candles={detail.candles} transactions={detail.transactions} marketPrice={mark?.live ? price : null} />
     </div>
 
     <div>
-      <h4 className="mb-1 text-2xs font-medium text-terminal-muted">{positionLabels.history}</h4>
+      <h4 className="mb-2 text-xs font-medium text-terminal-muted">{positionLabels.history}</h4>
       <TransactionsTable transactions={detail.transactions} />
     </div>
   </div>;

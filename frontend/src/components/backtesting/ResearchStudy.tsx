@@ -83,7 +83,7 @@ export function ResearchStudy({ experiments, draft, strategy }: {
     await job.start(plan);
   }
 
-  return <div id="backtest-research" className="space-y-3">
+  return <div id="backtest-research" className="backtest-research space-y-3">
       <div className="space-y-2">
         <Button type="button" disabled={capture.active || !draft || draft.data_quality_policy !== 'strict_verified'}
           loading={capture.active && !capture.trackingPaused}
@@ -109,7 +109,7 @@ export function ResearchStudy({ experiments, draft, strategy }: {
               </label>)}
             </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="backtest-research-fields">
             <DateField label="First training cutoff (UTC)" value={trainEnd} onChange={setTrainEnd} />
             <DateField label="Final holdout starts (UTC)" value={holdout} onChange={setHoldout} />
             <Input name="step" label="Validation window (days)" type="number" min={1} defaultValue={30} required />
@@ -148,7 +148,7 @@ export function ResearchStudy({ experiments, draft, strategy }: {
           {job.canCancel && <Button type="button" onClick={() => void job.cancel()}>Cancel study</Button>}
           <JobTrackingActions job={job} />
           <span role="status" className="text-xs text-terminal-muted">
-            {job.label ?? (job.cancelled ? 'Study cancelled. Completed trials are checkpointed.' : '')}
+            {job.label ?? (job.cancelled ? 'Study cancelled. Completed trials are checkpointed.' : null)}
             {job.active && job.trialsProcessed != null && ` · ${job.trialsProcessed} trials processed`}
             {job.active && job.trialsPlanned != null && ` of up to ${job.trialsPlanned}`}
             {job.active && !!job.trialsFailed && ` · ${job.trialsFailed} failed`}
@@ -171,16 +171,16 @@ export function ResearchStudy({ experiments, draft, strategy }: {
         <div className="workstation-ledger-scroll" role="region" aria-label="Walk-forward trials" tabIndex={0}>
           <table className="workstation-table text-left text-xs">
             <thead><tr>
-              <th>Instrument</th><th>Fold</th><th>Stage</th><th>Candidate</th><th>Trades</th><th>Net return</th><th>Drawdown</th><th>Sharpe</th><th>Return change vs train</th>
+              <th>Instrument</th><th>Fold</th><th>Stage</th><th>Candidate</th><th className="text-right">Trades</th><th className="text-right">Net return</th><th className="text-right">Drawdown</th><th className="text-right">Sharpe</th><th className="text-right">Return change vs train</th>
             </tr></thead>
             <tbody>{result.trials.filter(trial => filter === 'all' || filter === trial.stage || (filter === 'failed' && trial.error))
               .map(trial => <tr key={`${trial.study_id}/${trial.trial}`}>
                 <td>{trial.instrument_id}</td><td>{trial.fold + 1}</td><td>{trial.stage}</td>
                 <td><details><summary>{trial.variant}</summary><pre className="whitespace-pre-wrap">{JSON.stringify(trial.config, null, 2)}</pre></details></td>
                 {trial.error ? <td colSpan={5}>{trial.error}</td> : <>
-                  <td>{trial.metrics?.trade_count}</td><td>{formatPercent(trial.metrics?.net_return_pct)}</td>
-                  <td>{formatPercent(trial.metrics?.max_drawdown_pct)}</td><td>{formatNumber(trial.metrics?.sharpe_annualized, 2)}</td>
-                  <td>{trial.out_of_sample_change_pct_points === undefined ? '—' :
+                  <td className="num text-right">{trial.metrics?.trade_count}</td><td className="num text-right">{formatPercent(trial.metrics?.net_return_pct)}</td>
+                  <td className="num text-right">{formatPercent(trial.metrics?.max_drawdown_pct)}</td><td className="num text-right">{formatNumber(trial.metrics?.sharpe_annualized, 2)}</td>
+                  <td className="num text-right">{trial.out_of_sample_change_pct_points === undefined ? '—' :
                     `${formatNumber(trial.out_of_sample_change_pct_points, 2)} pp`}</td>
                 </>}
               </tr>)}</tbody>

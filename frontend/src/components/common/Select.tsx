@@ -120,10 +120,10 @@ export function Select({ label, hint, error, wrapperClassName, className, id, na
       matchAnchorWidth minWidth={menuMinWidth} maxHeight={240} id={listId} role="listbox"
       aria-label={label ?? ariaLabel} className="floating-menu" onMouseDown={event => event.preventDefault()}>
       {options.map((option, index) => <div key={option.value}>
-        {option.group && options[index - 1]?.group !== option.group && <div aria-hidden="true" className="px-2 pt-1 text-2xs text-terminal-muted">{option.group}</div>}
+        {option.group && options[index - 1]?.group !== option.group && <div aria-hidden="true" className="px-2 py-1.5 text-xs font-medium text-terminal-muted">{option.group}</div>}
         <div id={`${listId}-${index}`} role="option" aria-selected={option.value === value} aria-disabled={option.disabled}
           onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }} onClick={() => choose(index)}
-          className={cn('flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-control px-2 py-1.5',
+          className={cn('flex min-h-[30px] cursor-pointer items-center justify-between gap-2 rounded px-2 text-[13px]',
             index === active && 'bg-terminal-hover', option.value === value && 'text-terminal-accent', option.disabled && 'cursor-not-allowed opacity-50')}>
           {option.label}{option.hint ? <span className="text-2xs text-terminal-muted">{option.hint}</span> : null}
           {option.value === value ? <Icon name="check" size={12} /> : null}

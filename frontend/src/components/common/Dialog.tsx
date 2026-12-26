@@ -48,9 +48,9 @@ export function Dialog({ title, children, onClose, open = true, busy = false, cl
     onClick={event => {
       if (open && !busy && backdropPress.current && onBackdrop(event.target, event.currentTarget, event.clientX, event.clientY)) onClose();
       backdropPress.current = false;
-    }} className={cn('modal-panel dialog-motion w-[calc(100%-2rem)] max-w-md overflow-y-auto p-4', className)}>
+    }} className={cn('modal-panel dialog-motion w-[calc(100%-2rem)] max-w-md overflow-y-auto bg-terminal-elevated p-4', className)}>
     <h2 id={id} tabIndex={initialFocus === 'heading' ? -1 : undefined} data-dialog-heading
-      className={hiddenTitle ? 'sr-only' : cn('mb-3 border-b border-terminal-border pb-2.5 text-base font-semibold tracking-tight', titleClassName)}>{title}</h2>
+      className={hiddenTitle ? 'sr-only' : cn('mb-4 border-b border-terminal-border pb-3 text-base font-semibold', titleClassName)}>{title}</h2>
     {children}
   </dialog>, document.body);
 }
