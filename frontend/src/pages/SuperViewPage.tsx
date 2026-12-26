@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useSelectedInstrument } from '../contexts/SelectedInstrumentContext';
 import { useChartCandles } from '../hooks/useChartCandles';
@@ -25,6 +26,8 @@ import { DateTimeField } from '../components/common/DateTimeField';
 import { Select } from '../components/common/Select';
 import { Dialog } from '../components/common/Dialog';
 import { Icon, type IconName } from '../components/common/Icon';
+import { AnalysisWatchlist } from '../components/analysis/AnalysisWatchlist';
+import type { WatchlistItem } from '../types/api';
 import { compactTimeframe, defaultDaysFor, tvInterval } from '../utils/timeframes';
 import { instrumentPath } from '../utils/navigation';
 import { marketService } from '../services/marketService';
@@ -39,6 +42,21 @@ const ranges = [['1D', 1], ['5D', 5], ['1M', 30], ['3M', 90], ['6M', 180], ['1Y'
 /** TradingView shows these intervals as one-click pills; the rest stay in the dropdown. */
 const TIMEFRAME_PILLS = ['1m', '15m', '1h', '2h', '4h', '1d', '1wk', '1mo'];
 const empty: ReconciledCandle[] = [];
+const SV_WATCHLIST_PREF = 'tradely.superview.watchlist';
+const SV_WATCHLIST_WIDTH_PREF = 'tradely.superview.watchlist.width';
+const SV_DEFAULT_WIDTH = 280;
+const SV_MIN_WIDTH = 224;
+const SV_MAX_WIDTH = 420;
+const clampWatchlistWidth = (value: number) => Math.min(SV_MAX_WIDTH, Math.max(SV_MIN_WIDTH, Math.round(value)));
+function readWatchlistExpanded(): boolean {
+  try { return localStorage.getItem(SV_WATCHLIST_PREF) !== 'collapsed'; } catch { return true; }
+}
+function readWatchlistWidth(): number {
+  try {
+    const saved = Number(localStorage.getItem(SV_WATCHLIST_WIDTH_PREF));
+    return Number.isFinite(saved) && saved > 0 ? clampWatchlistWidth(saved) : SV_DEFAULT_WIDTH;
+  } catch { return SV_DEFAULT_WIDTH; }
+}
 
 export function SuperViewPage() {
   const selected = useSelectedInstrument();
@@ -61,6 +79,77 @@ export function SuperViewPage() {
   const [switching, setSwitching] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [preferences, setPreferences] = useState(readSuperView);
+  const [desktop, setDesktop] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 1280px)').matches);
+  const [watchlistOpen, setWatchlistOpen] = useState(readWatchlistExpanded);
+  const [watchlistDrawer, setWatchlistDrawer] = useState<'unused' | 'open' | 'closed'>('unused');
+  const [watchlistWidth, setWatchlistWidth] = useState(readWatchlistWidth);
+  const watchlistRailRef = useRef<HTMLElement>(null);
+  const watchlistDrag = useRef<{ startX: number; startWidth: number; width: number; frame: number | null } | null>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1280px)');
+    const update = () => {
+      setDesktop(media.matches);
+      if (media.matches) setWatchlistDrawer(state => state === 'open' ? 'closed' : state);
+    };
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  function toggleWatchlist() {
+    if (!desktop) {
+      setWatchlistDrawer(state => state === 'open' ? 'closed' : 'open');
+      return;
+    }
+    const next = !watchlistOpen;
+    setWatchlistOpen(next);
+    try { localStorage.setItem(SV_WATCHLIST_PREF, next ? 'expanded' : 'collapsed'); } catch { /* ignore */ }
+  }
+
+  function saveWatchlistWidth(next: number) {
+    const value = clampWatchlistWidth(next);
+    setWatchlistWidth(value);
+    watchlistRailRef.current?.style.setProperty('--watchlist-width', `${value}px`);
+    try { localStorage.setItem(SV_WATCHLIST_WIDTH_PREF, String(value)); } catch { /* ignore */ }
+  }
+
+  function beginWatchlistResize(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || watchlistDrag.current || !watchlistRailRef.current) return;
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const startWidth = watchlistRailRef.current.getBoundingClientRect().width;
+    watchlistDrag.current = { startX: event.clientX, startWidth, width: startWidth, frame: null };
+    watchlistRailRef.current.dataset.resizing = 'true';
+    event.preventDefault();
+  }
+
+  function resizeWatchlist(event: PointerEvent<HTMLDivElement>) {
+    const active = watchlistDrag.current;
+    if (!active) return;
+    active.width = clampWatchlistWidth(active.startWidth + active.startX - event.clientX);
+    if (active.frame !== null) return;
+    active.frame = requestAnimationFrame(() => {
+      active.frame = null;
+      watchlistRailRef.current?.style.setProperty('--watchlist-width', `${active.width}px`);
+    });
+  }
+
+  function endWatchlistResize() {
+    const active = watchlistDrag.current;
+    if (!active) return;
+    if (active.frame !== null) cancelAnimationFrame(active.frame);
+    watchlistDrag.current = null;
+    saveWatchlistWidth(active.width);
+    if (watchlistRailRef.current) delete watchlistRailRef.current.dataset.resizing;
+  }
+
+  function handleSelectWatchlistItem(item: WatchlistItem) {
+    if (watchlistDrawer === 'open') setWatchlistDrawer('closed');
+    const id = item.instrument_id ?? [item.market, item.exchange, item.symbol].join(':');
+    navigateSymbol(id);
+  }
+
   const switchRequest = useRef<AbortController | null>(null);
   const frozenFrames = useRef(new Map<string, Timeline>());
   const pendingFrame = useRef<{ interval: string; timeline: Timeline } | null>(null);
@@ -327,6 +416,7 @@ export function SuperViewPage() {
   }
 
   return <section className="superview" aria-label="SuperView">
+    <div className="superview-stage">
     <header className="research-toolbar">
       {!shell.focused && <MobileNavigationButton {...shell} />}
       <div className="tv-symbol-group">
@@ -359,6 +449,7 @@ export function SuperViewPage() {
           drawing.setOpen(!drawing.open);
         }} />
         <Tool label="Chart settings" icon="settings" onClick={() => setModal('chart')} />
+        <Tool label="Watchlist" icon="star" active={desktop ? watchlistOpen : watchlistDrawer === 'open'} onClick={toggleWatchlist} />
         <Tool label={shell.focused ? 'Exit focus mode' : 'Focus mode'} icon="sidebar" active={shell.focused}
           onClick={() => shell.setFocused(!shell.focused)} />
       </div>
@@ -436,6 +527,39 @@ export function SuperViewPage() {
         </span>}
       </div>
     </footer>
+    </div>
+    <aside id="superview-watchlist" ref={watchlistRailRef} aria-label="SuperView watchlist"
+      className="tv-watchlist-rail" data-expanded={watchlistOpen} inert={!watchlistOpen}
+      style={{ '--watchlist-width': `${watchlistWidth}px` } as CSSProperties}>
+      {desktop && <>
+        <div className="tv-watchlist-divider" role="separator" aria-label="Resize SuperView watchlist"
+          aria-orientation="vertical" aria-controls="superview-watchlist-panel" aria-valuemin={SV_MIN_WIDTH}
+          aria-valuemax={SV_MAX_WIDTH} aria-valuenow={watchlistWidth} aria-valuetext={`${watchlistWidth} pixels`}
+          tabIndex={watchlistOpen ? 0 : -1}
+          onPointerDown={beginWatchlistResize} onPointerMove={resizeWatchlist} onLostPointerCapture={endWatchlistResize}
+          onPointerUp={endWatchlistResize} onPointerCancel={endWatchlistResize}
+          onKeyDown={event => {
+            const sizes: Record<string, number> = {
+              ArrowLeft: watchlistWidth + 12, ArrowRight: watchlistWidth - 12, Home: SV_MIN_WIDTH, End: SV_MAX_WIDTH,
+            };
+            const next = sizes[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            saveWatchlistWidth(next);
+          }} />
+        <div className="tv-watchlist-panel" id="superview-watchlist-panel">
+          <AnalysisWatchlist selectedInstrumentId={selected.instrumentId} onSelectInstrument={handleSelectWatchlistItem} onCollapse={toggleWatchlist} />
+        </div>
+      </>}
+    </aside>
+    <Dialog title="Watchlist" hiddenTitle open={!desktop && watchlistDrawer === 'open'}
+      initialFocus=".analytics-watchlist-close" onClose={() => setWatchlistDrawer('closed')}
+      className="tv-analysis-watchlist-drawer">
+      {!desktop && watchlistDrawer !== 'unused' && (
+        <AnalysisWatchlist selectedInstrumentId={selected.instrumentId}
+          onSelectInstrument={handleSelectWatchlistItem} onClose={() => setWatchlistDrawer('closed')} />
+      )}
+    </Dialog>
     {modal === 'indicators' && <ResearchIndicatorSettings model={research} catalog={catalog} onClose={() => setModal(null)} />}
     {modal === 'studies' && <StudySettings studies={studies} showProfile={showProfile} showSessions={showSessions}
       onFixedRange={drawing.canEdit ? () => {

@@ -8,11 +8,32 @@
   height: 100%;
   min-height: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   background: var(--ch-background);
   color: rgb(var(--c-text));
   position: relative;
   font-size: 13px;
+  overflow: hidden;
+}
+.superview-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.superview .tv-watchlist-panel {
+  width: var(--watchlist-width);
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+.superview .tv-watchlist-divider {
+  top: 0;
+  bottom: 0;
 }
 
 /* ---- Top chart toolbar (40px, pure canvas colour, borderless text buttons) ---- */
@@ -202,8 +223,8 @@
 .tv-legend-status.tv-muted .tv-legend-dot { background: rgb(var(--c-faint)); }
 .tv-ohlc { display: inline-flex; gap: 10px; color: rgb(var(--c-text)); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tv-ohlc-label { color: rgb(var(--c-muted)); margin-inline-end: 4px; }
-.tv-ohlc .tv-up, .tv-up { color: rgb(var(--c-green)); }
-.tv-ohlc .tv-down, .tv-down { color: rgb(var(--c-red)); }
+.tv-ohlc .tv-up, .tv-up { color: var(--ch-candle-up); }
+.tv-ohlc .tv-down, .tv-down { color: var(--ch-candle-down-border); }
 .tv-legend-notes { color: rgb(var(--c-muted)); font-size: 12px; }
 
 .research-empty { z-index: 2; position: absolute; inset: 0 0 0 var(--drawing-rail-width); display: grid; place-items: center; pointer-events: none; padding: 16px; }

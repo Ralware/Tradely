@@ -42,16 +42,17 @@
   --ch-crosshair: #758696;
   --ch-series-blue: #2962FF;
   --ch-series-up-fill: rgba(41, 98, 255, 0.16);
-  --ch-series-down-fill: rgba(166, 166, 166, 0.12);
+  --ch-series-down-fill: rgba(255, 255, 255, 0.12);
   --ch-tooltip: #262626;
-  --ch-candle-up: #089981;
-  --ch-candle-down: #F23645;
+  --ch-candle-up: #2962FF;
+  --ch-candle-down: #FFFFFF;
+  --ch-candle-down-border: #FFFFFF;
   --ch-candle-neutral: #7A7A7A;
-  --ch-volume-up: rgba(8, 153, 129, 0.32);
-  --ch-volume-down: rgba(242, 54, 69, 0.32);
+  --ch-volume-up: rgba(41, 98, 255, 0.34);
+  --ch-volume-down: rgba(255, 255, 255, 0.28);
   --ch-volume-neutral: rgba(122, 122, 122, 0.32);
-  --ch-position-candle-up: #089981;
-  --ch-position-candle-down: #F23645;
+  --ch-position-candle-up: #2962FF;
+  --ch-position-candle-down: #FFFFFF;
   --shadow-ambient: 0 0 0 rgb(0 0 0 / 0%);
 }
 [data-theme="light"] {
@@ -98,14 +99,15 @@
   --ch-series-up-fill: rgba(41, 98, 255, 0.12);
   --ch-series-down-fill: rgba(19, 23, 34, 0.08);
   --ch-tooltip: #363A45;
-  --ch-candle-up: #089981;
-  --ch-candle-down: #F23645;
+  --ch-candle-up: #2962FF;
+  --ch-candle-down: #FFFFFF;
+  --ch-candle-down-border: #131722;
   --ch-candle-neutral: #B2B5BE;
-  --ch-volume-up: rgba(8, 153, 129, 0.28);
-  --ch-volume-down: rgba(242, 54, 69, 0.28);
+  --ch-volume-up: rgba(41, 98, 255, 0.28);
+  --ch-volume-down: rgba(19, 23, 34, 0.22);
   --ch-volume-neutral: rgba(178, 181, 190, 0.32);
-  --ch-position-candle-up: #089981;
-  --ch-position-candle-down: #F23645;
+  --ch-position-candle-up: #2962FF;
+  --ch-position-candle-down: #FFFFFF;
   --shadow-ambient: 0 0 0 rgb(0 0 0 / 0%);
 }
 html {

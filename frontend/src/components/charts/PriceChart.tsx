@@ -480,9 +480,11 @@ export function PriceChart({
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: CHART_COLORS.candleUp,
       downColor: CHART_COLORS.candleDown,
-      borderVisible: false,
+      borderVisible: true,
+      borderUpColor: CHART_COLORS.candleUp,
+      borderDownColor: tokens.chart.candleDownBorder,
       wickUpColor: CHART_COLORS.candleUp,
-      wickDownColor: CHART_COLORS.candleDown,
+      wickDownColor: tokens.chart.candleDownBorder,
       priceLineVisible: false,
       lastValueVisible: false,
     });

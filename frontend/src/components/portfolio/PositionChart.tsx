@@ -67,8 +67,9 @@ export function PositionChart({
     const unsubscribeTheme = subscribeChartTheme(chart, 'panel');
 
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, {
-      upColor: tokens.chart.positionCandleUp, downColor: tokens.chart.positionCandleDown, borderVisible: false,
-      wickUpColor: tokens.chart.positionCandleUp, wickDownColor: tokens.chart.positionCandleDown, priceLineVisible: false,
+      upColor: tokens.chart.positionCandleUp, downColor: tokens.chart.positionCandleDown, borderVisible: true,
+      borderUpColor: tokens.chart.positionCandleUp, borderDownColor: tokens.chart.candleDownBorder,
+      wickUpColor: tokens.chart.positionCandleUp, wickDownColor: tokens.chart.candleDownBorder, priceLineVisible: false,
       ...(pricePrecision == null ? {} : { priceFormat: {
         type: 'price' as const, precision: pricePrecision, minMove: 10 ** -pricePrecision,
       } }),
@@ -91,10 +92,11 @@ export function PositionChart({
       const seconds = parseTimestampToEpochSeconds(candle.timestamp);
       if (seconds === null) return [];
       const color = candle.close > candle.open ? tokens.chart.positionCandleUp : candle.close < candle.open ? tokens.chart.positionCandleDown : tokens.chart.candleNeutral;
+      const stroke = candle.close < candle.open ? tokens.chart.candleDownBorder : color;
       return [{
         time: seconds as Time,
         open: candle.open, high: candle.high, low: candle.low, close: candle.close,
-        color, borderColor: color, wickColor: color,
+        color, borderColor: stroke, wickColor: stroke,
       }];
   }), [candles, themeMode]);
 

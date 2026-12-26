@@ -8,6 +8,7 @@ import type { ReconciledCandle } from './candleReconcile';
 export interface CandlePointColors {
   up: string;
   down: string;
+  downBorder?: string;
   neutral: string;
   forming?: string;
   volumeUp: string;
@@ -44,6 +45,7 @@ export function candlePoint(
   override?: string,
 ): CandlestickData<UTCTimestamp> {
   const color = override ?? candleColor(candle, colors);
+  const stroke = !override && candle.close < candle.open && colors.downBorder ? colors.downBorder : color;
   return {
     time: candle.time as UTCTimestamp,
     open: candle.open,
@@ -51,8 +53,8 @@ export function candlePoint(
     low: candle.low,
     close: candle.close,
     color,
-    borderColor: candle.status === 'forming' ? colors.forming ?? color : color,
-    wickColor: candle.status === 'forming' ? colors.forming ?? color : color,
+    borderColor: candle.status === 'forming' ? colors.forming ?? stroke : stroke,
+    wickColor: candle.status === 'forming' ? colors.forming ?? stroke : stroke,
   };
 }
 

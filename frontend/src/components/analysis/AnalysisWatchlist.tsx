@@ -16,6 +16,7 @@ const SORT_COLUMNS = [
 ] as const satisfies readonly { column: WatchlistSortColumn; label: string }[];
 import { EmptyState, ErrorState, LoadingPanel } from '../common/States';
 import { InstrumentSearch } from '../instruments/InstrumentSearch';
+import '../../styles/analytics.css';
 
 function toneClass(value: number | null | undefined): string {
   const tone = toneForNumber(value);
@@ -229,7 +230,7 @@ export function AnalysisWatchlist({
 
             return (
               <div key={key} className={cn(
-                'group flex min-w-0 items-center gap-0.5 border-b border-l-2 border-b-terminal-border pr-1 transition-colors',
+                'group flex min-w-0 items-center gap-0 border-b border-l-2 border-b-terminal-border pr-1 transition-colors',
                 isSelected ? 'border-l-terminal-accent bg-terminal-selected' : 'border-l-transparent hover:bg-terminal-hover',
               )}>
                 <button type="button" aria-label={`Open analysis for ${item.symbol}`}

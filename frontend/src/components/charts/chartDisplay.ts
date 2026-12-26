@@ -158,7 +158,7 @@ export class ChartDisplay {
     switch (type) {
       case 'bar':
         return projectSeries(chart, chart.addSeries(BarSeries, { ...nativeOptions,
-          upColor: this.colors.up, downColor: this.colors.down }),
+          upColor: this.colors.up, downColor: this.colors.downBorder ?? this.colors.down }),
         (point: CandlePoint): BarData<UTCTimestamp> => ({ ...point }));
       case 'line':
         return projectSeries(chart, chart.addSeries(LineSeries, { ...priceOptions, color: seriesBlue }), toClose);
@@ -167,7 +167,7 @@ export class ChartDisplay {
           lineColor: seriesBlue, topColor: seriesUpFill, bottomColor: seriesUpFill }), toClose);
       case 'baseline': {
         const series = chart.addSeries(BaselineSeries, { ...priceOptions,
-          topLineColor: this.colors.up, bottomLineColor: this.colors.down,
+          topLineColor: this.colors.up, bottomLineColor: this.colors.downBorder ?? this.colors.down,
           topFillColor1: seriesUpFill, topFillColor2: seriesUpFill,
           bottomFillColor1: seriesDownFill, bottomFillColor2: seriesDownFill,
         });

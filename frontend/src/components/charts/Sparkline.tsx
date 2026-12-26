@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { cn } from '../../utils/format';
+import { tokens } from '../../styles/theme';
 
 export function Sparkline({
   values,
@@ -43,7 +44,7 @@ export function Sparkline({
     );
   }
 
-  const color = colorOverride ?? (path.rising ? '#22c55e' : '#f04444');
+  const color = colorOverride ?? (path.rising ? tokens.chart.candleUp : tokens.chart.candleDownBorder);
 
   return (
     <svg

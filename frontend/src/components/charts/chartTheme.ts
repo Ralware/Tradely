@@ -39,11 +39,11 @@ export function applyChartTheme(chart: IChartApi, surface: ChartSurface = 'chart
       if (type === 'Candlestick') {
         series.applyOptions({
           upColor: colors.candleUp, downColor: colors.candleDown,
-          wickUpColor: colors.candleUp, wickDownColor: colors.candleDown,
-          borderUpColor: colors.candleUp, borderDownColor: colors.candleDown,
+          wickUpColor: colors.candleUp, wickDownColor: colors.candleDownBorder,
+          borderUpColor: colors.candleUp, borderDownColor: colors.candleDownBorder,
         });
       } else if (type === 'Bar') {
-        series.applyOptions({ upColor: colors.candleUp, downColor: colors.candleDown });
+        series.applyOptions({ upColor: colors.candleUp, downColor: colors.candleDownBorder });
       }
     }
   }
@@ -56,12 +56,13 @@ export function subscribeChartTheme(chart: IChartApi, surface: ChartSurface = 'c
 
 /** Candle/volume colors whose property reads always reflect the active theme (safe as a module constant). */
 export function dynamicPointColors(): CandlePointColors {
-  const keys = ['up', 'down', 'neutral', 'volumeUp', 'volumeDown', 'volumeNeutral'] as const;
+  const keys = ['up', 'down', 'downBorder', 'neutral', 'volumeUp', 'volumeDown', 'volumeNeutral'] as const;
   return new Proxy({} as CandlePointColors, {
     get: (_target, key: string) => {
       const chart = tokens.chart;
       if (key === 'up') return chart.candleUp;
       if (key === 'down') return chart.candleDown;
+      if (key === 'downBorder') return chart.candleDownBorder;
       if (key === 'neutral') return chart.candleNeutral;
       if (key === 'volumeUp') return chart.volumeUp;
       if (key === 'volumeDown') return chart.volumeDown;
