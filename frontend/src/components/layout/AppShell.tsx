@@ -70,7 +70,7 @@ export function AppShell() {
     <div className="workstation-shell" data-chart-workspace={chartWorkspace || undefined}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       {(!chartWorkspace || !focused) && <Sidebar expanded={chartWorkspace ? chartExpanded : expanded}
-        placement={chartWorkspace ? 'right' : 'left'}
+        placement="left"
         onToggle={() => chartWorkspace ? setChartExpanded(value => !value) : setExpanded(value => !value)} />}
       <div className="workstation-content">
         <main ref={main} className="app-main min-h-0 min-w-0 flex-1 overflow-hidden" id="main-content" tabIndex={-1}>
