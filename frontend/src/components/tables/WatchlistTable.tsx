@@ -15,7 +15,7 @@ import { AnchoredPopover } from '../common/AnchoredPopover';
 import { EmptyState } from '../common/States';
 import { Sparkline } from '../charts/Sparkline';
 import { quoteDayChange, quoteDayChangePct } from '../../utils/quotes';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -111,7 +111,7 @@ export function WatchlistTable({
           : 'none';
 
     return (
-      <th className="py-2.5 pr-4 text-right" aria-sort={ariaSort}>
+      <th className="py-2 pr-4 text-right" aria-sort={ariaSort}>
         <button
           type="button"
           onClick={() => {
@@ -159,12 +159,12 @@ export function WatchlistTable({
           </colgroup>
           <thead>
             <tr className="select-none text-left">
-              <th className="py-2.5 pl-3 pr-4">Symbol</th>
+              <th className="py-2 pl-3 pr-4">Symbol</th>
               {renderSortHeader('price', 'Last')}
               {renderSortHeader('change', '24Hr Change')}
               {renderSortHeader('changePct', '24Hr %')}
-              <th className="w-32 py-2.5 pr-4 text-center">Chart (24Hr)</th>
-              <th className="w-10 py-2.5 pr-3 text-right">
+              <th className="w-32 py-2 pr-4 text-center">Chart (24Hr)</th>
+              <th className="w-10 py-2 pr-3 text-right">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
@@ -281,39 +281,38 @@ const WatchlistRow = memo(function WatchlistRow({
       className="cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-terminal-accent"
       onClick={() => onRowClick?.(item)}
     >
-      <td className="py-1.5 pl-3 pr-4">
-        <div className="font-semibold leading-tight tracking-tight text-terminal-text">
-          {item.symbol}
+      <td className="py-1 pl-3 pr-4">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="font-semibold leading-5 text-terminal-text">{item.symbol}</span>
+          {description?.trim().toUpperCase() !== item.symbol.toUpperCase() &&
+            <span className="truncate text-2xs leading-5 text-terminal-muted">{description}</span>}
         </div>
-        <p className="mt-0.5 truncate text-2xs leading-tight text-terminal-muted">
-          {description?.trim().toUpperCase() !== item.symbol.toUpperCase() && description}
-        </p>
       </td>
 
-      <td className="num py-1.5 pr-4 text-right font-medium text-terminal-text">
+      <td className="num py-1 pr-4 text-right font-medium text-terminal-text">
         {formatPrice(quote?.price)}
         <span className="ml-1 inline-block w-7 text-2xs font-normal text-terminal-muted">{quote?.currency}</span>
-        {quote?.is_stale && <div className="text-2xs text-terminal-amber">Stale</div>}
-        {quote && quote.price === null && <div className="text-2xs text-terminal-muted">Unavailable</div>}
+        {quote?.is_stale && <span className="ml-1 text-2xs text-terminal-amber">Stale</span>}
+        {quote && quote.price === null && <span className="ml-1 text-2xs text-terminal-muted">Unavailable</span>}
       </td>
 
       <td
-        className={`num py-1.5 pr-4 text-right font-medium ${toneClass(dayChange)}`}
+        className={`num py-1 pr-4 text-right font-medium ${toneClass(dayChange)}`}
       >
         {formatSignedChange(dayChange)}
       </td>
 
       <td
-        className={`num py-1.5 pr-4 text-right font-medium ${toneClass(dayChangePct)}`}
+        className={`num py-1 pr-4 text-right font-medium ${toneClass(dayChangePct)}`}
       >
         {formatPercent(dayChangePct, 2, true)}
       </td>
 
-      <td className="py-1.5 pr-4" onClick={(event) => event.stopPropagation()}>
-        <div className="mx-auto h-7 w-24">
+      <td className="py-1 pr-4" onClick={(event) => event.stopPropagation()}>
+        <div className="mx-auto h-5 w-24">
           <Sparkline
             values={sparkData}
-            height={28}
+            height={20}
             className="w-full"
             color={dayChangePct === null ? undefined : dayChangePct > 0 ? tokens.colors.green : dayChangePct < 0 ? tokens.colors.red : tokens.colors.muted}
           />

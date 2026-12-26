@@ -1,8 +1,7 @@
-import tokens from '../../styles/tokens.json';
+import { tokens, useThemeMode } from '../../styles/theme';
 import { useEffect, useMemo, useRef } from 'react';
 import {
   CandlestickSeries,
-  ColorType,
   CrosshairMode,
   LineStyle,
   createChart,
@@ -14,6 +13,7 @@ import {
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
 } from 'lightweight-charts';
+import { chartThemeOptions, subscribeChartTheme } from '../charts/chartTheme';
 import { directionLabel, positionActivity } from '../../utils/positionTerminology';
 import type { Candle, Transaction } from '../../types/api';
 import { parseTimestampToEpochSeconds } from '../charts/liveCandleUtils';
@@ -40,21 +40,22 @@ export function PositionChart({
   const priceLine = useRef<IPriceLine | null>(null);
   const fitted = useRef(false);
   const hasCandles = candles.length !== 0;
+  const themeMode = useThemeMode();
 
   useEffect(() => {
     const element = containerRef.current;
     if (!element || !hasCandles) return;
 
+    const themed = chartThemeOptions('panel');
     const chart: IChartApi = createChart(element, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: tokens.chart.panel },
-        textColor: tokens.chart.axisText,
+        ...themed.layout,
         fontSize: 11,
-        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
         attributionLogo: false,
       },
-      grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
+      grid: themed.grid,
       rightPriceScale: { borderColor: tokens.chart.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
       timeScale: { borderColor: tokens.chart.border, timeVisible: intraday, secondsVisible: false, rightOffset: 4 },
       crosshair: {
@@ -63,6 +64,7 @@ export function PositionChart({
         horzLine: { color: tokens.chart.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: tokens.chart.tooltip },
       },
     });
+    const unsubscribeTheme = subscribeChartTheme(chart, 'panel');
 
     const series: ISeriesApi<'Candlestick'> = chart.addSeries(CandlestickSeries, {
       upColor: tokens.chart.positionCandleUp, downColor: tokens.chart.positionCandleDown, borderVisible: false,
@@ -80,6 +82,7 @@ export function PositionChart({
       chartRef.current = null;
       markersRef.current = null;
       fitted.current = false;
+      unsubscribeTheme();
       chart.remove();
     };
   }, [hasCandles, intraday, pricePrecision]);
@@ -93,7 +96,7 @@ export function PositionChart({
         open: candle.open, high: candle.high, low: candle.low, close: candle.close,
         color, borderColor: color, wickColor: color,
       }];
-  }), [candles]);
+  }), [candles, themeMode]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -104,7 +107,7 @@ export function PositionChart({
     if (range) scale.setVisibleRange(range);
     else if (data.length) scale.fitContent();
     fitted.current = data.length > 0;
-  }, [data, historical, intraday, pricePrecision]);
+  }, [data, historical, intraday, pricePrecision]);  // data depends on themeMode
 
   useEffect(() => {
     if (eventMarkers) {

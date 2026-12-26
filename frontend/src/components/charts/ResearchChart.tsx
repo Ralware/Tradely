@@ -14,8 +14,9 @@ import type { SqueezePoint } from '../../indicators/squeezeMomentum';
 import { minMoveFromMetadata, pricePrecisionFor } from '../../utils/precision';
 import { formatNumber } from '../../utils/format';
 import { isIntradayInterval } from '../../utils/timeframes';
-import tokens from '../../styles/tokens.json';
-import { CurrentPriceMarker, candlePalette } from './CurrentPriceMarker';
+import { tokens } from '../../styles/theme';
+import { CurrentPriceMarker } from './CurrentPriceMarker';
+import { dynamicPointColors, subscribeChartTheme } from './chartTheme';
 import { parseTimestampToEpochSeconds } from './liveCandleUtils';
 import type { ReconciledCandle } from './candleReconcile';
 import { syncChartSeries, type ChartSyncState, type LogicalRange } from './chartSeriesSync';
@@ -42,6 +43,10 @@ interface Props {
   contextKey: string;
   viewKey: string;
   instrument: string;
+  /** Instrument display name (TradingView legend line 1, bold). */
+  title?: string;
+  /** Instrument symbol, used for the legend badge. */
+  symbol?: string;
   timeframe: string;
   market: Market;
   exchange: string;
@@ -58,23 +63,22 @@ interface Props {
   onDrawingSurface?: (surface: DrawingSurface | null) => void;
   indicatorOptions?: OptionalIndicatorChartOptions;
 }
-const palette = { ...candlePalette, volumeUp: tokens.chart.candleUp, volumeDown: tokens.chart.candleDown,
-  volumeNeutral: tokens.chart.candleNeutral };
+const palette = dynamicPointColors();
 const emptySqueeze: readonly SqueezePoint[] = [];
 
-const normalCrosshair = {
+const normalCrosshair = () => ({
   mode: CrosshairMode.Normal,
   vertLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
     visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
   horzLine: { color: tokens.chart.crosshair, style: LineStyle.Dashed, width: 1 as const,
     visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
-};
-const selectionCrosshair = {
+});
+const selectionCrosshair = () => ({
   mode: CrosshairMode.Magnet,
-  vertLine: { color: '#FFFFFF', style: LineStyle.Solid, width: 3 as const,
+  vertLine: { color: tokens.colors.text, style: LineStyle.Solid, width: 3 as const,
     visible: true, labelVisible: true, labelBackgroundColor: tokens.chart.tooltip },
   horzLine: { visible: false, labelVisible: false },
-};
+});
 
 function storedViewport(key: string, candles: readonly ReconciledCandle[]): LogicalRange | null {
   try {
@@ -97,7 +101,7 @@ function saveViewport(key: string, range: LogicalRange, candles: readonly Reconc
 }
 
 export function ResearchChart({
-  ref, source, contextKey, viewKey, instrument, timeframe, market, exchange, metadata, timezone, grid, smc, squeeze, selecting, onSelectStart, onReplayFollow, onOlder,
+  ref, source, contextKey, viewKey, instrument, title, symbol, timeframe, market, exchange, metadata, timezone, grid, smc, squeeze, selecting, onSelectStart, onReplayFollow, onOlder,
   chartType = 'candlestick', onDrawingSurface, indicatorOptions,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -236,11 +240,11 @@ export function ResearchChart({
       layout: { background: { type: ColorType.Solid, color: tokens.chart.background }, textColor: tokens.chart.axisText,
         fontSize: 11, attributionLogo: true, panes: { enableResize: true, separatorColor: tokens.chart.border,
           separatorHoverColor: tokens.chart.crosshair } },
-      grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
+      grid: { vertLines: { color: tokens.chart.grid, style: LineStyle.Dotted }, horzLines: { color: tokens.chart.grid, style: LineStyle.Dotted } },
       rightPriceScale: { borderColor: tokens.chart.border, minimumWidth: 74, scaleMargins: { top: .10, bottom: .10 } },
       timeScale: { borderColor: tokens.chart.border, rightOffset: 6, minBarSpacing: .25,
         lockVisibleTimeRangeOnResize: true, shiftVisibleRangeOnNewBar: true },
-      crosshair: normalCrosshair,
+      crosshair: normalCrosshair(),
     });
     const series = api.addSeries(CandlestickSeries, {
       borderVisible: false, priceLineVisible: false, lastValueVisible: false,
@@ -252,6 +256,7 @@ export function ResearchChart({
     series.attachPrimitive(smcPrimitive);
     series.attachPrimitive(priceMarker);
     chart.current = api;
+    const unsubscribeTheme = subscribeChartTheme(api);
     displayRef.current = new ChartDisplay(api, series, palette);
     smcOverlay.current = smcPrimitive;
     trendOverlay.current = trendPrimitive;
@@ -356,6 +361,7 @@ export function ResearchChart({
       element.removeEventListener('pointerup', rememberPane);
       drawingCallback.current?.(null);
       series.detachPrimitive(priceMarker);
+      unsubscribeTheme();
       api.remove();
       chart.current = null;
       displayRef.current = null;
@@ -371,7 +377,7 @@ export function ResearchChart({
     chart.current?.timeScale().applyOptions({ shiftVisibleRangeOnNewBar: source.mode !== 'replay' });
   }, [source.mode]);
   useLayoutEffect(() => {
-    chart.current?.applyOptions({ crosshair: selecting ? selectionCrosshair : normalCrosshair });
+    chart.current?.applyOptions({ crosshair: selecting ? selectionCrosshair() : normalCrosshair() });
   }, [selecting]);
 
   useLayoutEffect(() => {
@@ -506,19 +512,30 @@ export function ResearchChart({
   useOptionalIndicatorSeries(chart, candles, viewKey, timeframe, market, exchange, indicatorOptions);
 
   const invalidTrend = calcTrend && !supportsGapTimeframe(String(smc.stFrame), timeframe, market, exchange);
+  const liveStatus = legendStatus(source);
   const invalidFvg = calcSmc && smc.gaps && !supportsGapTimeframe(String(smc.timeframe), timeframe, market, exchange);
   const lastTrend = trend.at(-1);
   return <div className="research-chart" data-selecting={selecting || undefined}
     data-crosshair={selecting ? 'selection' : 'default'} data-chart-type={chartType}>
-    <div className="research-readout">
-      {instrument && <span className="research-context">{instrument}</span>}
+    <div className="research-readout tv-legend">
+      <div className="tv-legend-line tv-legend-title">
+        {symbol && <span className="tv-legend-badge" aria-hidden="true" style={{ background: legendBadgeColor(symbol) }}>{symbol.trim().slice(0, 1).toUpperCase()}</span>}
+        {instrument && <span className="research-context">{title ?? instrument}</span>}
+        {title && instrument && <span className="tv-legend-meta">· {instrument}</span>}
+        {latest && <span className={'tv-legend-status ' + liveStatus.tone} title={liveStatus.title}>
+          <span className="tv-legend-dot" aria-hidden="true" />{liveStatus.label}</span>}
+      </div>
+      <div className="tv-legend-line">
       <PriceReadout key={viewKey} ref={readout} candles={candles} digits={digits} />
+      </div>
+      <div className="tv-legend-line tv-legend-notes">
       {invalidTrend && <span>SuperTrend timeframe unavailable</span>}
       {invalidFvg && <span>FVG timeframe unavailable</span>}
       {latest && calcTrend && !invalidTrend && lastTrend?.atr == null && <span>SuperTrend warming up</span>}
       {lastTrend?.provisional && <span>SuperTrend provisional</span>}
       {latest && squeeze.enabled && momentum.at(-1)?.momentum == null && <span>Squeeze warming up</span>}
       {indicatorOptions?.comparisonStatus && <span>{indicatorOptions.comparisonStatus}</span>}
+      </div>
     </div>
     <div ref={container} className="research-canvas" aria-label="SuperView price and indicator chart" />
   </div>;
@@ -568,6 +585,22 @@ interface ReadoutHandle {
   hover: (time?: number) => void;
 }
 
+/** TradingView-style legend status: "Live", "Indicative data", "Market closed" or "Replay". */
+export function legendStatus(source: ResearchSource): { label: string; title: string; tone: string } {
+  if (source.mode === 'replay') return { label: 'Replay', title: 'Historical replay data', tone: 'tv-muted' };
+  if (source.marketStatus === 'closed') return { label: 'Market closed', title: 'The market is closed; showing the last completed session.', tone: 'tv-muted' };
+  if (source.forming) return { label: 'Live', title: 'The newest bar is forming from live quotes.', tone: 'tv-live' };
+  return { label: 'Indicative data', title: 'Only completed bars are shown; the forming bar has not arrived yet.', tone: 'tv-live' };
+}
+
+/** Stable, theme-independent badge colour for the legend icon (TradingView shows the coin/exchange logo). */
+export function legendBadgeColor(symbol: string): string {
+  let hash = 0;
+  for (const char of symbol.trim().toUpperCase()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const palette = ['#F7931A', '#627EEA', '#26A17B', '#9945FF', '#F3BA2F', '#2775CA', '#E84142', '#2962FF', '#089981', '#7E57C2'];
+  return palette[hash % palette.length];
+}
+
 // Crosshair changes only affect these four values. Search the ordered bars
 // without allocating a new history-sized index on each quote or replay step.
 function PriceReadout({ ref, candles, digits }: {
@@ -577,7 +610,18 @@ function PriceReadout({ ref, candles, digits }: {
   useImperativeHandle(ref, () => ({ hover: setHovered }), []);
   const index = hovered === undefined ? -1 : exactTimeIndex(candles, hovered);
   const display = candles[index] ?? candles.at(-1);
-  return display && <span className="num">
-    O {formatNumber(display.open, digits)} · H {formatNumber(display.high, digits)} · L {formatNumber(display.low, digits)} · C {formatNumber(display.close, digits)}
+  if (!display) return null;
+  const at = candles.indexOf(display);
+  const previous = at > 0 ? candles[at - 1] : undefined;
+  const change = previous ? display.close - previous.close : undefined;
+  const tone = change === undefined ? '' : change < 0 ? 'tv-down' : 'tv-up';
+  const sign = change !== undefined && change > 0 ? '+' : '';
+  const percent = change !== undefined && previous!.close !== 0 ? change / previous!.close * 100 : undefined;
+  return <span className="num tv-ohlc">
+    <span><span className="tv-ohlc-label">O</span>{formatNumber(display.open, digits)}</span>
+    <span><span className="tv-ohlc-label">H</span>{formatNumber(display.high, digits)}</span>
+    <span><span className="tv-ohlc-label">L</span>{formatNumber(display.low, digits)}</span>
+    <span className={tone}><span className="tv-ohlc-label">C</span>{formatNumber(display.close, digits)}</span>
+    {change !== undefined && <span className={tone}>{sign}{formatNumber(change, digits)} ({sign}{formatNumber(percent ?? 0, 2)}%)</span>}
   </span>;
 }

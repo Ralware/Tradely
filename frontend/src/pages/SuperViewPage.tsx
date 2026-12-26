@@ -25,7 +25,7 @@ import { DateTimeField } from '../components/common/DateTimeField';
 import { Select } from '../components/common/Select';
 import { Dialog } from '../components/common/Dialog';
 import { Icon, type IconName } from '../components/common/Icon';
-import { compactTimeframe, defaultDaysFor } from '../utils/timeframes';
+import { compactTimeframe, defaultDaysFor, tvInterval } from '../utils/timeframes';
 import { instrumentPath } from '../utils/navigation';
 import { marketService } from '../services/marketService';
 import { isDatasetIdentity, samePriceBasis } from '../services/datasetIdentity';
@@ -35,7 +35,9 @@ import { exchangeClock } from '../indicators/periods';
 import '../styles/superview.css';
 
 const day = 86_400_000;
-const ranges = [['1D', 1], ['5D', 5], ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365], ['5Y', 1825], ['All', 0]] as const;
+const ranges = [['1D', 1], ['5D', 5], ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365], ['5Y', 1825], ['ALL', 0]] as const;
+/** TradingView shows these intervals as one-click pills; the rest stay in the dropdown. */
+const TIMEFRAME_PILLS = ['1m', '15m', '1h', '2h', '4h', '1d', '1wk', '1mo'];
 const empty: ReconciledCandle[] = [];
 
 export function SuperViewPage() {
@@ -116,6 +118,8 @@ export function SuperViewPage() {
   const studies = useChartStudies({ surface: drawingSurface, candles: source.candles, instrumentId, timeframe: interval,
     displayed: drawing.displayed, showProfile, showSessions, alertLines: alerts.lines });
   const chartType = CHART_DISPLAY_TYPES.some(option => option.id === preferences.chartType) ? preferences.chartType : 'candlestick';
+  const pillFrames = selected.timeframes.filter(frame => TIMEFRAME_PILLS.includes(frame.id));
+  const moreFrames = selected.timeframes.filter(frame => !TIMEFRAME_PILLS.includes(frame.id));
 
   useEffect(() => {
     if (!import.meta.env.DEV || !instrumentId) return;
@@ -325,11 +329,17 @@ export function SuperViewPage() {
   return <section className="superview" aria-label="SuperView">
     <header className="research-toolbar">
       {!shell.focused && <MobileNavigationButton {...shell} />}
-      <InstrumentHeader name={selected.name} symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
-      <div className="research-divider" />
-      <Select aria-label="Timeframe" wrapperClassName="research-timeframe" value={interval} disabled={!supported || switching}
-        options={selected.timeframes.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))}
-        onChange={event => void chooseInterval(event.target.value)} />
+      <div className="tv-symbol-group">
+        <InstrumentHeader name={selected.name} symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
+      </div>
+      <div className="tv-segment" role="group" aria-label="Timeframe">
+        {pillFrames.map(frame => <button type="button" key={frame.id} className="tv-segment-item" aria-pressed={frame.id === interval}
+          disabled={!supported || switching} onClick={() => void chooseInterval(frame.id)}>{tvInterval(frame.id)}</button>)}
+        {moreFrames.length > 0 && <Select aria-label="More timeframes" wrapperClassName="research-timeframe" value={moreFrames.some(frame => frame.id === interval) ? interval : ''}
+          disabled={!supported || switching}
+          options={[{ value: '', label: '…' }, ...moreFrames.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))]}
+          onChange={event => { if (event.target.value) void chooseInterval(event.target.value); }} />}
+      </div>
       <Select aria-label="Chart type" wrapperClassName="research-chart-type" menuMinWidth={130} value={chartType ?? 'candlestick'}
         options={CHART_DISPLAY_TYPES.map(({ id, label }) => ({ value: id, label }))}
         onChange={event => chartPreference({ chartType: event.target.value as ChartDisplayType })} />
@@ -353,6 +363,7 @@ export function SuperViewPage() {
       <DrawingRail model={drawing} />
       {selected.symbol && <ResearchChart ref={controls} source={source} contextKey={viewKey} viewKey={viewKey + (session ? '.replay' : '')}
         instrument={selected.symbol ? [compactTimeframe(interval), selected.exchange].filter(Boolean).join(' · ') : ''}
+        title={selected.name ?? undefined} symbol={selected.symbol ?? undefined}
         timeframe={interval} market={market} exchange={selected.exchange} grid={preferences.grid !== false} timezone={clockZone}
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
         chartType={chartType} onDrawingSurface={setDrawingSurface}
@@ -415,6 +426,7 @@ export function SuperViewPage() {
         {!selecting && <button type="button" onClick={dateDialog} disabled={!source.candles.length}>Go to date</button>}
         {!selecting && <button type="button" onClick={() => controls.current?.fit()} disabled={!source.candles.length}>Fit</button>}
         <span>{clockZone}</span>
+        <ZoneClock zone={clockZone} />
         {!session && !selecting && supported && <span className="research-freshness" tabIndex={0}>
           {live.marketStatus === 'closed' ? 'Market closed' : live.freshness.replaceAll('_', ' ')}
         </span>}
@@ -468,6 +480,22 @@ export function SuperViewPage() {
       </div>
     </Dialog>}
   </section>;
+}
+
+/** TradingView shows the current exchange/UTC clock in the bottom-right corner. */
+function ZoneClock({ zone }: { zone: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  let text: string;
+  try {
+    text = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now);
+  } catch {
+    return null;
+  }
+  return <span className="tv-clock" aria-label={'Current time in ' + zone}>{text}</span>;
 }
 
 function Tool({ label, icon, active, disabled, onClick }: {

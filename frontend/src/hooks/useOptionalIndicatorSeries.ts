@@ -7,7 +7,7 @@ import type { ReconciledCandle } from '../components/charts/candleReconcile';
 import { indicatorCatalog, studyIds, type CatalogEntries, type StudyId } from '../indicators/indicatorCatalog';
 import { createOptionalStudy, type StudyPoint } from '../indicators/optionalStudies';
 import type { Settings } from '../indicators/preferences';
-import tokens from '../styles/tokens.json';
+import { tokens } from '../styles/theme';
 import type { Market } from '../types/api';
 
 export interface OptionalIndicatorChartOptions {

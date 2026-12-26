@@ -9,7 +9,7 @@ import { Notice } from '../common/States';
 import { Stat } from '../common/Stat';
 import { TimeSeriesChart } from '../charts/TimeSeriesChart';
 import { BacktestDisclosure } from './BacktestDisclosure';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 
 const ExperimentTrades = lazy(() => import('./ExperimentTrades').then(module => ({ default: module.ExperimentTrades })));
 const ExperimentStatistics = lazy(() => import('./ExperimentStatistics').then(module => ({ default: module.ExperimentStatistics })));

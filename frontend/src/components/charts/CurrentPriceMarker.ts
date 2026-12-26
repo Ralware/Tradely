@@ -3,12 +3,13 @@ import {
   type IPrimitivePaneView, type SeriesAttachedParameter,
 } from 'lightweight-charts';
 import type { Candle } from '../../types/api';
-import tokens from '../../styles/tokens.json';
+import { dynamicPointColors } from './chartTheme';
 import { countdownClose, formatRemaining, remainingAt } from './CandleCountdown';
 import type { ReconciledCandle } from './candleReconcile';
 import { candleColor } from './chartSeriesSync';
 
-export const candlePalette = { up: tokens.chart.candleUp, down: tokens.chart.candleDown, neutral: tokens.chart.candleNeutral };
+/** Candle/volume colors that read the active theme on each access (spreadable). */
+export const candlePalette = dynamicPointColors();
 
 export type CurrentPrice = {
   candle: ReconciledCandle | null;
@@ -97,7 +98,7 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
       if (price !== previous?.price || color !== previous.color || !this.line) {
         const style = { price, color, axisLabelColor: color, axisLabelTextColor: foreground };
         if (this.line) this.line.applyOptions(style);
-        else this.line = this.series.createPriceLine({ ...style, lineWidth: 1, lineStyle: LineStyle.Dashed, title: '' });
+        else this.line = this.series.createPriceLine({ ...style, lineWidth: 1, lineStyle: LineStyle.Dotted, title: '' });
       }
     }
     this.close = value.mode === 'live' && Number.isFinite(value.clockOffset)

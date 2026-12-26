@@ -3,7 +3,7 @@ import type { SeriesMarker, Time } from 'lightweight-charts';
 import type { BacktestTrade, Candle, Transaction } from '../../types/api';
 import { backtestService } from '../../services/backtestService';
 import { formatNumber } from '../../utils/format';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 import { Button } from '../common/Button';
 import { Notice } from '../common/States';
 

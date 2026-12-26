@@ -4,16 +4,16 @@
 
 @layer base {
   :root {
-    --surface-ambient: theme('colors.terminal.bg');
-    --surface-highlight: theme('colors.terminal.surface2');
-    --surface-selected: theme('colors.terminal.selected');
-    --shadow-panel: theme('boxShadow.panel');
-    --shadow-overlay: theme('boxShadow.overlay');
-    --radius-panel: theme('borderRadius.panel');
-    --radius-metric: theme('borderRadius.metric');
-    --radius-card: theme('borderRadius.card');
-    --radius-control: theme('borderRadius.control');
-    --radius-chart: theme('borderRadius.chart');
+    --surface-ambient: var(--c-bg);
+    --surface-highlight: var(--c-surface2);
+    --surface-selected: var(--c-selected);
+    --shadow-panel: none;
+    --shadow-overlay: var(--shadow-overlay);
+    --radius-panel: var(--r-panel);
+    --radius-metric: var(--r-metric);
+    --radius-card: var(--r-card);
+    --radius-control: var(--r-control);
+    --radius-chart: var(--r-chart);
     --motion-instant: 0ms;
     --motion-fast: 120ms;
     --motion-standard: 150ms;
@@ -25,31 +25,31 @@
     --ease-exit: cubic-bezier(.4, 0, 1, 1);
     --ease-continuous: linear;
   }
-  html { color-scheme: dark; background: theme('colors.terminal.bg'); }
+  html { background: var(--c-bg); }
   html, body, #root { height: 100%; }
-  body { @apply overflow-hidden bg-terminal-bg font-sans text-terminal-text antialiased; min-width: 320px; }
+  body { @apply overflow-hidden bg-terminal-bg font-sans text-terminal-text antialiased; min-width: 320px; font-size: 13px; }
   button, input, textarea, select { font: inherit; }
   button:not(:disabled), [role="button"], a { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   :disabled { cursor: not-allowed; opacity: .6; }
-  :focus-visible { outline: 2px solid theme('colors.terminal.accent'); outline-offset: 2px; }
-  ::selection { background: theme('colors.terminal.borderActive'); color: theme('colors.terminal.text'); }
-  * { scrollbar-width: thin; scrollbar-color: theme('colors.terminal.borderStrong') theme('colors.terminal.bg'); }
+  :focus-visible { outline: 2px solid var(--c-focus); outline-offset: 1px; }
+  ::selection { background: var(--c-border-active); color: var(--c-text); }
+  * { scrollbar-width: thin; scrollbar-color: var(--c-border-strong) var(--c-bg); }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: theme('colors.terminal.bg'); }
-  ::-webkit-scrollbar-thumb { background: theme('colors.terminal.borderStrong'); border-radius: 6px; }
+  ::-webkit-scrollbar-track { background: var(--c-bg); }
+  ::-webkit-scrollbar-thumb { background: var(--c-border-strong); border-radius: 6px; }
   input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, textarea:-webkit-autofill {
-    -webkit-box-shadow: 0 0 0 1000px theme('colors.terminal.input') inset;
-    -webkit-text-fill-color: theme('colors.terminal.text'); caret-color: theme('colors.terminal.text');
+    -webkit-box-shadow: 0 0 0 1000px var(--c-input) inset;
+    -webkit-text-fill-color: var(--c-text); caret-color: var(--c-text);
   }
-  input, textarea { background-color: theme('colors.terminal.input'); border-radius: theme('borderRadius.DEFAULT'); }
+  input, textarea { background-color: var(--c-input); border-radius: var(--r-default); }
   input[type="number"] { appearance: textfield; }
   input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
   input[type="checkbox"], input[type="radio"] { @apply inline-grid h-3.5 w-3.5 shrink-0 appearance-none place-items-center border border-terminal-borderStrong bg-terminal-input align-middle; }
   input[type="checkbox"] { border-radius: 4px; }
   input[type="checkbox"]:checked, input[type="radio"]:checked { @apply border-terminal-accent bg-terminal-accent; }
-  input[type="checkbox"]:checked::before { content: ''; width: 7px; height: 4px; border-left: 2px solid theme('colors.terminal.accentInk'); border-bottom: 2px solid theme('colors.terminal.accentInk'); transform: translateY(-1px) rotate(-45deg); }
+  input[type="checkbox"]:checked::before { content: ''; width: 7px; height: 4px; border-left: 2px solid var(--c-accent-ink); border-bottom: 2px solid var(--c-accent-ink); transform: translateY(-1px) rotate(-45deg); }
   input[type="radio"] { border-radius: 50%; }
-  input[type="radio"]:checked::before { content: ''; width: 5px; height: 5px; background: theme('colors.terminal.accentInk'); border-radius: 50%; }
+  input[type="radio"]:checked::before { content: ''; width: 5px; height: 5px; background: var(--c-accent-ink); border-radius: 50%; }
   input[type="file"]::file-selector-button { @apply mr-2 rounded border border-terminal-border bg-terminal-panel px-2 py-1 text-terminal-text hover:bg-terminal-hover; }
   summary { list-style: none; }
   summary::-webkit-details-marker { display: none; }
@@ -58,7 +58,7 @@
 @layer components {
   .num { font-variant-numeric: lining-nums tabular-nums; }
   .panel-surface { @apply rounded-panel border border-terminal-border bg-terminal-panel shadow-panel; }
-  .primary-action { @apply border border-terminal-borderActive bg-terminal-surface2 text-terminal-text hover:bg-terminal-selected; }
+  .primary-action { @apply border border-terminal-accent bg-terminal-accent font-semibold text-terminal-accentInk hover:opacity-90; }
   .metric-surface { @apply rounded-metric border border-terminal-border bg-terminal-surface px-3.5 py-3; }
   .metric-label { @apply text-2xs font-semibold uppercase tracking-[0.08em] text-terminal-muted; }
   .metric-value { @apply text-lg font-semibold leading-tight tracking-tight; }
@@ -71,7 +71,7 @@
   .color-slider::-webkit-slider-thumb { @apply h-3 w-3 appearance-none rounded-full border-0 bg-terminal-accent; }
   .color-slider::-moz-range-thumb { @apply h-3 w-3 rounded-full border-0 bg-terminal-accent; }
   .modal-panel { @apply rounded-panel border border-terminal-borderStrong bg-terminal-surface2 text-terminal-text shadow-overlay; max-height: calc(100dvh - 2rem); }
-  .app-page { @apply h-full overflow-auto p-3 sm:p-4 xl:p-5; overscroll-behavior-y: contain; }
+  .app-page { @apply h-full overflow-auto p-2 sm:p-3; overscroll-behavior-y: contain; }
   .skip-link { @apply fixed left-2 top-2 z-[100] -translate-y-[160%] rounded border border-terminal-accent bg-terminal-panel px-3 py-2 text-xs font-semibold; }
   .skip-link:focus { transform: translateY(0); }
   .skeleton-block { @apply rounded-sm bg-terminal-hover; }
@@ -79,11 +79,11 @@
   .chart-toolbar { @apply grid min-w-0 items-center gap-x-3 gap-y-1.5 border-b border-terminal-border bg-terminal-panel px-3 py-2;
     grid-template-columns: minmax(0, 1fr); }
   .chart-title { min-height: 1rem; }
-  .chart-readout { @apply order-last flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap text-2xs text-white;
+  .chart-readout { @apply order-last flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap text-2xs text-terminal-text;
     min-height: 1.25rem; scrollbar-width: thin; }
   .chart-readout > *, .chart-ohlc > span { flex-shrink: 0; }
   .chart-ohlc > span { min-width: 9ch; }
-  .chart-plot { height: clamp(18rem, 58dvh, 30rem); border-radius: var(--radius-chart); background: theme('colors.chart.background'); }
+  .chart-plot { height: clamp(18rem, 58dvh, 30rem); border-radius: var(--radius-chart); background: var(--ch-background); }
   .chart-observation { scrollbar-width: none; }
   .chart-placeholder { @apply absolute inset-x-0 bottom-0 top-5 z-[2] grid place-items-center bg-chart-background px-4; }
   .chart-placeholder > * { width: min(100%, 23rem); }
@@ -96,6 +96,6 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: var(--motion-instant) !important; animation-iteration-count: 1 !important; transition-duration: var(--motion-instant) !important; transition-delay: var(--motion-instant) !important; }
 }
-.chart-transition-cover { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: theme('colors.chart.background');
+.chart-transition-cover { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: var(--ch-background);
   animation: chart-settle var(--motion-fast) var(--ease-enter) both; }
 @keyframes chart-settle { from { opacity: 0.15; } to { opacity: 0; } }

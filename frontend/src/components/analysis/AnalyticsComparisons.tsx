@@ -4,8 +4,9 @@ import { marketService } from '../../services/marketService';
 import { isDatasetIdentity } from '../../services/datasetIdentity';
 import type { CandlesResponse, Instrument } from '../../types/api';
 import { formatCompact, formatNumber } from '../../utils/format';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 import { InstrumentSearch } from '../instruments/InstrumentSearch';
+import { chartThemeOptions, subscribeChartTheme } from '../charts/chartTheme';
 import { Icon } from '../common/Icon';
 import { Select } from '../common/Select';
 import { dailyObservations, pairedCloses, percentChange, returnCorrelation } from './analysisHistory';
@@ -34,9 +35,10 @@ export function ComparisonPlot({ series, label, format = 'price' }: {
     const surface = container.current;
     if (!surface || !series.length) return;
     const chart = createChart(surface, {
+      ...chartThemeOptions('panel'),
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: tokens.chart.panel }, textColor: tokens.chart.axisText,
-        attributionLogo: true, fontFamily: tokens.fontFamily.sans.join(','), fontSize: 11 },
+        attributionLogo: true, fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif', fontSize: 11 },
       grid: { vertLines: { color: tokens.chart.grid }, horzLines: { color: tokens.chart.grid } },
       rightPriceScale: { borderColor: tokens.chart.border },
       timeScale: { borderColor: tokens.chart.border },
@@ -45,6 +47,7 @@ export function ComparisonPlot({ series, label, format = 'price' }: {
         horzLine: { color: tokens.chart.crosshair, style: LineStyle.LargeDashed, labelBackgroundColor: tokens.chart.tooltip },
       },
     });
+    const unsubscribe = subscribeChartTheme(chart, 'panel');
     series.forEach(({ name, rows }, index) => {
       const line = chart.addSeries(LineSeries, {
         color: COLORS[index % COLORS.length],
@@ -56,7 +59,10 @@ export function ComparisonPlot({ series, label, format = 'price' }: {
       line.setData(rows);
     });
     chart.timeScale().fitContent();
-    return () => chart.remove();
+    return () => {
+      unsubscribe();
+      chart.remove();
+    };
   }, [series, format]);
 
   return <div ref={container} className="analytics-compare-chart" role="img" aria-label={label} />;

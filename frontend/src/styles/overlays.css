@@ -32,7 +32,7 @@
 }
 
 .dialog-motion[open]::backdrop {
-  background-color: theme('colors.terminal.bg' / 72%);
+  background-color: rgb(var(--c-bg) / 72%);
   pointer-events: auto;
   transition-duration: var(--motion-standard);
   transition-timing-function: var(--ease-enter);

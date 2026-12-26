@@ -29,7 +29,9 @@ export type IconName =
   | 'link'
   | 'menu'
   | 'sidebar'
-  | 'news';
+  | 'news'
+  | 'sun'
+  | 'moon';
 
 const icons: Record<IconName, ReactNode> = {
   dashboard: <path d="M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h6v6h-6v-6Z" />,
@@ -118,6 +120,13 @@ const icons: Record<IconName, ReactNode> = {
       <path d="M7 16h6" />
     </>
   ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </>
+  ),
+  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
 };
 
 export function Icon({

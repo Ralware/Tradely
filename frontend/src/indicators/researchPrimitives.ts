@@ -2,7 +2,7 @@ import { lowerBound } from '../utils/timeIndex';
 import type {
   IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, UTCTimestamp,
 } from 'lightweight-charts';
-import tokens from '../styles/tokens.json';
+import { tokens } from '../styles/theme';
 import type { Settings } from './preferences';
 import type { SqueezePoint } from './squeezeMomentum';
 import type { SuperTrendPoint } from './supertrend';

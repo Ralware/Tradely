@@ -118,3 +118,8 @@ export function exchangeForMarket(market: Market): string {
   if (market === 'global') return 'NASDAQ';
   return 'NSE';
 }
+
+/** TradingView-style interval label: minutes and hours stay lowercase (1m, 1h), day/week/month uppercase (1D, 1W, 1M). */
+export function tvInterval(id: string): string {
+  return /^\d+[mh]$/.test(id) ? id : compactTimeframe(id);
+}

@@ -3,7 +3,7 @@ import {
   type BarData, type CandlestickData, type HistogramData, type IChartApi,
   type ISeriesApi, type PriceFormat, type SingleValueData, type UTCTimestamp,
 } from 'lightweight-charts';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 import { candlePoint, volumePoint, type CandlePointColors, type ChartSyncState, type VolumeSeriesLike } from './chartSeriesSync';
 
 export const CHART_DISPLAY_TYPES = [
@@ -24,7 +24,10 @@ const hiddenCandle = (point: CandlePoint): CandlePoint => ({
 const toClose = (point: CandlePoint): SingleValueData<UTCTimestamp> => ({ time: point.time, value: point.close });
 const nativeOptions = { priceLineVisible: false, lastValueVisible: false } as const;
 const priceOptions = { ...nativeOptions, crosshairMarkerVisible: false, lineWidth: 2 } as const;
-const { seriesBlue, seriesUpFill, seriesDownFill } = tokens.chart;
+const seriesColors = () => {
+  const { seriesBlue, seriesUpFill, seriesDownFill } = tokens.chart;
+  return { seriesBlue, seriesUpFill, seriesDownFill };
+};
 
 interface AlternateSeries {
   setData(points: CandlePoint[]): void;
@@ -123,7 +126,7 @@ export class ChartDisplay {
     this.type = type;
     this.alternate = this.createAlternate(type);
     this.alternate?.setFormat(this.anchor.options().priceFormat);
-    this.chart.applyOptions({ leftPriceScale: { visible: type === 'volume', borderColor: tokens.colors.border } });
+    this.chart.applyOptions({ leftPriceScale: { visible: type === 'volume', borderColor: tokens.chart.border } });
     this.setVolumeOverlay(this.showVolume);
     if (data && (recolorAnchor || this.alternate)) {
       const points = data.candles.map(bar => candlePoint(bar, this.colors, data.trendColors?.get(bar.time)));
@@ -151,6 +154,7 @@ export class ChartDisplay {
 
   private createAlternate(type: ChartDisplayType): AlternateSeries | undefined {
     const chart = this.chart;
+    const { seriesBlue, seriesUpFill, seriesDownFill } = seriesColors();
     switch (type) {
       case 'bar':
         return projectSeries(chart, chart.addSeries(BarSeries, { ...nativeOptions,

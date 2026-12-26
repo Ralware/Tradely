@@ -7,6 +7,7 @@ import { Sidebar, TradelyMark, WorkspaceNavigation } from './Sidebar';
 import { readSidebarExpanded, saveSidebarExpanded } from './sidebarPreference';
 import { WorkspaceBoundary } from './WorkspaceBoundary';
 import { WorkspaceLoading } from './WorkspaceLoading';
+import { ThemeToggle } from './ThemeToggle';
 import { workspaces } from './workspaces';
 
 export interface ChartShellControls {
@@ -92,6 +93,9 @@ export function AppShell() {
           restoreAfterNavigation.current = pathname;
           closeDrawer();
         }} />
+        <div className="workstation-sidebar-footer">
+          <ThemeToggle />
+        </div>
       </Dialog>
       <TooltipLayer />
     </div>

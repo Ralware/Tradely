@@ -4,11 +4,10 @@ import { createSmcCalculator, supportsGapTimeframe } from '../../indicators/smc'
 import { createMlmaCalculator } from '../../indicators/mlma';
 import { preferencesPath, type Settings } from '../../indicators/preferences';
 import { apiRequest } from '../../services/api';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CandlestickSeries,
-  ColorType,
   CrosshairMode,
   HistogramSeries,
   LineSeries,
@@ -41,6 +40,8 @@ import type { RangeLevel } from '../analysis/PriceRangeDashboard';
 import { EmptyState } from '../common/States';
 import { Button } from '../common/Button';
 import { ChartDisplay, type ChartDisplayType } from './chartDisplay';
+import { chartThemeOptions, dynamicPointColors, subscribeChartTheme } from './chartTheme';
+import { useThemeMode } from '../../styles/theme';
 import './chartSurface.css';
 
 export interface OverlayToggles {
@@ -87,25 +88,26 @@ interface PriceChartProps {
 const NO_RANGE_LEVELS: RangeLevel[] = [];
 const NO_CANDLES: Candle[] = [];
 
-const CHART_COLORS = {
-  background: tokens.chart.background,
-  border: tokens.chart.border,
-  grid: tokens.chart.grid,
-  text: tokens.chart.axisText,
-  priceReference: tokens.chart.seriesBlue,
-  candleUp: tokens.chart.candleUp,
-  candleDown: tokens.chart.candleDown,
-  candleNeutral: tokens.chart.candleNeutral,
-} as const;
+// These read the active theme palette on every access, so theme switches need
+// only a data re-sync (below), not a chart re-creation.
+const CHART_COLORS: Record<'background' | 'border' | 'grid' | 'text' | 'priceReference' | 'candleUp' | 'candleDown' | 'candleNeutral', string> = new Proxy({} as never, {
+  get: (_target, key: string) => {
+    const chart = tokens.chart;
+    switch (key) {
+      case 'background': return chart.background;
+      case 'border': return chart.border;
+      case 'grid': return chart.grid;
+      case 'text': return chart.axisText;
+      case 'priceReference': return chart.seriesBlue;
+      case 'candleUp': return chart.candleUp;
+      case 'candleDown': return chart.candleDown;
+      case 'candleNeutral': return chart.candleNeutral;
+      default: return undefined;
+    }
+  },
+});
 
-const CHART_POINT_COLORS: CandlePointColors = {
-  up: CHART_COLORS.candleUp,
-  down: CHART_COLORS.candleDown,
-  neutral: CHART_COLORS.candleNeutral,
-  volumeUp: 'rgba(38, 139, 255, 0.28)',
-  volumeDown: 'rgba(242, 242, 242, 0.28)',
-  volumeNeutral: 'rgba(146, 146, 146, 0.28)',
-};
+const CHART_POINT_COLORS: CandlePointColors = dynamicPointColors();
 
 const overlayGroups: Array<{
   key: keyof OverlayToggles;
@@ -241,6 +243,9 @@ export function PriceChart({
 }: PriceChartProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // Theme switches re-color the existing chart and re-sync the in-memory
+  // dataset; they never remount the chart or reset zoom/drawings.
+  const themeMode = useThemeMode();
   const primitive = useRef<IndicatorPrimitive | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -301,6 +306,12 @@ export function PriceChart({
     const cached = getCachedLiveCandles(chartIdentity);
     setCachedLiveState(cached ? { key: chartIdentity, entries: cached } : null);
   }, [chartIdentity]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return undefined;
+    return subscribeChartTheme(chart);
+  }, []);
 
   const cachedLive = useMemo(
     () => (cachedLiveState?.key === chartIdentity ? cachedLiveState.entries : []),
@@ -436,20 +447,17 @@ export function PriceChart({
     let height = Math.max(1, element.clientHeight);
     const ranges = rangeLines.current;
     const overlays = overlaySeriesRef.current;
+    const themed = chartThemeOptions();
     const chart: IChartApi = createChart(element, {
       width,
       height,
       layout: {
-        background: { type: ColorType.Solid, color: CHART_COLORS.background },
-        textColor: CHART_COLORS.text,
+        ...themed.layout,
         fontSize: 11,
-        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
         attributionLogo: true,
       },
-      grid: {
-        vertLines: { color: CHART_COLORS.grid },
-        horzLines: { color: CHART_COLORS.grid },
-      },
+      grid: themed.grid,
       rightPriceScale: { borderColor: CHART_COLORS.border, scaleMargins: { top: 0.08, bottom: 0.08 } },
       localization: {
         timeFormatter: localTimeLabel,
@@ -702,7 +710,8 @@ export function PriceChart({
     } finally {
       changingSeries.current = false;
     }
-  }, [cancelTransition, chartCandles, chartIdentity, instrumentId, timeframe, symbol, smcResult]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- themeMode re-syncs data colors only
+  }, [cancelTransition, chartCandles, chartIdentity, instrumentId, timeframe, symbol, smcResult, themeMode]);
 
   useLayoutEffect(() => {
     if (rangeDays === undefined) { appliedRange.current = null; return; }

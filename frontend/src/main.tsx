@@ -4,10 +4,21 @@ import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { SelectedInstrumentProvider } from './contexts/SelectedInstrumentContext';
 import { portfolioService } from './services/portfolioService';
+import { readStoredTheme, setThemeMode } from './styles/theme';
+import './styles/theme.css';
 import './styles/index.css';
 import './styles/workstation.css';
 import './styles/overlays.css';
 import './styles/symbol-selector.css';
+
+// The inline <head> script already applied the stored theme before paint;
+// re-applying here keeps <meta name="theme-color"> and other tabs in sync.
+setThemeMode(readStoredTheme());
+window.addEventListener('storage', (event) => {
+  if (event.key === 'tradely.theme' && (event.newValue === 'dark' || event.newValue === 'light')) {
+    setThemeMode(event.newValue);
+  }
+});
 
 // Hydration runs outside route/component lifecycles and does not block app startup.
 const unsubscribeWarmup = portfolioService.subscribeWatchlist(() => {

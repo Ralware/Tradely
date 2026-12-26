@@ -3,7 +3,7 @@ import type { PointerEvent } from 'react';
 import { clamp } from '../../utils/format';
 import { EmptyState } from '../common/States';
 import { Button } from '../common/Button';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 
 export interface TimeSeriesPoint {
   timestamp: string;

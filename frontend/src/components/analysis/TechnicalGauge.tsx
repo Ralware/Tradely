@@ -1,5 +1,5 @@
 import type { TechnicalCounts } from '../../types/api';
-import tokens from '../../styles/tokens.json';
+import { tokens } from '../../styles/theme';
 import { cn } from '../../utils/format';
 import { TechnicalDistribution } from './TechnicalDistribution';
 

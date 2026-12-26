@@ -2,6 +2,7 @@ import type { CSSProperties, MouseEvent } from 'react';
 import { Link, NavLink, matchPath, useLocation } from 'react-router-dom';
 import logo from '../../../logo.png';
 import { Icon } from '../common/Icon';
+import { ThemeToggle } from './ThemeToggle';
 import { workspaces } from './workspaces';
 
 export function TradelyMark() {
@@ -46,6 +47,7 @@ export function Sidebar({ expanded, onToggle }: { expanded: boolean; onToggle: (
       </Link>
       <WorkspaceNavigation collapsed={!expanded} />
       <div className="workstation-sidebar-footer">
+        <ThemeToggle collapsed={!expanded} />
         <button type="button" className="workstation-nav-link workstation-sidebar-toggle" onClick={onToggle}
           aria-expanded={expanded} aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
           data-tooltip={expanded ? undefined : 'Expand sidebar'} data-tooltip-side="right">
