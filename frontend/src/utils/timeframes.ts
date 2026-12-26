@@ -119,7 +119,10 @@ export function exchangeForMarket(market: Market): string {
   return 'NSE';
 }
 
-/** TradingView-style interval label: minutes and hours stay lowercase (1m, 1h), day/week/month uppercase (1D, 1W, 1M). */
+/** TradingView chart toolbar interval labels: 1m 15m 1h 2h 4h D W M. */
 export function tvInterval(id: string): string {
-  return /^\d+[mh]$/.test(id) ? id : compactTimeframe(id);
+  if (id === '1d') return 'D';
+  if (id === '1wk') return 'W';
+  if (id === '1mo') return 'M';
+  return compactTimeframe(id);
 }

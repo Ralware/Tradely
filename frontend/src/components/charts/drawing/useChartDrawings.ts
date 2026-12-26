@@ -45,7 +45,8 @@ export function useChartDrawings({
   const [tool, setTool] = useState<DrawingTool>('crosshair');
   const [magnet, setMagnet] = useState(false);
   const [show, setShow] = useState(true);
-  const [open, setOpen] = useState(false);
+  // TradingView always shows the drawing rail in the chart workspace.
+  const [open, setOpen] = useState(true);
   const [review, setReview] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [context, setContext] = useState<{ x: number; y: number }>();

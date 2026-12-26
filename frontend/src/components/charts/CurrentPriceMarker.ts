@@ -3,6 +3,7 @@ import {
   type IPrimitivePaneView, type SeriesAttachedParameter,
 } from 'lightweight-charts';
 import type { Candle } from '../../types/api';
+import { tokens } from '../../styles/theme';
 import { dynamicPointColors } from './chartTheme';
 import { countdownClose, formatRemaining, remainingAt } from './CandleCountdown';
 import type { ReconciledCandle } from './candleReconcile';
@@ -51,9 +52,10 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
           context.save();
           context.font = '11px monospace';
           const width = context.measureText(this.text).width + 10;
-          context.fillStyle = state.color;
+          // TradingView shows the candle countdown in a neutral box, not in the candle color.
+          context.fillStyle = tokens.colors.surface2;
           context.fillRect(mediaSize.width - width, center - height / 2, width, height);
-          context.fillStyle = state.foreground;
+          context.fillStyle = tokens.colors.text;
           context.textBaseline = 'middle';
           context.textAlign = 'right';
           context.fillText(this.text, mediaSize.width - 5, center);
@@ -96,7 +98,8 @@ export class CurrentPriceMarker implements ISeriesPrimitive {
       const foreground = markerForeground(color);
       this.state = { price, color, foreground };
       if (price !== previous?.price || color !== previous.color || !this.line) {
-        const style = { price, color, axisLabelColor: color, axisLabelTextColor: foreground };
+        // TradingView paints the last-price scale label in the accent blue regardless of candle direction.
+        const style = { price, color, axisLabelColor: tokens.colors.accent, axisLabelTextColor: markerForeground(tokens.colors.accent) };
         if (this.line) this.line.applyOptions(style);
         else this.line = this.series.createPriceLine({ ...style, lineWidth: 1, lineStyle: LineStyle.Dotted, title: '' });
       }

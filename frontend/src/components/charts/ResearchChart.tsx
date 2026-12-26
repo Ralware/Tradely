@@ -13,7 +13,7 @@ import { supportsGapTimeframe } from '../../indicators/periods';
 import type { SqueezePoint } from '../../indicators/squeezeMomentum';
 import { minMoveFromMetadata, pricePrecisionFor } from '../../utils/precision';
 import { formatNumber } from '../../utils/format';
-import { isIntradayInterval } from '../../utils/timeframes';
+import { isIntradayInterval, tvInterval } from '../../utils/timeframes';
 import { tokens } from '../../styles/theme';
 import { CurrentPriceMarker } from './CurrentPriceMarker';
 import { dynamicPointColors, subscribeChartTheme } from './chartTheme';
@@ -521,7 +521,8 @@ export function ResearchChart({
       <div className="tv-legend-line tv-legend-title">
         {symbol && <span className="tv-legend-badge" aria-hidden="true" style={{ background: legendBadgeColor(symbol) }}>{symbol.trim().slice(0, 1).toUpperCase()}</span>}
         {instrument && <span className="research-context">{title ?? instrument}</span>}
-        {title && instrument && <span className="tv-legend-meta">· {instrument}</span>}
+        {title && <span className="tv-legend-meta">· {tvInterval(timeframe)}</span>}
+        {exchange && <span className="tv-legend-meta">· {exchange}</span>}
         {latest && <span className={'tv-legend-status ' + liveStatus.tone} title={liveStatus.title}>
           <span className="tv-legend-dot" aria-hidden="true" />{liveStatus.label}</span>}
       </div>
@@ -590,7 +591,7 @@ export function legendStatus(source: ResearchSource): { label: string; title: st
   if (source.mode === 'replay') return { label: 'Replay', title: 'Historical replay data', tone: 'tv-muted' };
   if (source.marketStatus === 'closed') return { label: 'Market closed', title: 'The market is closed; showing the last completed session.', tone: 'tv-muted' };
   if (source.forming) return { label: 'Live', title: 'The newest bar is forming from live quotes.', tone: 'tv-live' };
-  return { label: 'Indicative data', title: 'Only completed bars are shown; the forming bar has not arrived yet.', tone: 'tv-live' };
+  return { label: 'Indicative data', title: 'Only completed bars are shown; the forming bar has not arrived yet.', tone: '' };
 }
 
 /** Stable, theme-independent badge colour for the legend icon (TradingView shows the coin/exchange logo). */

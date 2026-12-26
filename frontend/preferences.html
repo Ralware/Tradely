@@ -4,16 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Browser backup · Tradely</title>
-  <script>
-    (function () {
-      var mode = 'dark';
-      try {
-        var stored = window.localStorage.getItem('tradely.theme');
-        if (stored === 'light' || stored === 'dark') mode = stored;
-      } catch (error) { /* storage blocked: dark default */ }
-      document.documentElement.dataset.theme = mode;
-    })();
-  </script>
+    <!-- Same-origin external file so the production CSP (script-src 'self') allows it. -->
+    <script src="/theme-boot.js"></script>
   <style>
     body { color: #d1d4dc; background: #131722; max-width: 38rem;
            margin: 8vh auto; padding: 1.5rem; font: 1rem/1.6 system-ui, sans-serif; }

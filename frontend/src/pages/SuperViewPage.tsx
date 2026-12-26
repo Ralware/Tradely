@@ -35,7 +35,7 @@ import { exchangeClock } from '../indicators/periods';
 import '../styles/superview.css';
 
 const day = 86_400_000;
-const ranges = [['1D', 1], ['5D', 5], ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365], ['5Y', 1825], ['ALL', 0]] as const;
+const ranges = [['1D', 1], ['5D', 5], ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365], ['5Y', 1825], ['All', 0]] as const;
 /** TradingView shows these intervals as one-click pills; the rest stay in the dropdown. */
 const TIMEFRAME_PILLS = ['1m', '15m', '1h', '2h', '4h', '1d', '1wk', '1mo'];
 const empty: ReconciledCandle[] = [];
@@ -332,6 +332,7 @@ export function SuperViewPage() {
       <div className="tv-symbol-group">
         <InstrumentHeader name={selected.name} symbol={selected.symbol} onSelect={item => navigateSymbol(item.instrument_id)} />
       </div>
+      <span className="tv-toolbar-divider" aria-hidden="true" />
       <div className="tv-segment" role="group" aria-label="Timeframe">
         {pillFrames.map(frame => <button type="button" key={frame.id} className="tv-segment-item" aria-pressed={frame.id === interval}
           disabled={!supported || switching} onClick={() => void chooseInterval(frame.id)}>{tvInterval(frame.id)}</button>)}
@@ -340,9 +341,11 @@ export function SuperViewPage() {
           options={[{ value: '', label: '…' }, ...moreFrames.map(frame => ({ value: frame.id, label: compactTimeframe(frame.id) }))]}
           onChange={event => { if (event.target.value) void chooseInterval(event.target.value); }} />}
       </div>
+      <span className="tv-toolbar-divider" aria-hidden="true" />
       <Select aria-label="Chart type" wrapperClassName="research-chart-type" menuMinWidth={130} value={chartType ?? 'candlestick'}
         options={CHART_DISPLAY_TYPES.map(({ id, label }) => ({ value: id, label }))}
         onChange={event => chartPreference({ chartType: event.target.value as ChartDisplayType })} />
+      <span className="tv-toolbar-divider" aria-hidden="true" />
       <Tool label="Indicators" icon="chart" onClick={() => {
         if (session) dispatch({ type: 'pause' });
         setModal('indicators');
@@ -350,6 +353,7 @@ export function SuperViewPage() {
       <Tool label="Replay" active={Boolean(selecting || session)} icon="replay" disabled={!session && !selecting && live.replayGate.kind !== 'ready'}
         onClick={() => session || selecting ? exitReplay() : chooseReplay()} />
       <div className="research-actions">
+        <span className="tv-toolbar-divider" aria-hidden="true" />
         <Tool label="Drawings" icon="trendingUp" active={drawing.open} onClick={() => {
           if (drawing.open) drawing.choose('crosshair');
           drawing.setOpen(!drawing.open);

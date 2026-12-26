@@ -18,7 +18,9 @@ export default defineConfig({
     name: 'tradely-public-files',
     buildStart() {
       const allowed = new Set(['manus-routes.json', 'licenses/lightweight-charts-LICENSE.txt',
-        'licenses/lightweight-charts-NOTICE.txt']);
+        'licenses/lightweight-charts-NOTICE.txt',
+        // Pre-paint theme bootstrap; kept external so the production CSP (script-src 'self') allows it.
+        'theme-boot.js']);
       const root = resolve(dirname(fileURLToPath(import.meta.url)), 'public');
       if (lstatSync(root).isSymbolicLink()) this.error('Linked public directory');
       for (const entry of readdirSync(root, { recursive: true, encoding: 'utf8' })) {

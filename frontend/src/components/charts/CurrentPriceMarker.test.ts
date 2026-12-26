@@ -1,3 +1,4 @@
+import { tokens } from '../../styles/theme';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SeriesAttachedParameter } from 'lightweight-charts';
 import { CurrentPriceMarker, candlePalette } from './CurrentPriceMarker';
@@ -21,12 +22,12 @@ describe('native current-price marker', () => {
     const marker = new CurrentPriceMarker();
     marker.attached({ series, requestUpdate: vi.fn() } as unknown as SeriesAttachedParameter);
     marker.set({ mode: 'replay', candle: bar });
-    expect(series.createPriceLine).toHaveBeenCalledWith(expect.objectContaining({ price: 11, color: candlePalette.up, axisLabelColor: candlePalette.up }));
+    expect(series.createPriceLine).toHaveBeenCalledWith(expect.objectContaining({ price: 11, color: candlePalette.up, axisLabelColor: tokens.colors.accent }));
     for (const close of [9, 10, 11, 11.12345678]) {
       const candle = { ...bar, close };
       marker.set({ mode: 'replay', candle });
       const point = candlePoint(candle, { ...candlePalette, volumeUp: '', volumeDown: '', volumeNeutral: '' });
-      expect(applyOptions).toHaveBeenLastCalledWith(expect.objectContaining({ price: close, color: point.color, axisLabelColor: point.color }));
+      expect(applyOptions).toHaveBeenLastCalledWith(expect.objectContaining({ price: close, color: point.color, axisLabelColor: tokens.colors.accent }));
     }
     marker.set({ mode: 'replay', candle: { ...bar, close: 9 }, color: '#123456ff' });
     expect(applyOptions).toHaveBeenLastCalledWith(expect.objectContaining({ color: '#123456', axisLabelTextColor: '#ffffff' }));

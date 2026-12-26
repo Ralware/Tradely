@@ -3,26 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#131722" />
-    <script>
-      // Apply the stored theme before first paint so no light/dark flash is possible.
-      (function () {
-        var mode = 'dark';
-        try {
-          var stored = window.localStorage.getItem('tradely.theme');
-          if (stored === 'light' || stored === 'dark') mode = stored;
-        } catch (error) { /* storage blocked: dark default */ }
-        var root = document.documentElement;
-        root.dataset.theme = mode;
-        root.style.colorScheme = mode;
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.content = mode === 'light' ? '#FFFFFF' : '#131722';
-      })();
-    </script>
+    <meta name="theme-color" content="#000000" />
+    <!-- Same-origin external file so the production CSP (script-src 'self') allows it. -->
+    <script src="/theme-boot.js"></script>
     <style>
       html,
       body {
-        background: #131722;
+        background: #000000;
       }
       html[data-theme='light'],
       html[data-theme='light'] body {
