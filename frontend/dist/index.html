@@ -1,14 +1,19 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#000000" />
+    <!-- Same-origin external file so the production CSP (script-src 'self') allows it. -->
+    <script src="/theme-boot.js"></script>
     <style>
       html,
       body {
         background: #000000;
-        color-scheme: dark;
+      }
+      html[data-theme='light'],
+      html[data-theme='light'] body {
+        background: #ffffff;
       }
     </style>
     <link rel="icon" type="image/png" href="/assets/logo-CT8xU8qi.png">
@@ -17,10 +22,10 @@
       content="Tradely — private, rule-based quantitative market analysis for Indian equities, international equities and crypto."
     />
     <title>Tradely</title>
-    <script type="module" crossorigin src="/assets/index-C3C-lJND.js"></script>
+    <script type="module" crossorigin src="/assets/index-Bfd_QINN.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/modulepreload-polyfill-B5Qt9EMX.js">
     <link rel="modulepreload" crossorigin href="/assets/react-DMeqcbpP.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-BMWlDWFn.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-G0h9SqEf.css">
   </head>
   <body>
     <div id="root"></div>
