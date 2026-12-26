@@ -18,6 +18,7 @@ import { directionLabel, positionActivity } from '../../utils/positionTerminolog
 import type { Candle, Transaction } from '../../types/api';
 import { parseTimestampToEpochSeconds } from '../charts/liveCandleUtils';
 import { EmptyState } from '../common/States';
+import { pricePrecisionFor } from '../../utils/precision';
 
 export function PositionChart({
   candles, transactions, marketPrice, height = 300, eventMarkers, historical = false,
@@ -41,6 +42,13 @@ export function PositionChart({
   const fitted = useRef(false);
   const hasCandles = candles.length !== 0;
   const themeMode = useThemeMode();
+  // Provider precision can be very fine for crypto execution values. Use a
+  // magnitude-aware presentation precision for the chart axis so large prices
+  // do not render labels such as 120000.00000000; stored candle values remain
+  // untouched and transaction calculations keep their provider precision.
+  const visualPrecision = pricePrecision == null ? null : pricePrecision > 4
+    ? Math.min(pricePrecision, pricePrecisionFor(candles.at(-1)?.close, null))
+    : pricePrecision;
 
   useEffect(() => {
     const element = containerRef.current;
@@ -70,8 +78,8 @@ export function PositionChart({
       upColor: tokens.chart.positionCandleUp, downColor: tokens.chart.positionCandleDown, borderVisible: true,
       borderUpColor: tokens.chart.positionCandleUp, borderDownColor: tokens.chart.candleDownBorder,
       wickUpColor: tokens.chart.positionCandleUp, wickDownColor: tokens.chart.candleDownBorder, priceLineVisible: false,
-      ...(pricePrecision == null ? {} : { priceFormat: {
-        type: 'price' as const, precision: pricePrecision, minMove: 10 ** -pricePrecision,
+      ...(visualPrecision == null ? {} : { priceFormat: {
+        type: 'price' as const, precision: visualPrecision, minMove: 10 ** -visualPrecision,
       } }),
     });
     chartRef.current = chart;
@@ -86,7 +94,7 @@ export function PositionChart({
       unsubscribeTheme();
       chart.remove();
     };
-  }, [hasCandles, intraday, pricePrecision]);
+  }, [hasCandles, intraday, visualPrecision]);
 
   const data = useMemo(() => candles.flatMap((candle) => {
       const seconds = parseTimestampToEpochSeconds(candle.timestamp);
@@ -109,7 +117,7 @@ export function PositionChart({
     if (range) scale.setVisibleRange(range);
     else if (data.length) scale.fitContent();
     fitted.current = data.length > 0;
-  }, [data, historical, intraday, pricePrecision]);  // data depends on themeMode
+  }, [data, historical, intraday, visualPrecision]);  // data depends on themeMode
 
   useEffect(() => {
     if (eventMarkers) {
