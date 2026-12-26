@@ -342,7 +342,7 @@ export function SuperViewPage() {
           onChange={event => { if (event.target.value) void chooseInterval(event.target.value); }} />}
       </div>
       <span className="tv-toolbar-divider" aria-hidden="true" />
-      <Select aria-label="Chart type" wrapperClassName="research-chart-type" menuMinWidth={130} value={chartType ?? 'candlestick'}
+      <Select aria-label="Chart type" wrapperClassName="research-chart-type" menuMinWidth={172} value={chartType ?? 'candlestick'}
         options={CHART_DISPLAY_TYPES.map(({ id, label }) => ({ value: id, label }))}
         onChange={event => chartPreference({ chartType: event.target.value as ChartDisplayType })} />
       <span className="tv-toolbar-divider" aria-hidden="true" />

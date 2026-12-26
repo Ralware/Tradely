@@ -232,9 +232,11 @@ export function TransactionForm({
           <span className="text-xs font-medium text-terminal-muted">{instrument?.currency ?? '—'}</span>
         </div>
       </Field>
-      <div className="grid grid-cols-2 gap-2">
-        <Input label="Fees" type="number" min={0} step="any" value={fees} onChange={(event) => setFees(event.target.value)} disabled={saving} />
-        <div className="flex items-end pb-2 text-xs text-terminal-muted">{instrument?.currency ?? '—'}</div>
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Input label="Fees" type="number" min={0} step="any" value={fees} onChange={(event) => setFees(event.target.value)} disabled={saving} />
+        </div>
+        <span className="pb-2 text-xs font-medium text-terminal-muted">{instrument?.currency ?? '—'}</span>
       </div>
       <Textarea label="Notes (Optional)" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="" disabled={saving} />
 

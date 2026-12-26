@@ -50,7 +50,7 @@ export function Button({
         <span className="button-spinner inline-block shrink-0" style={{ width: iconSize, height: iconSize }} aria-hidden="true" />
       ) : icon ? (
         <Icon name={icon} size={iconSize} className="shrink-0" />
-      ) : loading === false ? <span className="shrink-0" style={{ width: iconSize }} aria-hidden="true" /> : null}
+      ) : null}
       {children}
     </button>
   );
