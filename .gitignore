@@ -146,3 +146,8 @@ research/checkpoints/
 *.bz2
 *.msi
 *.dmg
+
+# Local redesign review captures (screenshots are never committed)
+/redesign_baseline/
+/redesign_baseline_light/
+/redesign_review/

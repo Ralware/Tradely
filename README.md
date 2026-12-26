@@ -507,6 +507,7 @@ uv run --no-sync python -m app.backup.cli restore PATH --dry-run
 | [Security and privacy](docs/SECURITY.md) | Local-first security and data handling |
 | [Third-party licenses](docs/THIRD_PARTY_LICENSES.md) | Attribution and licensing information |
 | [Project audit](docs/verification/PROJECT_AUDIT_2026_12_25.md) | Test results, fixes and remaining gaps |
+| [TradingView workstation overhaul](docs/overhaul/IMPLEMENTATION_REPORT.md) | TradingView-fidelity theme, layout, visual verification and performance report |
 
 ## Security, privacy, and limitations
 
