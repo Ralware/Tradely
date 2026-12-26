@@ -23,6 +23,7 @@ interface TimeSeriesChartProps {
   range: [number, number];
   onRangeChange: (value: [number, number]) => void;
   logarithmic?: boolean;
+  minFloor?: number;
 }
 
 function shortDate(timestamp: string | number, intraday: boolean): string {
@@ -39,7 +40,7 @@ function shortDate(timestamp: string | number, intraday: boolean): string {
 export function TimeSeriesChart({
   points,
   height = 220,
-  color = '#268bff',
+  color = tokens.chart.seriesBlue,
   baseline,
   valueFormatter = (value) => value.toFixed(2),
   ariaLabel = 'Time series chart',
@@ -49,6 +50,7 @@ export function TimeSeriesChart({
   range,
   onRangeChange,
   logarithmic = false,
+  minFloor,
 }: TimeSeriesChartProps) {
   const crosshairRef = useRef<SVGLineElement | null>(null);
   const markerRef = useRef<SVGCircleElement | null>(null);
@@ -90,7 +92,10 @@ export function TimeSeriesChart({
       lo -= 1;
     }
     const padding = (hi - lo) * 0.08;
-    const min = lo - padding;
+    const rawMin = lo - padding;
+    const min = !log
+      ? (minFloor !== undefined ? Math.max(minFloor, rawMin) : lo >= 0 ? Math.max(0, rawMin) : rawMin)
+      : rawMin;
     const max = hi + padding;
     const span = max - min || 1;
 
@@ -107,7 +112,7 @@ export function TimeSeriesChart({
     }));
 
     return { valid, line: line(valid), comparison: line(comparison), ticks, x, y, start, end };
-  }, [points, baseline, benchmark, range, logarithmic]);
+  }, [points, baseline, benchmark, range, logarithmic, minFloor]);
 
   useEffect(() => {
     function draw(time?: number) {
@@ -165,7 +170,7 @@ export function TimeSeriesChart({
     }
     frameRef.current = requestAnimationFrame(() => {
       const rect = element.getBoundingClientRect();
-      const plotWidth = Math.max(1, rect.width - 56);
+      const plotWidth = Math.max(1, rect.width - 64);
       const fraction = clamp((clientX - rect.left) / plotWidth, 0, 1);
       (cursor ?? tooltipRef.current)?.dispatchEvent(new CustomEvent('research-cursor', { detail: start + fraction * (end - start) }));
       frameRef.current = null;
@@ -197,7 +202,7 @@ export function TimeSeriesChart({
         onPointerMove={handleMove}
         onPointerLeave={handleLeave}
       >
-        <div className="absolute inset-y-0 left-0 right-14">
+        <div className="absolute inset-y-0 left-0 right-16">
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
@@ -268,7 +273,7 @@ export function TimeSeriesChart({
           </div>
         </div>
 
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-14">
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-16">
           {ticks.map((tick) => (
             <span
               key={tick.position}

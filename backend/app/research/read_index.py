@@ -71,11 +71,13 @@ def _connect(folder: Path) -> Iterator[sqlite3.Connection]:
 
 def _trade_rows(identity: str, trades: list[dict]) -> Iterator[tuple]:
     for ordinal, trade in enumerate(trades):
-        entry, exit_time = trade["entry_time"], trade["exit_time"]
-        pnl, direction, reason = trade["net_pnl"], trade["direction"], trade["exit_reason"]
-        yield (identity, ordinal, entry, exit_time, direction, "win" if pnl > 0 else "loss" if pnl < 0 else "even",
-               reason, pnl, trade["quantity"], trade.get("total_costs", 0),
-               " ".join((direction, entry[:10], exit_time[:10], reason)).casefold(), encode(trade))
+        entry, exit_time = trade.get("entry_time"), trade.get("exit_time")
+        pnl = trade.get("net_pnl") or 0
+        direction, reason = trade.get("direction") or "", trade.get("exit_reason") or ""
+        yield (identity, ordinal, entry or "", exit_time or "", direction,
+               "win" if pnl > 0 else "loss" if pnl < 0 else "even",
+               reason, pnl, trade.get("quantity") or 0, trade.get("total_costs", 0),
+               " ".join((direction, (entry or "")[:10], (exit_time or "")[:10], reason)).casefold(), encode(trade))
 
 
 def _manifest(db: sqlite3.Connection, folder: Path, identity: str, stamp: str) -> tuple:

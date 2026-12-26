@@ -71,6 +71,7 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
 }) {
   const [range, setRange] = useState<[number, number]>([0, 1]);
   const [scale, setScale] = useState<'currency' | 'return' | 'log'>('currency');
+  const [showBenchmark, setShowBenchmark] = useState(true);
   const { points, benchmark } = useMemo(() => {
     const value = (equity: number) => scale === 'return' ? 100 * (equity / result.initial_capital - 1) : equity;
     return {
@@ -122,11 +123,17 @@ export const BacktestResults = memo(function BacktestResults({ result, compariso
                   onClick={() => setScale(value)}>{label}</Button>
               )}
             </div>
+            {benchmark.length > 0 && (
+              <Button aria-pressed={showBenchmark} onClick={() => setShowBenchmark(value => !value)}>
+                Buy &amp; hold
+              </Button>
+            )}
           </div>
           <div className="backtest-chart-surface">
-            <TimeSeriesChart points={points} benchmark={benchmark.length ? benchmark : undefined}
+            <TimeSeriesChart points={points} benchmark={showBenchmark && benchmark.length ? benchmark : undefined}
               range={range} onRangeChange={setRange} logarithmic={scale === 'log'} intraday={result.interval?.endsWith('h')}
               height={260} color={tokens.colors.marketBlue} baseline={scale === 'return' ? 0 : result.initial_capital}
+              minFloor={scale === 'return' ? -100 : 0}
               valueFormatter={scale === 'return' ? value => formatPercent(value) : value => formatNumber(value, 2)}
               ariaLabel="Backtest Equity Curve" />
           </div>
