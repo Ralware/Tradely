@@ -1,0 +1,24 @@
+{
+    "routes": [
+        {
+            "path": "/",
+            "title": "Watchlist"
+        },
+        {
+            "path": "/superview",
+            "title": "SuperView"
+        },
+        {
+            "path": "/portfolio",
+            "title": "Portfolio"
+        },
+        {
+            "path": "/backtesting",
+            "title": "Backtesting"
+        },
+        {
+            "path": "/news",
+            "title": "News"
+        }
+    ]
+}

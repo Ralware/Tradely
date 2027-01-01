@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <link rel="stylesheet" href="/src/styles/index.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser backup · Tradely</title>
+
+</head>
+<body>
+<main>
+  <a href="/">Return to Tradely</a>
+  <h1>Browser backup</h1>
+  <p>Save drawings, alerts, chart settings, strategy presets and recent experiment references from this browser.
+     Keep the file private. Transactions and research datasets need separate backups.</p>
+  <button id="save">Download browser backup</button>
+  <h2>Restore missing settings</h2>
+  <p>Close other Tradely tabs first. Choose a trusted backup. Existing settings stay in place.</p>
+  <label for="file">Backup file</label><br>
+  <input type="file" id="file" accept=".private.json,application/json"><br>
+  <button id="restore" disabled>Restore missing settings</button>
+  <output id="status" role="status"></output>
+</main>
+<script type="module" src="/src/preferencesBackup.ts"></script>
+</body>
+</html>

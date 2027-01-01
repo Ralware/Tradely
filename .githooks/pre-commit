@@ -1,0 +1,18 @@
+#!/bin/sh
+# Reject financial backups, secrets and generated files before they are
+# committed. Install once with: git config core.hooksPath .githooks
+set -eu
+export PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1
+cd "$(git rev-parse --show-toplevel)"
+
+PYTHON=python
+if [ -x .venv/Scripts/python.exe ]; then
+    PYTHON=.venv/Scripts/python.exe
+elif [ -x .venv/bin/python ]; then
+    PYTHON=.venv/bin/python
+elif ! command -v "$PYTHON" >/dev/null 2>&1; then
+    PYTHON=python3
+fi
+
+"$PYTHON" scripts/check_backup_limits.py --staged
+"$PYTHON" scripts/check_secrets.py --staged

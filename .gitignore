@@ -1,0 +1,245 @@
+# Python environments, caches and package metadata
+.venv/
+.venv-broken*/
+/venv/
+/backend/venv/
+.venv-backup*/
+.venv-recovery*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend dependencies and launcher recovery
+node_modules/
+/frontend/dist/
+/frontend/coverage/
+node_modules-backup*/
+node_modules-recovery*/
+.tradely-dependency-state.json
+.tradely-startup.lock
+
+# Tests and local diagnostics
+.pytest_cache/
+.pytest-*/
+pytest-*.txt
+.coverage*
+coverage.xml
+htmlcov/
+*.log
+*.log.*
+tmp_*.py
+/.screenshots/
+/screenshots/
+/evidence/
+/visual-regression-output/
+playwright-report/
+test-results/
+*.orig
+*.old
+*.download
+
+# Local tools, editors and operating systems
+.work/
+.tmp.driveupload
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment files and credentials
+*.env
+*.env.*
+!.env.example
+.envrc
+.netrc
+.npmrc
+.pypirc
+credentials.json
+secrets.*
+*.local.json
+*.private.json
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+id_rsa
+id_ed25519
+
+# Private browser captures
+*.har
+cookies.txt
+Trading View Source Files/
+/TradingView UI Extraction/
+/TradingView Chart Capture/
+.auth/
+User Data/
+storage-state*.json
+storage_state*.json
+local-storage*.json
+local_storage*.json
+session-storage*.json
+session_storage*.json
+
+# Local databases, journals, financial backups and study outputs
+/data/*
+!/data/.gitkeep
+backups/
+local_backups/
+portable_backups/
+private_reports/
+portfolio_exports/
+*.experiments/
+*.studies/
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.*
+*.sqlite
+*.sqlite.*
+*.db.*
+*.sqlite[0-9]*
+*.research-bundle
+*.parquet
+*.feather
+*.jsonl
+research/results/
+research/checkpoints/
+*.sqlite-*
+*.db
+*.db-*
+*.db[0-9]*
+*.s3db*
+*.sl3*
+*.sql
+*.dump
+
+# Local research inputs, optimization runs and financial exports
+/research/data/
+/research/results/
+/research/optimization/**/checkpoints/
+/research/optimization/**/results/
+/research/**/*.csv
+/research/**/*.jsonl
+/research/**/*.parquet
+/exports/
+*transaction*.csv
+*transaction*.xlsx
+*transaction*.tsv
+*portfolio*.csv
+*portfolio*.xlsx
+*portfolio*.tsv
+*holding*.csv
+*holding*.xlsx
+*holding*.tsv
+*ledger*.csv
+*ledger*.xlsx
+*ledger*.tsv
+
+# Temporary files, archives and installers
+*.bak
+*.backup
+*.tmp
+*.part
+*.zip
+*.bundle
+*.7z
+*.rar
+*.tar
+*.tgz
+*.gz
+*.xz
+*.bz2
+*.msi
+*.dmg
+
+# Local redesign review captures (screenshots are never committed)
+/redesign_baseline/
+/redesign_baseline_light/
+/redesign_review/
+
+# Private profiles, browser exports and screenshots (including nested captures)
+screenshots/
+.screenshots/
+captures/
+browser-profile/
+browser-state/
+chrome-profile/
+.playwright/
+Default/
+Profile */
+Profiles/
+Local Storage/
+Session Storage/
+IndexedDB/
+Network/
+Sessions/
+Extension State/
+*_files/
+Cookies
+Cookies-*
+Login Data
+Login Data-*
+Web Data
+Web Data-*
+Preferences
+Local State
+History
+History-*
+logins.json
+cookies.json
+tokens.json
+auth.json
+session.json
+storageState*.json
+localStorage*.json
+sessionStorage*.json
+*.ldb
+*.jsonlz4
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.avif
+*.bmp
+*.webm
+*.mp4
+*.mht
+*.mhtml
+*.webarchive
+*.warc
+*.htm
+*.xhtml
+*.html
+!/frontend/index.html
+!/frontend/preferences.html
+
+# Exports, credentials and opaque containers
+*.csv
+*.tsv
+*.xls*
+*.ods
+*.ndjson
+*.zst
+*.bz2
+*.xz
+*.tgz
+*.crt
+*.cer
+*.der
+*.kdbx
+*.dmp
+*.bin
+*.exe
+*.dll
+*.pdf
+*.trace
+*.pcap*
+*.ipynb
+*.tsbuildinfo
+*.envrc
+.gitmodules

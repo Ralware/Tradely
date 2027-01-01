@@ -1,0 +1,202 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  secrets:
+    name: Secret and backup guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Scan the index
+        run: |
+          python scripts/check_secrets.py
+          python scripts/check_backup_limits.py
+      - name: Exercise the local hook
+        run: sh .githooks/pre-commit
+      - name: Scan every introduced revision
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          RANGE="$BASE_SHA..$HEAD_SHA"
+          if [[ "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            RANGE="$HEAD_SHA"
+          fi
+          python scripts/check_secrets.py --range "$RANGE"
+          python scripts/check_backup_limits.py --range "$RANGE"
+
+  backend:
+    name: Backend tests and lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.11.9"
+      - name: Install
+        id: install
+        run: uv sync --locked --python 3.12 --extra dev
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the SPA for FastAPI integration tests
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Verify exported launcher dependencies
+        shell: bash
+        run: |
+          uv export --locked --no-dev --no-emit-project --no-header --output-file requirements.txt
+          git diff --exit-code -- requirements.txt
+      - name: Verify generated indicator contract
+        if: runner.os == 'Linux'
+        run: |
+          uv run --no-sync python scripts/export_indicator_schema.py
+          git diff --exit-code -- frontend/src/indicators/indicatorSchema.generated.json
+      - name: Lint
+        run: uv run --no-sync ruff check backend scripts
+      - name: Check unsafe Python operations
+        run: uv run --no-sync ruff check backend/app --select S102,S307,S506,S602,S605,S113,S324
+      - name: Measure research workloads
+        if: runner.os == 'Linux'
+        run: uv run --no-sync python scripts/benchmark_research.py
+      - name: Check backend types
+        run: uv run --no-sync mypy
+      - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync pytest --basetemp=.pytest-ci-backend --cov --cov-branch --cov-fail-under=75 --cov-report=term --cov-report=xml
+      - name: Publish coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: coverage-${{ matrix.os }}
+          path: coverage.xml
+          if-no-files-found: ignore
+      - name: Dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --no-sync pip-audit --strict --disable-pip --require-hashes -r requirements.txt
+      - name: Check Unix launcher syntax
+        if: runner.os != 'Windows'
+        run: bash -n run.sh
+
+  frontend:
+    name: Frontend tests, types and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        id: install
+        run: npm ci
+      - name: Lint TypeScript and React
+        run: npm run lint -- --max-warnings=0
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+      - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+      - name: Verify production entry points and attribution
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          test -s dist/index.html && test -s dist/preferences.html
+          expected="$(mktemp -d)"
+          cp -R public/licenses/. "$expected/"
+          test -s node_modules/lucide-react/LICENSE
+          cp node_modules/lucide-react/LICENSE "$expected/lucide-react-LICENSE.txt"
+          diff -r "$expected" dist/licenses
+          cmp public/manus-routes.json dist/manus-routes.json
+          test -z "$(git ls-files -- dist)"
+      - name: Dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm audit --audit-level=high
+
+  startup:
+    name: Launcher installation and recovery
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: '3.12' }
+          - { os: macos-latest, python: '3.12' }
+          - { os: ubuntu-latest, python: '3.12' }
+          - { os: ubuntu-latest, python: '3.11' }
+          - { os: ubuntu-latest, python: '3.13' }
+          - { os: ubuntu-latest, python: '3.14' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+      - name: Fresh install, corrupt RECORD, recover, and reuse
+        run: python scripts/verify_startup_recovery.py --python-version ${{ matrix.python }}
+
+  browser:
+    name: Browser journeys
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.11.9"
+      - run: uv sync --locked --python 3.12 --extra dev --extra browser
+      - run: uv run --no-sync playwright install --with-deps chromium
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: uv run --no-sync pytest frontend/tests/browser --basetemp=.pytest-ci-browser

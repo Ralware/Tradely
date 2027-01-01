@@ -1,0 +1,39 @@
+* text=auto
+run.sh text eol=lf
+.githooks/* text eol=lf
+frontend/index.html text eol=lf
+frontend/public/licenses/*.txt text eol=lf
+frontend/public/manus-routes.json text eol=lf
+frontend/preferences.html text eol=lf
+requirements.txt text eol=lf
+
+*.gz binary
+*.sqlite3 binary
+*.sqlite3-wal binary
+*.sqlite3-shm binary
+
+# Do not render private exports in local text diffs if a path is force-added.
+*.env -diff
+*.env.* -diff
+.env.example diff
+*.har -diff
+*.mhtml -diff
+*.mht -diff
+*.db binary
+*.sqlite binary
+Cookies binary
+"Login Data" binary
+storage-state*.json -diff
+cookies.json -diff
+
+*.py text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.pem -diff
+*.key -diff
+*.csv -diff
+*.tsv -diff
+*.xlsx binary
+*.zip binary

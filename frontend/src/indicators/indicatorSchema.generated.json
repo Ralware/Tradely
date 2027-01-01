@@ -1,0 +1,1208 @@
+{
+  "version": 1,
+  "fields": {
+    "smc": [
+      {
+        "key": "mode",
+        "label": "Mode",
+        "default": "Historical",
+        "group": "Smart Money Concepts",
+        "type": "select",
+        "options": [
+          "Historical",
+          "Present"
+        ]
+      },
+      {
+        "key": "style",
+        "label": "Style",
+        "default": "Colored",
+        "group": "Smart Money Concepts",
+        "type": "select",
+        "options": [
+          "Colored",
+          "Monochrome"
+        ]
+      },
+      {
+        "key": "candles",
+        "label": "Color Candles",
+        "default": false,
+        "group": "Smart Money Concepts",
+        "type": "boolean"
+      },
+      {
+        "key": "internal",
+        "label": "Show Internal Structure",
+        "default": true,
+        "group": "Real Time Internal Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "internalBull",
+        "label": "Bullish Structure",
+        "default": "All",
+        "group": "Real Time Internal Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "internalBullColor",
+        "label": "Bullish Structure Color",
+        "default": "#089981ff",
+        "group": "Real Time Internal Structure",
+        "type": "color"
+      },
+      {
+        "key": "internalBear",
+        "label": "Bearish Structure",
+        "default": "All",
+        "group": "Real Time Internal Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "internalBearColor",
+        "label": "Bearish Structure Color",
+        "default": "#f23645ff",
+        "group": "Real Time Internal Structure",
+        "type": "color"
+      },
+      {
+        "key": "internalSize",
+        "label": "Internal Label Size",
+        "default": "Tiny",
+        "group": "Real Time Internal Structure",
+        "type": "select",
+        "options": [
+          "Tiny",
+          "Small",
+          "Normal"
+        ]
+      },
+      {
+        "key": "confluence",
+        "label": "Confluence Filter",
+        "default": false,
+        "group": "Real Time Internal Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "swing",
+        "label": "Show Swing Structure",
+        "default": true,
+        "group": "Real Time Swing Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "swingBull",
+        "label": "Bullish Structure",
+        "default": "All",
+        "group": "Real Time Swing Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "swingBullColor",
+        "label": "Bullish Structure Color",
+        "default": "#089981ff",
+        "group": "Real Time Swing Structure",
+        "type": "color"
+      },
+      {
+        "key": "swingBear",
+        "label": "Bearish Structure",
+        "default": "All",
+        "group": "Real Time Swing Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "swingBearColor",
+        "label": "Bearish Structure Color",
+        "default": "#f23645ff",
+        "group": "Real Time Swing Structure",
+        "type": "color"
+      },
+      {
+        "key": "swingSize",
+        "label": "Swing Label Size",
+        "default": "Small",
+        "group": "Real Time Swing Structure",
+        "type": "select",
+        "options": [
+          "Tiny",
+          "Small",
+          "Normal"
+        ]
+      },
+      {
+        "key": "points",
+        "label": "Show Swing Points",
+        "default": false,
+        "group": "Real Time Swing Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "swingLength",
+        "label": "Swing Length",
+        "default": 50,
+        "group": "Real Time Swing Structure",
+        "type": "number",
+        "min": 10,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "extremes",
+        "label": "Show Strong/Weak High/Low",
+        "default": true,
+        "group": "Real Time Swing Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "internalOB",
+        "label": "Internal Order Blocks",
+        "default": true,
+        "group": "Order Blocks",
+        "type": "boolean"
+      },
+      {
+        "key": "internalCount",
+        "label": "Number of Internal Order Blocks",
+        "default": 5,
+        "group": "Order Blocks",
+        "type": "number",
+        "min": 1,
+        "max": 20,
+        "step": 1
+      },
+      {
+        "key": "swingOB",
+        "label": "Swing Order Blocks",
+        "default": false,
+        "group": "Order Blocks",
+        "type": "boolean"
+      },
+      {
+        "key": "swingCount",
+        "label": "Number of Swing Order Blocks",
+        "default": 5,
+        "group": "Order Blocks",
+        "type": "number",
+        "min": 1,
+        "max": 20,
+        "step": 1
+      },
+      {
+        "key": "obFilter",
+        "label": "Order Block Filter",
+        "default": "ATR",
+        "group": "Order Blocks",
+        "type": "select",
+        "options": [
+          "ATR",
+          "Cumulative Mean Range"
+        ]
+      },
+      {
+        "key": "mitigation",
+        "label": "Order Block Mitigation",
+        "default": "High/Low",
+        "group": "Order Blocks",
+        "type": "select",
+        "options": [
+          "High/Low",
+          "Close"
+        ]
+      },
+      {
+        "key": "internalBullOB",
+        "label": "Internal Bullish OB",
+        "default": "#3179f533",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "internalBearOB",
+        "label": "Internal Bearish OB",
+        "default": "#f77c8033",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "swingBullOB",
+        "label": "Swing Bullish OB",
+        "default": "#1848cc33",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "swingBearOB",
+        "label": "Swing Bearish OB",
+        "default": "#b2283333",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "equal",
+        "label": "Equal High/Low",
+        "default": true,
+        "group": "EQH/EQL",
+        "type": "boolean"
+      },
+      {
+        "key": "equalBars",
+        "label": "Bars Confirmation",
+        "default": 3,
+        "group": "EQH/EQL",
+        "type": "number",
+        "min": 1,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "threshold",
+        "label": "Threshold",
+        "default": 0.1,
+        "group": "EQH/EQL",
+        "type": "number",
+        "min": 0,
+        "max": 0.5,
+        "step": 0.1
+      },
+      {
+        "key": "equalSize",
+        "label": "Label Size",
+        "default": "Tiny",
+        "group": "EQH/EQL",
+        "type": "select",
+        "options": [
+          "Tiny",
+          "Small",
+          "Normal"
+        ]
+      },
+      {
+        "key": "gaps",
+        "label": "Fair Value Gaps",
+        "default": false,
+        "group": "Fair Value Gaps",
+        "type": "boolean"
+      },
+      {
+        "key": "auto",
+        "label": "Auto Threshold",
+        "default": true,
+        "group": "Fair Value Gaps",
+        "type": "boolean"
+      },
+      {
+        "key": "timeframe",
+        "label": "Timeframe",
+        "default": "Chart timeframe",
+        "group": "Fair Value Gaps",
+        "type": "select",
+        "options": [
+          "Chart timeframe",
+          "1m",
+          "3m",
+          "5m",
+          "15m",
+          "30m",
+          "45m",
+          "1h",
+          "2h",
+          "4h",
+          "6h",
+          "8h",
+          "12h",
+          "1d",
+          "3d",
+          "1wk",
+          "1mo"
+        ]
+      },
+      {
+        "key": "bullGap",
+        "label": "Bullish FVG",
+        "default": "#00ff684d",
+        "group": "Fair Value Gaps",
+        "type": "color"
+      },
+      {
+        "key": "bearGap",
+        "label": "Bearish FVG",
+        "default": "#ff00084d",
+        "group": "Fair Value Gaps",
+        "type": "color"
+      },
+      {
+        "key": "extend",
+        "label": "Extend FVG",
+        "default": 1,
+        "group": "Fair Value Gaps",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "daily",
+        "label": "Daily",
+        "default": false,
+        "group": "Highs & Lows MTF",
+        "type": "boolean"
+      },
+      {
+        "key": "dailyStyle",
+        "label": "Daily Line Style",
+        "default": "Solid",
+        "group": "Highs & Lows MTF",
+        "type": "select",
+        "options": [
+          "Solid",
+          "Dashed",
+          "Dotted"
+        ]
+      },
+      {
+        "key": "dailyColor",
+        "label": "Daily Color",
+        "default": "#2157f3ff",
+        "group": "Highs & Lows MTF",
+        "type": "color"
+      },
+      {
+        "key": "weekly",
+        "label": "Weekly",
+        "default": false,
+        "group": "Highs & Lows MTF",
+        "type": "boolean"
+      },
+      {
+        "key": "weeklyStyle",
+        "label": "Weekly Line Style",
+        "default": "Solid",
+        "group": "Highs & Lows MTF",
+        "type": "select",
+        "options": [
+          "Solid",
+          "Dashed",
+          "Dotted"
+        ]
+      },
+      {
+        "key": "weeklyColor",
+        "label": "Weekly Color",
+        "default": "#2157f3ff",
+        "group": "Highs & Lows MTF",
+        "type": "color"
+      },
+      {
+        "key": "monthly",
+        "label": "Monthly",
+        "default": false,
+        "group": "Highs & Lows MTF",
+        "type": "boolean"
+      },
+      {
+        "key": "monthlyStyle",
+        "label": "Monthly Line Style",
+        "default": "Solid",
+        "group": "Highs & Lows MTF",
+        "type": "select",
+        "options": [
+          "Solid",
+          "Dashed",
+          "Dotted"
+        ]
+      },
+      {
+        "key": "monthlyColor",
+        "label": "Monthly Color",
+        "default": "#2157f3ff",
+        "group": "Highs & Lows MTF",
+        "type": "color"
+      },
+      {
+        "key": "zones",
+        "label": "Premium/Discount Zones",
+        "default": false,
+        "group": "Premium & Discount Zones",
+        "type": "boolean"
+      },
+      {
+        "key": "premium",
+        "label": "Premium Zone",
+        "default": "#f23645ff",
+        "group": "Premium & Discount Zones",
+        "type": "color"
+      },
+      {
+        "key": "equilibrium",
+        "label": "Equilibrium Zone",
+        "default": "#878b94ff",
+        "group": "Premium & Discount Zones",
+        "type": "color"
+      },
+      {
+        "key": "discount",
+        "label": "Discount Zone",
+        "default": "#089981ff",
+        "group": "Premium & Discount Zones",
+        "type": "color"
+      }
+    ],
+    "superview_smc_v1": [
+      {
+        "key": "mode",
+        "label": "Mode",
+        "default": "Historical",
+        "group": "Smart Money Concepts",
+        "type": "select",
+        "options": [
+          "Historical",
+          "Present"
+        ]
+      },
+      {
+        "key": "style",
+        "label": "Style",
+        "default": "Colored",
+        "group": "Smart Money Concepts",
+        "type": "select",
+        "options": [
+          "Colored",
+          "Monochrome"
+        ]
+      },
+      {
+        "key": "candles",
+        "label": "Color Candles",
+        "default": false,
+        "group": "Smart Money Concepts",
+        "type": "boolean"
+      },
+      {
+        "key": "internal",
+        "label": "Show Internal Structure",
+        "default": true,
+        "group": "Real Time Internal Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "internalBull",
+        "label": "Bullish Structure",
+        "default": "All",
+        "group": "Real Time Internal Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "internalBullColor",
+        "label": "Bullish Structure Color",
+        "default": "#089981ff",
+        "group": "Real Time Internal Structure",
+        "type": "color"
+      },
+      {
+        "key": "internalBear",
+        "label": "Bearish Structure",
+        "default": "All",
+        "group": "Real Time Internal Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "internalBearColor",
+        "label": "Bearish Structure Color",
+        "default": "#f23645ff",
+        "group": "Real Time Internal Structure",
+        "type": "color"
+      },
+      {
+        "key": "internalSize",
+        "label": "Internal Label Size",
+        "default": "Tiny",
+        "group": "Real Time Internal Structure",
+        "type": "select",
+        "options": [
+          "Tiny",
+          "Small",
+          "Normal"
+        ]
+      },
+      {
+        "key": "confluence",
+        "label": "Confluence Filter",
+        "default": false,
+        "group": "Real Time Internal Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "swing",
+        "label": "Show Swing Structure",
+        "default": true,
+        "group": "Real Time Swing Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "swingBull",
+        "label": "Bullish Structure",
+        "default": "All",
+        "group": "Real Time Swing Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "swingBullColor",
+        "label": "Bullish Structure Color",
+        "default": "#089981ff",
+        "group": "Real Time Swing Structure",
+        "type": "color"
+      },
+      {
+        "key": "swingBear",
+        "label": "Bearish Structure",
+        "default": "All",
+        "group": "Real Time Swing Structure",
+        "type": "select",
+        "options": [
+          "All",
+          "BOS",
+          "CHoCH"
+        ]
+      },
+      {
+        "key": "swingBearColor",
+        "label": "Bearish Structure Color",
+        "default": "#f23645ff",
+        "group": "Real Time Swing Structure",
+        "type": "color"
+      },
+      {
+        "key": "swingSize",
+        "label": "Swing Label Size",
+        "default": "Small",
+        "group": "Real Time Swing Structure",
+        "type": "select",
+        "options": [
+          "Tiny",
+          "Small",
+          "Normal"
+        ]
+      },
+      {
+        "key": "points",
+        "label": "Show Swing Points",
+        "default": false,
+        "group": "Real Time Swing Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "swingLength",
+        "label": "Swing Length",
+        "default": 50,
+        "group": "Real Time Swing Structure",
+        "type": "number",
+        "min": 10,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "extremes",
+        "label": "Show Strong/Weak High/Low",
+        "default": true,
+        "group": "Real Time Swing Structure",
+        "type": "boolean"
+      },
+      {
+        "key": "internalOB",
+        "label": "Internal Order Blocks",
+        "default": true,
+        "group": "Order Blocks",
+        "type": "boolean"
+      },
+      {
+        "key": "internalCount",
+        "label": "Number of Internal Order Blocks",
+        "default": 5,
+        "group": "Order Blocks",
+        "type": "number",
+        "min": 1,
+        "max": 20,
+        "step": 1
+      },
+      {
+        "key": "swingOB",
+        "label": "Swing Order Blocks",
+        "default": true,
+        "group": "Order Blocks",
+        "type": "boolean"
+      },
+      {
+        "key": "swingCount",
+        "label": "Number of Swing Order Blocks",
+        "default": 5,
+        "group": "Order Blocks",
+        "type": "number",
+        "min": 1,
+        "max": 20,
+        "step": 1
+      },
+      {
+        "key": "obFilter",
+        "label": "Order Block Filter",
+        "default": "ATR",
+        "group": "Order Blocks",
+        "type": "select",
+        "options": [
+          "ATR",
+          "Cumulative Mean Range"
+        ]
+      },
+      {
+        "key": "mitigation",
+        "label": "Order Block Mitigation",
+        "default": "High/Low",
+        "group": "Order Blocks",
+        "type": "select",
+        "options": [
+          "High/Low",
+          "Close"
+        ]
+      },
+      {
+        "key": "internalBullOB",
+        "label": "Internal Bullish OB",
+        "default": "#3179f533",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "internalBearOB",
+        "label": "Internal Bearish OB",
+        "default": "#f77c8033",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "swingBullOB",
+        "label": "Swing Bullish OB",
+        "default": "#1848cc33",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "swingBearOB",
+        "label": "Swing Bearish OB",
+        "default": "#b2283333",
+        "group": "Order Blocks",
+        "type": "color"
+      },
+      {
+        "key": "equal",
+        "label": "Equal High/Low",
+        "default": true,
+        "group": "EQH/EQL",
+        "type": "boolean"
+      },
+      {
+        "key": "equalBars",
+        "label": "Bars Confirmation",
+        "default": 3,
+        "group": "EQH/EQL",
+        "type": "number",
+        "min": 1,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "threshold",
+        "label": "Threshold",
+        "default": 0.1,
+        "group": "EQH/EQL",
+        "type": "number",
+        "min": 0,
+        "max": 0.5,
+        "step": 0.1
+      },
+      {
+        "key": "equalSize",
+        "label": "Label Size",
+        "default": "Tiny",
+        "group": "EQH/EQL",
+        "type": "select",
+        "options": [
+          "Tiny",
+          "Small",
+          "Normal"
+        ]
+      },
+      {
+        "key": "gaps",
+        "label": "Fair Value Gaps",
+        "default": true,
+        "group": "Fair Value Gaps",
+        "type": "boolean"
+      },
+      {
+        "key": "auto",
+        "label": "Auto Threshold",
+        "default": true,
+        "group": "Fair Value Gaps",
+        "type": "boolean"
+      },
+      {
+        "key": "timeframe",
+        "label": "Timeframe",
+        "default": "Chart timeframe",
+        "group": "Fair Value Gaps",
+        "type": "select",
+        "options": [
+          "Chart timeframe",
+          "1m",
+          "3m",
+          "5m",
+          "15m",
+          "30m",
+          "45m",
+          "1h",
+          "2h",
+          "4h",
+          "6h",
+          "8h",
+          "12h",
+          "1d",
+          "3d",
+          "1wk",
+          "1mo"
+        ]
+      },
+      {
+        "key": "bullGap",
+        "label": "Bullish FVG",
+        "default": "#00ff684d",
+        "group": "Fair Value Gaps",
+        "type": "color"
+      },
+      {
+        "key": "bearGap",
+        "label": "Bearish FVG",
+        "default": "#ff00084d",
+        "group": "Fair Value Gaps",
+        "type": "color"
+      },
+      {
+        "key": "extend",
+        "label": "Extend FVG",
+        "default": 1,
+        "group": "Fair Value Gaps",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "daily",
+        "label": "Daily",
+        "default": false,
+        "group": "Highs & Lows MTF",
+        "type": "boolean"
+      },
+      {
+        "key": "dailyStyle",
+        "label": "Daily Line Style",
+        "default": "Solid",
+        "group": "Highs & Lows MTF",
+        "type": "select",
+        "options": [
+          "Solid",
+          "Dashed",
+          "Dotted"
+        ]
+      },
+      {
+        "key": "dailyColor",
+        "label": "Daily Color",
+        "default": "#2157f3ff",
+        "group": "Highs & Lows MTF",
+        "type": "color"
+      },
+      {
+        "key": "weekly",
+        "label": "Weekly",
+        "default": false,
+        "group": "Highs & Lows MTF",
+        "type": "boolean"
+      },
+      {
+        "key": "weeklyStyle",
+        "label": "Weekly Line Style",
+        "default": "Solid",
+        "group": "Highs & Lows MTF",
+        "type": "select",
+        "options": [
+          "Solid",
+          "Dashed",
+          "Dotted"
+        ]
+      },
+      {
+        "key": "weeklyColor",
+        "label": "Weekly Color",
+        "default": "#2157f3ff",
+        "group": "Highs & Lows MTF",
+        "type": "color"
+      },
+      {
+        "key": "monthly",
+        "label": "Monthly",
+        "default": false,
+        "group": "Highs & Lows MTF",
+        "type": "boolean"
+      },
+      {
+        "key": "monthlyStyle",
+        "label": "Monthly Line Style",
+        "default": "Solid",
+        "group": "Highs & Lows MTF",
+        "type": "select",
+        "options": [
+          "Solid",
+          "Dashed",
+          "Dotted"
+        ]
+      },
+      {
+        "key": "monthlyColor",
+        "label": "Monthly Color",
+        "default": "#2157f3ff",
+        "group": "Highs & Lows MTF",
+        "type": "color"
+      },
+      {
+        "key": "zones",
+        "label": "Premium/Discount Zones",
+        "default": true,
+        "group": "Premium & Discount Zones",
+        "type": "boolean"
+      },
+      {
+        "key": "premium",
+        "label": "Premium Zone",
+        "default": "#f2364533",
+        "group": "Premium & Discount Zones",
+        "type": "color"
+      },
+      {
+        "key": "equilibrium",
+        "label": "Equilibrium Zone",
+        "default": "#878b9433",
+        "group": "Premium & Discount Zones",
+        "type": "color"
+      },
+      {
+        "key": "discount",
+        "label": "Discount Zone",
+        "default": "#08998133",
+        "group": "Premium & Discount Zones",
+        "type": "color"
+      },
+      {
+        "key": "stEnabled",
+        "label": "Show SuperTrend",
+        "default": true,
+        "group": "SuperTrend Inputs",
+        "type": "boolean"
+      },
+      {
+        "key": "stPeriod",
+        "label": "ATR Period",
+        "default": 10,
+        "group": "SuperTrend Inputs",
+        "type": "number",
+        "min": 1,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "stSource",
+        "label": "Source",
+        "default": "HL2",
+        "group": "SuperTrend Inputs",
+        "type": "select",
+        "options": [
+          "Open",
+          "High",
+          "Low",
+          "Close",
+          "HL2",
+          "HLC3",
+          "OHLC4",
+          "HLCC4"
+        ]
+      },
+      {
+        "key": "stMultiplier",
+        "label": "ATR Multiplier",
+        "default": 3.0,
+        "group": "SuperTrend Inputs",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 0.1
+      },
+      {
+        "key": "stWilder",
+        "label": "Use Wilder ATR",
+        "default": true,
+        "group": "SuperTrend Inputs",
+        "type": "boolean"
+      },
+      {
+        "key": "stFrame",
+        "label": "Timeframe",
+        "default": "Chart timeframe",
+        "group": "SuperTrend Inputs",
+        "type": "select",
+        "options": [
+          "Chart timeframe",
+          "1m",
+          "3m",
+          "5m",
+          "15m",
+          "30m",
+          "45m",
+          "1h",
+          "2h",
+          "4h",
+          "6h",
+          "8h",
+          "12h",
+          "1d",
+          "3d",
+          "1wk",
+          "1mo"
+        ]
+      },
+      {
+        "key": "stWait",
+        "label": "Wait for Timeframe Closes",
+        "default": true,
+        "group": "SuperTrend Inputs",
+        "type": "boolean"
+      },
+      {
+        "key": "stSignals",
+        "label": "Buy/Sell Labels",
+        "default": true,
+        "group": "SuperTrend Style",
+        "type": "boolean"
+      },
+      {
+        "key": "stMarkers",
+        "label": "Trend Change Circles",
+        "default": true,
+        "group": "SuperTrend Style",
+        "type": "boolean"
+      },
+      {
+        "key": "stHighlight",
+        "label": "Highlight Trend",
+        "default": true,
+        "group": "SuperTrend Style",
+        "type": "boolean"
+      },
+      {
+        "key": "stOpacity",
+        "label": "Highlight Opacity (%)",
+        "default": 10,
+        "group": "SuperTrend Style",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "key": "stWidth",
+        "label": "Line Thickness",
+        "default": 2,
+        "group": "SuperTrend Style",
+        "type": "number",
+        "min": 1,
+        "max": 5,
+        "step": 1
+      },
+      {
+        "key": "stBull",
+        "label": "Bullish Color",
+        "default": "#28af78ff",
+        "group": "SuperTrend Style",
+        "type": "color"
+      },
+      {
+        "key": "stBear",
+        "label": "Bearish Color",
+        "default": "#f15461ff",
+        "group": "SuperTrend Style",
+        "type": "color"
+      }
+    ],
+    "superview_squeeze_v1": [
+      {
+        "key": "bbLength",
+        "label": "BB Length",
+        "default": 20,
+        "group": "Inputs",
+        "type": "number",
+        "min": 1,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "bbMultiplier",
+        "label": "BB Multiplier",
+        "default": 2.0,
+        "group": "Inputs",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 0.1
+      },
+      {
+        "key": "kcLength",
+        "label": "KC Length",
+        "default": 20,
+        "group": "Inputs",
+        "type": "number",
+        "min": 1,
+        "max": 500,
+        "step": 1
+      },
+      {
+        "key": "kcMultiplier",
+        "label": "KC Multiplier",
+        "default": 1.5,
+        "group": "Inputs",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 0.1
+      },
+      {
+        "key": "trueRange",
+        "label": "Use True Range (KC)",
+        "default": true,
+        "group": "Inputs",
+        "type": "boolean"
+      },
+      {
+        "key": "positiveRising",
+        "label": "Positive and Rising",
+        "default": "#268bffff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "positiveFalling",
+        "label": "Positive and Flat/Falling",
+        "default": "#28568bff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "negativeFalling",
+        "label": "Non-positive and Falling",
+        "default": "#e4e4e7ff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "negativeRising",
+        "label": "Non-positive and Flat/Rising",
+        "default": "#66666eff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "squeezeOn",
+        "label": "Squeeze On",
+        "default": "#a1a1aaff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "squeezeOff",
+        "label": "Squeeze Off",
+        "default": "#e1e1e6ff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "noSqueeze",
+        "label": "No Squeeze",
+        "default": "#268bffff",
+        "group": "Style",
+        "type": "color"
+      },
+      {
+        "key": "markers",
+        "label": "Squeeze Markers",
+        "default": true,
+        "group": "Style",
+        "type": "boolean"
+      },
+      {
+        "key": "markerWidth",
+        "label": "Marker Thickness",
+        "default": 2,
+        "group": "Style",
+        "type": "number",
+        "min": 1,
+        "max": 5,
+        "step": 1
+      },
+      {
+        "key": "compatibility",
+        "label": "BB Multiplier Formula",
+        "default": "Corrected",
+        "group": "Compatibility",
+        "type": "select",
+        "options": [
+          "Corrected",
+          "Original script"
+        ]
+      }
+    ]
+  }
+}
