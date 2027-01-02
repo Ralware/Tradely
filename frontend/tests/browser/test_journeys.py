@@ -426,12 +426,17 @@ def test_indicator_settings_render_native_pickers(page, site):
 
 
 def test_chart_header_shows_dark_ohlc_and_enabled_indicator_values(page, site):
-    from test_superview import VIEW, market_fixture, readout_close, candle_index
+    from test_superview import VIEW, candle_index, market_fixture, readout_close
 
     _, _, closes = market_fixture(page)
     page.goto(site + VIEW)
     chart = page.locator(".research-canvas")
     readout = page.get_by_label("Chart readout")
+    page.get_by_role("button", name="Indicators", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Indicators")
+    dialog.get_by_role("button", name="SuperTrend Inputs").click()
+    dialog.get_by_label("Show SuperTrend", exact=True).check()
+    dialog.get_by_role("button", name="Apply", exact=True).click()
     expect(readout).to_contain_text("SuperTrend")
     chart.hover(position={"x": 400, "y": 180})
     expect(readout).to_contain_text("O ")

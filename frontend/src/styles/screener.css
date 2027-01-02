@@ -180,9 +180,6 @@ main:has(> .sc-page) {
   padding: 4px 5px;
   color: var(--label);
 }
-.sc-tools button:disabled {
-  opacity: 0.25;
-}
 .sc-disabled > *:not(.sc-tools, input) {
   opacity: 0.55;
 }

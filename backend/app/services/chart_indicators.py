@@ -114,7 +114,7 @@ GROUPS[research_squeeze] = []
 frames = next(field["options"] for field in GROUPS["smc"] if field["key"] == "timeframe")
 sources = ["Open", "High", "Low", "Close", "HL2", "HLC3", "OHLC4", "HLCC4"]
 group(research_smc, "SuperTrend Inputs", [
-    ("stEnabled", "Show SuperTrend", True),
+    ("stEnabled", "Show SuperTrend", False),
     ("stPeriod", "ATR Period", 10, 1, 500, 1),
     ("stSource", "Source", "HL2", sources),
     ("stMultiplier", "ATR Multiplier", 3.0, 0, 100, .1),
@@ -137,7 +137,7 @@ group(research_squeeze, "Style", [
     ("positiveRising", "Positive and Rising", "#268bffff"), ("positiveFalling", "Positive and Flat/Falling", "#28568bff"),
     ("negativeFalling", "Non-positive and Falling", "#e4e4e7ff"),
     ("negativeRising", "Non-positive and Flat/Rising", "#66666eff"),
-    ("squeezeOn", "Squeeze On", "#a1a1aaff"), ("squeezeOff", "Squeeze Off", "#e1e1e6ff"),
+    ("squeezeOn", "Squeeze On", "#a1a1aa00"), ("squeezeOff", "Squeeze Off", "#e1e1e600"),
     ("noSqueeze", "No Squeeze", "#268bffff"), ("markers", "Squeeze Markers", True),
     ("markerWidth", "Marker Thickness", 2, 1, 5, 1),
 ])

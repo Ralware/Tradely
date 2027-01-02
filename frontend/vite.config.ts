@@ -28,11 +28,12 @@ export default defineConfig({
     },
     enforce: 'pre',
     transform(code, id) {
-      if (!id.endsWith('/styles/index.css')) return;
+      // Vite serves linked stylesheets with ?direct during development.
+      if (!id.split('?')[0].endsWith('/styles/index.css')) return;
       const icons = { calendar: CalendarDays, check: Check, dropdown: ChevronDown, search: Search };
       const variables = Object.entries(icons).map(([name, Icon]) => {
         const svg = renderToStaticMarkup(createElement(Icon, {
-          size: 16, strokeWidth: 1.75, color: name === 'check' ? 'white' : '#aaa',
+          size: 16, strokeWidth: 2.25, color: name === 'check' ? 'white' : '#ddd',
         }));
         return '--glyph-' + name + ':url("data:image/svg+xml,' + encodeURIComponent(svg) + '");';
       });

@@ -22,6 +22,33 @@ def test_lucide_navigation_and_native_indicators(page, site):
     expect(search).to_be_focused()
 
 
+def test_dark_form_marks(page, site):
+    page.goto(site + "/screener")
+    enabled = page.get_by_role("checkbox", name="Enabled", exact=True).first
+    expect(enabled).to_be_checked()
+    assert enabled.evaluate("""el => {
+        const mark = getComputedStyle(el, '::after')
+        return mark.content !== 'none' && mark.borderRightColor === 'rgb(255, 255, 255)'
+            && mark.borderRightWidth === '2px' && mark.transform !== 'none'
+    }""")
+    enabled.click()
+    expect(enabled).not_to_be_checked()
+    assert enabled.evaluate("el => getComputedStyle(el, '::after').content") == "none"
+    enabled.press("Space")
+    expect(enabled).to_be_checked()
+    # Exercise the shared radio style even on pages without a radio group.
+    assert page.evaluate("""() => {
+        const radio = document.createElement('input')
+        radio.type = 'radio'
+        radio.checked = true
+        document.body.append(radio)
+        const dot = getComputedStyle(radio, '::after')
+        const visible = dot.backgroundColor === 'rgb(255, 255, 255)' && dot.width === '8px'
+        radio.remove()
+        return visible
+    }""")
+
+
 def test_lucide_chart_tools(page, site):
     market_fixture(page)
     page.goto(site + VIEW)

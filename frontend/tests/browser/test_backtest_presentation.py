@@ -159,7 +159,7 @@ def test_backtest_configuration_alignment_and_focus(page, site, select_backtest_
     expect(page.get_by_role("button", name="Register selected history")).to_be_visible()
     capital = page.get_by_label("Initial Capital", exact=True)
     capital.focus()
-    expect(capital).to_have_css("outline-color", "rgb(140, 140, 140)")
+    expect(capital).to_have_css("outline-color", "rgb(163, 163, 163)")
     for width in (320, 390, 768, 1024, 1440, 1850):
         page.set_viewport_size({"width": width, "height": 900})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

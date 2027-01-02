@@ -737,7 +737,7 @@ export function SuperViewPage() {
       {panel === 'alerts' && <PriceAlertSettings model={alerts} price={source.mode === 'live' ? source.candles.at(-1)?.close : undefined}
         onClose={() => setModal(null)} />}
       {panel === 'chart' && <Dialog title="Chart settings" onClose={() => setModal(null)}>
-        <div>
+        <div className="sv-chart-settings">
           <label><input type="checkbox" checked={preferences.grid !== false}
             onChange={event => chartPreference({ grid: event.target.checked })} /> Grid lines</label>
           <Select label="Display timezone" value={preferences.timezone ?? 'exchange'}

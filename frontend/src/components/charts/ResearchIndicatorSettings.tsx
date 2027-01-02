@@ -27,7 +27,7 @@ export function ResearchIndicatorSettings({ model, catalog, onClose }: {
   const busy = status.phase === 'saving';
   const unavailable = status.phase === 'incompatible' || status.phase === 'request-failed';
   const activeKinds = catalogIds.filter(id => {
-    if (id === 'superview_smc_v1') return values[id].enabled || values[id].stEnabled;
+    if (id === 'superview_smc_v1') return values[id].enabled;
     if (id === 'superview_squeeze_v1') return values[id].enabled;
     return catalog.entries[id].enabled;
   });
@@ -47,7 +47,6 @@ export function ResearchIndicatorSettings({ model, catalog, onClose }: {
 
   async function toggleResearch(id: ResearchIndicatorId, enable: boolean, reset = false) {
     const draft = { ...(reset ? defaultResearchValues(id) : values[id]), enabled: enable };
-    if (id === 'superview_smc_v1') Object.assign(draft, { stEnabled: enable });
     if (canSave && !await save(id, draft)) return;
     if (!canSave) applyForSession(id, draft);
     if (reset || enable) catalog.setVisible(id, true);

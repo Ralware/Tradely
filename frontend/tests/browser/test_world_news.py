@@ -10,8 +10,9 @@ from test_superview import BTC, VIEW, market_fixture
 def neutral_focus(field):
     field.focus()
     expect(field).to_be_focused()
-    expect(field).to_have_css("outline-color", "rgb(140, 140, 140)")
-    expect(field).to_have_css("outline-width", "1px")
+    popup = field.evaluate("el => !!el.closest('dialog, [popover]')")
+    expect(field).to_have_css("outline-color", "rgb(255, 255, 255)" if popup else "rgb(163, 163, 163)")
+    expect(field).to_have_css("outline-width", "2px" if popup else "1px")
     expect(field).to_have_css("outline-offset", "-1px")
     expect(field).to_have_css("box-shadow", "none")
 
@@ -31,7 +32,7 @@ def test_watchlist_and_world_feed(page, site, width):
     expect(selected.locator("..")).to_have_css("border-bottom-width", "1px")
     page.keyboard.press("Tab")
     selected.focus()
-    expect(selected).to_have_css("outline-color", "rgb(140, 140, 140)")
+    expect(selected).to_have_css("outline-color", "rgb(255, 255, 255)" if width < 1024 else "rgb(163, 163, 163)")
 
     queries = []
 
@@ -135,11 +136,11 @@ def test_visible_checks_and_keyboard_toggle(page, site):
         expect(control).to_have_css("background-color", "rgb(0, 0, 0)")
         control.press("Space")
         expect(control).to_be_checked()
-        expect(control).to_have_css("background-color", "rgb(255, 255, 255)")
+        expect(control).to_have_css("background-color", "rgb(34, 34, 34)")
         assert control.evaluate("""el => {
             const tick = getComputedStyle(el,'::after');
-            return tick.backgroundColor === 'rgb(0, 0, 0)' && tick.maskImage.includes('svg') &&
-              parseFloat(tick.height) >= 12 && parseFloat(tick.width) >= 12;
+            return tick.borderRightColor === 'rgb(255, 255, 255)' && tick.transform !== 'none' &&
+              tick.borderBottomWidth === '2px' && tick.borderRightWidth === '2px';
         }""")
         control.press("Space")
         expect(control).not_to_be_checked()

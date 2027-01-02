@@ -37,6 +37,11 @@ export function parseSettings(kind: ResearchIndicatorId, candidate: unknown): Se
   return Object.fromEntries(fields.map(field => [field.key, values[field.key]])) as Settings;
 }
 
+// A running API can still advertise the previous display defaults until restart.
+const previousDefaults = new Map<string, unknown>([
+  ['stEnabled', true], ['squeezeOn', '#a1a1aaff'], ['squeezeOff', '#e1e1e6ff'],
+]);
+
 export function parseResearchPreferences(payload: unknown): Record<ResearchIndicatorId, Settings> {
   const root = object(payload);
   const fields = object(root?.fields);
@@ -49,7 +54,10 @@ export function parseResearchPreferences(payload: unknown): Record<ResearchIndic
     const local = schema.fields[kind];
     if (!Array.isArray(server) || server.length !== local.length || local.some(field => {
       const remote = server.map(object).find(row => row?.key === field.key);
-      return !remote || Object.entries(field).some(([name, value]) => JSON.stringify(remote[name]) !== JSON.stringify(value));
+      return !remote || Object.entries(field).some(([name, value]) => {
+        if (name === 'default' && previousDefaults.has(field.key) && remote[name] === previousDefaults.get(field.key)) return false;
+        return JSON.stringify(remote[name]) !== JSON.stringify(value);
+      });
     })) {
       throw new Error('The backend returned missing or incompatible fields for ' + kind + '.');
     }

@@ -941,7 +941,7 @@
       {
         "key": "stEnabled",
         "label": "Show SuperTrend",
-        "default": true,
+        "default": false,
         "group": "SuperTrend Inputs",
         "type": "boolean"
       },
@@ -1157,14 +1157,14 @@
       {
         "key": "squeezeOn",
         "label": "Squeeze On",
-        "default": "#a1a1aaff",
+        "default": "#a1a1aa00",
         "group": "Style",
         "type": "color"
       },
       {
         "key": "squeezeOff",
         "label": "Squeeze Off",
-        "default": "#e1e1e6ff",
+        "default": "#e1e1e600",
         "group": "Style",
         "type": "color"
       },

@@ -20,6 +20,18 @@ describe('SuperView settings contract', () => {
     expect(parseResearchPreferences(data).superview_smc_v1).toMatchObject({ dailyColor: '#2157f3ff', stPeriod: 10 });
   });
 
+  it('keeps user choices while a running API advertises the preceding display defaults', () => {
+    const data = response();
+    expect(data.values.superview_smc_v1.stEnabled).toBe(false);
+    expect(data.values.superview_squeeze_v1).toMatchObject({ squeezeOn: '#a1a1aa00', squeezeOff: '#e1e1e600' });
+    const trend = data.fields.superview_smc_v1.find(field => field.key === 'stEnabled')!;
+    trend.default = true;
+    data.values.superview_smc_v1.stEnabled = true;
+    expect(parseResearchPreferences(data)).toEqual(data.values);
+    trend.default = 'invalid';
+    expect(() => parseResearchPreferences(data)).toThrow('incompatible');
+  });
+
   it('rejects an older backend and packages with missing definitions or values', () => {
     expect(() => parseResearchPreferences({ fields: { legacy: [] }, values: { legacy: {} } })).toThrow('incompatible');
     const data = response();

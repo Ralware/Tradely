@@ -425,7 +425,13 @@ def test_superview_replay_layout_and_symbol_dialog(page, site):
     expect(settings.get_by_role("button", name="SuperTrend Inputs")).to_be_visible()
     settings.get_by_role("button", name="SuperTrend Inputs").click()
     expect(settings.get_by_label("ATR Period")).to_have_value("10")
+    settings.get_by_role("button", name="Reset to Tradely Research").click()
+    expect(settings.get_by_label("Show SuperTrend", exact=True)).not_to_be_checked()
     settings.get_by_role("button", name="Squeeze Momentum").click()
+    settings.get_by_role("button", name="Reset to Tradely Research").click()
+    settings.get_by_role("button", name="Style", exact=True).click()
+    for state in ("On", "Off"):
+        expect(settings.get_by_label(f"Squeeze {state} transparency")).to_have_value("100")
     settings.get_by_role("button", name="Compatibility").click()
     expect(settings.get_by_text("Corrected uses the BB multiplier", exact=False)).to_be_visible()
     settings.get_by_role("button", name="Cancel").click()
@@ -683,6 +689,8 @@ def test_apply_both_indicator_packages_recalculates_frozen_replay(page, site):
             dialog = page.get_by_role("dialog", name="Indicators", exact=True)
             dialog.get_by_role("button", name=package).click()
             dialog.get_by_role("button", name=group, exact=True).click()
+            if field == "stPeriod":
+                dialog.get_by_label("Show SuperTrend", exact=True).check()
             dialog.get_by_role("spinbutton", name=label).fill(str(value))
             dialog.get_by_role("button", name="Apply", exact=True).click()
             expect(dialog).to_have_count(0)

@@ -34,7 +34,7 @@
   --panel: #101010;
   --control: #222;
   --line: var(--rule);
-  --muted: #8c8c8c;
+  --muted: #a3a3a3;
   --text: #e0e0e0;
   --up: #22ab94;
   --down: #f7525f;
@@ -141,6 +141,18 @@ tbody tr[tabindex]:hover { background: var(--hover); }
 dialog, [popover], .research-drawing-context { color: var(--text); background: var(--panel); border: 1px solid var(--control-border); border-radius: 12px; padding: var(--space-5); }
 dialog { width: min(560px,94vw); max-height: 88dvh; overflow: auto; }
 dialog::backdrop { background: #000a; }
+:is(dialog, [popover], .research-drawing-context, [role=listbox], .sc-menu, .sc-options) {
+  --control-border: #606060;
+  --label: #d4d4d4;
+  --muted: #b8b8b8;
+  --focus-ring: 2px solid white;
+  border-color: var(--control-border);
+}
+@media (forced-colors: active) {
+  :is(dialog, [popover], .research-drawing-context, [role=listbox], .sc-menu, .sc-options) {
+    --focus-ring: 2px solid Highlight;
+  }
+}
 dialog:has(.indicator-workspace) { width: min(1020px,96vw); background: var(--surface); }
 .indicator-workspace {
   display: grid; grid-template-columns: 240px minmax(0,1fr);
@@ -162,6 +174,8 @@ dialog .indicator-workspace [role=group] button {
 .indicator-workspace [role=group] button span[data-visible=true] { color: var(--up); }
 dialog .indicator-workspace button[aria-pressed=true],
 dialog .indicator-workspace button[aria-pressed]:hover:enabled { background: var(--control); color: var(--active); }
+dialog .indicator-workspace button[aria-pressed=true] { box-shadow: inset 0 -2px white; }
+dialog .indicator-workspace [role=group] button[aria-pressed=true] { box-shadow: inset 2px 0 white; }
 .indicator-editor { padding: 16px 6px 8px 20px; }
 .indicator-heading, .indicator-editor form > div:last-child, .indicator-editor [aria-label="Settings section"] {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
@@ -382,27 +396,41 @@ input:is([type=checkbox],[type=radio]):hover:enabled { border-color: var(--accen
   display: flex; align-items: center; min-height: var(--compact-height); cursor: pointer;
 }
 input[type=radio] { border-radius: 50%; }
-input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
-input[type=checkbox]:checked::after {
-  content: ""; display: block; height: 100%; background: var(--surface);
-  mask: var(--glyph-check) center / contain no-repeat;
+@media (forced-colors: none) {
+  input:is([type=checkbox],[type=radio]):checked {
+    display: inline-grid; place-items: center;
+    background: var(--control); border-color: white;
+  }
+  input[type=checkbox]:checked::after {
+    content: ""; width: 4px; height: 8px;
+    border: solid white; border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  input[type=radio]:checked::after {
+    content: ""; width: 8px; height: 8px; border-radius: 50%; background: white;
+  }
 }
 @media (forced-colors: active) {
   input:is([type=checkbox],[type=radio]) { appearance: auto; }
 }
-input[type=radio]:checked { background: var(--accent); box-shadow: inset 0 0 0 3px black; }
 input[type=range] { accent-color: var(--accent); padding: 0; }
 input[type=number] { appearance: textfield; }
 input::-webkit-inner-spin-button { appearance: none; }
-select { appearance: none; padding-right: 30px; background: var(--glyph-dropdown) right 8px center / var(--icon-compact) no-repeat; }
+select {
+  appearance: none; padding-right: 30px;
+  background-image: var(--glyph-dropdown); background-position: right 8px center;
+  background-size: var(--icon-compact); background-repeat: no-repeat;
+}
 @supports (appearance: base-select) {
   select, ::picker(select) { appearance: base-select; }
   select::picker-icon { display: none; }
   option::checkmark { content: var(--glyph-check); }
   ::picker(select) { margin-block: 4px; background: var(--panel); color: var(--text); border: 1px solid var(--control-border); padding: 4px; border-radius: 8px; max-height: 55dvh; }
-  option { padding: 7px 12px; border-radius: 4px; font-size: 13px; }
-  option:checked { background: var(--control-hover); }
-  option:hover, option:focus-visible { background: #252525; }
+  option { padding: 7px 12px; border-radius: 4px; font-size: 13px; color: var(--text); }
+  option:disabled { color: var(--muted); }
+  option:checked { background: #363636; color: white; }
+  option:enabled:hover, option:focus-visible { background: #303030; color: white; }
+  option:focus-visible { outline: 1px solid white; outline-offset: -2px; }
 }
 
 .news-skeleton { color: var(--muted); padding: 12px 0; }
