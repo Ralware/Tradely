@@ -18,11 +18,31 @@ Open **News → Event Intelligence** to compare historical observations and inve
 
 The [news guide and verification report](docs/news-discovery.md) covers symbol recognition, provider settings, ranking, data handling and coverage limits. News starts on **All News** sorted by **Latest**, even with an empty Watchlist. SuperView's **Instrument news** panel follows the selected chart. Sentiment describes explicit price moves in headlines and has no effect on trading or backtests.
 
+## Application screenshots
+
+### SuperView
+![SuperView charting workspace](pictures/superview.png)
+
+### Watchlist
+![Watchlist and instrument analytics](pictures/watchlist.png)
+
+### Smart Screener
+![Smart Screener workspace](pictures/screener.png)
+
+### Portfolio
+![Portfolio workspace](pictures/portfolio.png)
+
+### Backtesting
+![Backtesting workspace](pictures/backtester.png)
+
+### News
+![News and market research workspace](pictures/news.png)
+
 ## Run locally
 
 Install Python 3.12 (supported range 3.11 through 3.14) and Node.js 22.12+ with npm. Start `run.bat` on Windows or `bash run.sh` on macOS/Linux. The launcher prepares dependencies and starts the API on `127.0.0.1:8001` and Vite on `127.0.0.1:5173`. Vite proxies `/api` to FastAPI. Use `--no-browser` to suppress browser launch or `--smoke` to check startup and stop services started by the launcher.
 
-Defaults work without provider keys. For overrides, copy [.env.example](.env.example) to `.env` in the repository root and [frontend/.env.example](frontend/.env.example) to `frontend/.env` as needed. Keep `VITE_API_BASE_URL` empty for same-origin requests. Treat every `VITE_` value as public. Keep databases, credentials, private exports, screenshots and backups out of Git.
+Defaults work without provider keys. For overrides, copy [.env.example](.env.example) to `.env` in the repository root and [frontend/.env.example](frontend/.env.example) to `frontend/.env` as needed. Keep `VITE_API_BASE_URL` empty for same-origin requests. Treat every `VITE_` value as public. Keep databases, credentials, private exports, private screenshots and backups out of Git.
 
 ## Develop and build
 
