@@ -22,15 +22,14 @@ def catalogue(request: Request, offset: int = Query(0, ge=0), limit: int = Query
         rows = db.execute(
             """SELECT instrument_id, symbol, name, exchange, market, currency, asset_type,
                       provider, provider_symbol, status FROM instruments
-               WHERE lower(status) IN ('active','listed') ORDER BY instrument_id LIMIT ? OFFSET ?""",
+               ORDER BY instrument_id LIMIT ? OFFSET ?""",
             (limit + 1, offset),
         ).fetchall()
     items = []
     for row in rows[:limit]:
         listing = dict(row)
         cap = capabilities_for(listing)
-        if cap.historical_ohlcv:
-            items.append(dict(listing, supported_intervals=cap.supported_intervals))
+        items.append(dict(listing, supported_intervals=cap.supported_intervals if cap.historical_ohlcv else []))
     return {"items": items, "next": offset + limit if len(rows) > limit else None}
 
 

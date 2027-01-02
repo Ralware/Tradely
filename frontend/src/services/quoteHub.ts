@@ -66,6 +66,20 @@ class QuoteHub {
   private entries = new Map<string, { ref: QuoteRef; count: number; liveCount: number }>();
   private quotes = new Map<string, Quote>();
   private listeners = new Set<Listener>();
+  // An unavailable response can leave the last valuation in the cache. Track
+  // its presentation status separately and recover on a valid observation.
+  private issues = new Map<string, 'disconnected' | 'stale'>();
+  feedIssue(id: string) { return this.issues.get(id); }
+
+  private disconnected(ids: string[]) {
+    let changed = false;
+    for (const id of ids) {
+      if (!this.entries.has(id) || this.issues.get(id) === 'disconnected') continue;
+      this.issues.set(id, 'disconnected');
+      changed = true;
+    }
+    if (changed) this.notify();
+  }
   private eventSource: EventSource | null = null;
   private reconnectTimer: number | null = null;
   private reconnectAttempts = 0;
@@ -122,6 +136,7 @@ class QuoteHub {
         if (instrument.activePortfolio) entry.liveCount -= 1;
         if (entry.count <= 0) {
           this.entries.delete(key);
+          this.issues.delete(key);
         }
       }
       if (this.entries.size === 0) {
@@ -230,7 +245,10 @@ class QuoteHub {
       }
       this.startPolling();
     } catch {
-      if (controller === this.restController) this.startPolling();
+      if (controller === this.restController) {
+        if (this.eventSource?.readyState !== 1) this.disconnected(ids);
+        this.startPolling();
+      }
     } finally {
       window.clearTimeout(timeout);
       if (controller === this.restController) {
@@ -249,9 +267,15 @@ class QuoteHub {
     if (!entry || (entry.ref.currency && entry.ref.currency !== quote.currency)) {
       return false;
     }
-    const next = resolveQuoteUpdate(this.quotes.get(quote.instrument_id), quote);
+    const previous = this.quotes.get(quote.instrument_id);
+    const next = resolveQuoteUpdate(previous, quote);
+    const issue = quote.price == null || quote.freshness === 'unavailable' ? 'disconnected'
+      : quote.is_stale || quote.freshness === 'stale' ? 'stale' : undefined;
+    const before = this.issues.get(quote.instrument_id);
+    if (issue) this.issues.set(quote.instrument_id, issue);
+    else if (next || quote.quote_time === previous?.quote_time) this.issues.delete(quote.instrument_id);
     if (!next) {
-      return false;
+      return before !== this.issues.get(quote.instrument_id);
     }
     this.quotes.delete(quote.instrument_id);
     this.quotes.set(quote.instrument_id, next);
@@ -318,6 +342,7 @@ class QuoteHub {
     };
     source.onerror = () => {
       if (this.eventSource !== source) return;
+      this.disconnected(ids);
       this.startPolling();
       // A CONNECTING stream already has a browser-managed retry. A CLOSED
       // stream does not, so retry it explicitly while consumers remain.

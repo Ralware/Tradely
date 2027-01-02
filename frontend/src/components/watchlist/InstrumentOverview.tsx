@@ -1,4 +1,4 @@
-import { CircleDot } from 'lucide-react';
+import { MarketStatus, marketState, useQuoteFeedIssue } from '../common/MarketStatus';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
@@ -62,21 +62,29 @@ export function InstrumentOverview({ watchlistControl }: { watchlistControl: Rea
   const price = quote?.last ?? prices.at(-1)?.value;
   const digits = pricePrecisionFor(price, chart.history?.priceMetadata ?? instrument);
   const status = quote?.marketStatus ?? chart.marketStatus;
-  const stale = quote?.isStale || quote?.freshness === 'stale';
+  const issue = useQuoteFeedIssue(instrumentId);
+  const stale = quote?.isStale || quote?.freshness === 'stale' || issue === 'stale';
   const timestamp = quote?.last != null ? quote.observationAt : chart.forming?.observed_at ?? chart.confirmed.at(-1)?.expected_close_at;
   const asOf = timestamp && new Date(timestamp);
-  const freshness = stale ? 'Stale quote' : quote?.last == null
+  const freshness = issue === 'disconnected' ? 'Quote disconnected' : stale ? 'Stale quote' : quote?.last == null
     ? (price == null ? 'Quote unavailable' : chart.forming ? 'Forming candle' : 'Historical close')
     : quote.freshness !== 'live' ? quote.freshness : undefined;
   const unavailable = !enabled || prices.length < 2;
   const loading = selected.loading || (enabled && chart.loading);
 
+  const state = marketState({
+    market: chart.marketStatus === 'closed' ? 'closed' : status,
+    pending: selected.quoteLoading || (loading && !quote),
+    failed: issue === 'disconnected' || chart.feedError || !!chart.error || !!selected.error,
+    stale: stale || chart.freshness === 'stale',
+    freshness: quote?.last != null ? quote.freshness : chart.forming ? chart.freshness : undefined,
+  });
   return <div className="instrument-view" data-target={target}>
     {watchlistControl && <div className="list-opener">{watchlistControl}</div>}
     {symbol && <header>
       <h1>{selected.name || symbol}</h1>
       <div className="listing"><span>{symbol}</span><span>{exchange}</span>
-        {status && <span title={status} data-open={!stale && ['open','24/7'].includes(status)}><CircleDot aria-hidden="true" /></span>}</div>
+        <MarketStatus state={state} /></div>
       <div className="current-price">
         <span><strong>{formatFixed(price, digits)}</strong> {currency}</span>
         <b data-tone={tone(quote?.change)}>{formatSignedFixed(quote?.change, digits)}</b>

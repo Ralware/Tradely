@@ -1,5 +1,7 @@
 """Run with the disposable market fixture. Optional images never enter the app."""
+import json
 import os
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -139,6 +141,37 @@ def test_historical_screen_opens_in_replay(page, site):
     expect(page.get_by_role("button", name="Exit replay", exact=True)).to_be_visible(timeout=15000)
 
 
+def test_confirmed_screen_traces_retired_gap_to_superview(page, site):
+    def market(route):
+        response = route.fetch()
+        payload = response.json()
+        for candle, (o, low, high, c) in zip(payload["candles"][-4:], [
+            (98, 96, 100, 99), (99, 98, 124, 122), (123, 120, 130, 125), (120, 99, 122, 112),
+        ], strict=True):
+            candle.update(open=o, low=low, high=high, close=c)
+        route.fulfill(response=response, json=payload)
+
+    page.context.route("**/api/market/candles?**", market)
+    page.goto(site + "/screener")
+    add_symbol(page, "BTCUSDT")
+    page.get_by_label("Condition timeframe", exact=True).select_option("4h")
+    page.get_by_role("button", name="Scan", exact=True).click()
+    expect(page.locator(".sc-page [role=status]")).to_contain_text("1 scanned", timeout=15000)
+    expect(page.locator(".sc-grid tbody button")).to_have_count(0)
+    page.locator(".sc-feature").first.click()
+    page.locator(".sc-menu b").get_by_text("Bullish FVG formation", exact=True).click()
+    page.get_by_role("button", name="Scan", exact=True).click()
+    page.locator(".sc-grid tbody button").first.click(timeout=15000)
+    condition = page.locator(".sc-detail section")
+    expect(condition).to_contain_text("Formed 1 candle ago")
+    expect(condition).to_contain_text("BTCUSDT/4h/Bullish FVG/")
+    expect(condition).to_contain_text("100 – 120 · Invalidated")
+    expect(condition).to_contain_text("Confirmation")
+    condition.get_by_role("link", name="Open in SuperView · 4H").click()
+    page.wait_for_url("**/superview?**interval=4h")
+    expect(page.get_by_role("button", name="Exit replay", exact=True)).to_be_visible(timeout=15000)
+
+
 def test_numeric_sort_columns_and_import(page, site):
     def market(route):
         response = route.fetch()
@@ -173,3 +206,44 @@ def test_numeric_sort_columns_and_import(page, site):
     upload.set_input_files({"name": "valid.json", "mimeType": "application/json", "buffer": export.value.path().read_bytes()})
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.get_by_label("Operator", exact=True)).to_have_value("Absent")
+
+def test_screener_retry_diagnostics(page, site):
+    calls = {"BTCUSDT": 0, "ETHUSDT": 0}
+
+    def stale(route):
+        response = route.fetch()
+        payload = response.json()
+        symbol = payload["instrument"]["symbol"]
+        calls[symbol] += 1
+        if symbol == "ETHUSDT" and calls[symbol] < 3:
+            payload.update(is_stale=True, warnings=["Latest verified candle is stale"])
+        route.fulfill(response=response, json=payload)
+
+    page.context.route("**/api/market/candles?**", stale)
+    page.goto(site + "/screener")
+    page.set_viewport_size({"width": 1520, "height": 940})
+    for symbol in calls:
+        add_symbol(page, symbol)
+    page.get_by_label("Operator", exact=True).select_option("Absent")
+    page.get_by_role("button", name="Scan", exact=True).click()
+    page.get_by_role("button", name="1 with errors").click(timeout=15000)
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("50% coverage")
+    page.get_by_label("Diagnostic category").select_option("STALE_DATA")
+    page.get_by_label("Diagnostic timeframe").select_option("1d")
+    page.get_by_label("Diagnostic exchange").select_option("BINANCE")
+    expect(dialog.get_by_role("link", name="SuperView")).to_have_attribute("href", re.compile("ETHUSDT"))
+    capture(page, "diagnostics-retry")
+    with page.expect_download() as download:
+        dialog.get_by_role("button", name="Export diagnostics").click()
+    exported = json.loads(download.value.path().read_text())
+    assert [d["category"] for d in exported["failures"]] == ["STALE_DATA"]
+    dialog.get_by_role("button", name="Retry ETHUSDT").click()
+    expect(dialog).to_contain_text("Latest verified candle is stale")
+    dialog.get_by_role("button", name="Retry failed").click()
+    expect(dialog).to_contain_text("All issues resolved.", timeout=15000)
+    expect(dialog).to_contain_text("100% coverage")
+    assert calls == {"BTCUSDT": 1, "ETHUSDT": 3}
+    page.keyboard.press("Escape")
+    page.get_by_label("Show results").select_option("All instruments")
+    expect(page.locator(".sc-grid tbody button")).to_have_count(2)

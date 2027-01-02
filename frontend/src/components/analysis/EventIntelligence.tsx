@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../common/ThemedSelect';
 import { Activity, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { Dialog } from '../common/Dialog';
@@ -53,32 +54,32 @@ export function EventList({params,open,revision}:{revision:number;params:QueryPa
   return <div className="event-list">
     <div className="event-tools" onChange={()=>setPage(1)}>
       <input type="search" aria-label="Search events" placeholder="Search events" value={search} maxLength={120} onChange={e=>setSearch(e.target.value)} />
-      <select aria-label="Event category" value={category} onChange={e=>{setCategory(e.target.value);setSubtype('');}}>
+      <ThemedSelect aria-label="Event category" value={category} onChange={e=>{setCategory(e.target.value);setSubtype('');}}>
         <option value="">All events</option>{Object.keys(categories).map(k=><option key={k}>{k}</option>)}
-      </select>
-      <select aria-label="Event subtype" value={subtype} onChange={e=>setSubtype(e.target.value)}>
+      </ThemedSelect>
+      <ThemedSelect aria-label="Event subtype" value={subtype} onChange={e=>setSubtype(e.target.value)}>
         <option value="">All types</option>{(categories[category] ?? Object.values(categories).flat()).map(k=><option key={k}>{k}</option>)}
-      </select>
-      <select aria-label="Event confirmation" value={status} onChange={e=>setStatus(e.target.value)}>
+      </ThemedSelect>
+      <ThemedSelect aria-label="Event confirmation" value={status} onChange={e=>setStatus(e.target.value)}>
         <option value="">All evidence</option>{['confirmed','reported','rumour','forecast','commentary','opinion','official statement','correction','allegation','unverified','disputed'].map(k=><option key={k}>{k}</option>)}
-      </select>
-      <select aria-label="Minimum relevance" value={relevance} onChange={e=>setRelevance(e.target.value)}>
+      </ThemedSelect>
+      <ThemedSelect aria-label="Minimum relevance" value={relevance} onChange={e=>setRelevance(e.target.value)}>
         <option value="">All relevance</option><option value="60">60+</option><option value="80">80+</option>
-      </select>
+      </ThemedSelect>
       <label><input type="checkbox" checked={divergent} onChange={e=>setDivergent(e.target.checked)} /> Opposite reaction</label>
       <button aria-expanded={study} onClick={()=>setStudy(!study)}><Activity aria-hidden="true" />Historical study</button>
     </div>
     {info?.data?.running===false && <p role="status">Analysis worker offline. Showing stored observations.</p>}
     {study && selected && <>
-      <label>Reaction horizon <select value={selected} onChange={e=>setMinutes(Number(e.target.value))}>
-        {horizons.map(m=><option key={m} value={m}>{horizonLabel(m)}</option>)}</select></label>
-      <label> Minimum coverage <select value={quality} onChange={e=>setQuality(e.target.value)}>
+      <label>Reaction horizon <ThemedSelect value={selected} onChange={e=>setMinutes(Number(e.target.value))}>
+        {horizons.map(m=><option key={m} value={m}>{horizonLabel(m)}</option>)}</ThemedSelect></label>
+      <label> Minimum coverage <ThemedSelect value={quality} onChange={e=>setQuality(e.target.value)}>
         <option value="1">100%</option><option value="0.95">95%</option><option value="0.9">90%</option>
-      </select></label>
-      <label> Benchmark <select value={benchmark} onChange={e=>setBenchmark(e.target.value)}>
+      </ThemedSelect></label>
+      <label> Benchmark <ThemedSelect value={benchmark} onChange={e=>setBenchmark(e.target.value)}>
         <option value="">All</option>
         {Array.from(new Set([benchmark,...(data?.items.map(e=>e.reaction.benchmark) ?? [])])).filter(Boolean).map(id=><option key={id}>{id}</option>)}
-      </select></label>
+      </ThemedSelect></label>
       <StudyPanel params={{...filters,benchmark,min_quality:quality}} minutes={selected} />
     </>}
     {result?.error ? <p role="alert">{result.error}</p> : !data ? <p role="status">Loading events…</p> :

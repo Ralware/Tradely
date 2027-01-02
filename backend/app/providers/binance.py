@@ -119,6 +119,18 @@ class BinanceProvider(MarketDataProvider):
                 self._clock = (anchor, epoch)
         return pd.Timestamp(epoch + time.monotonic() - anchor, unit="s", tz="UTC")
 
+    def cached_status(self, symbol: str) -> str | None:
+        """Read the exchangeInfo already requested for pricing or candles."""
+        with self._lock:
+            entry = self._listings.get(symbol.upper())
+            if not entry or entry[0] <= time.monotonic():
+                return None
+            return str(entry[1]["status"]) if entry[1].get("status") else None
+
+    def retry_after_seconds(self) -> int:
+        with self._lock:
+            return max(0, int(self._blocked_until - time.monotonic() + 0.999))
+
     def symbol_info(self, symbol: str, *, require_active: bool = True) -> dict:
         symbol = symbol.upper()
         now = time.monotonic()

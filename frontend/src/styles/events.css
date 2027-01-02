@@ -20,7 +20,7 @@
 .event-summary strong { font-size:13px; color:var(--accent); }
 .event-summary b[data-direction=positive], .event-detail [data-direction=positive] { color:var(--up); }
 .event-summary b[data-direction=negative], .event-detail [data-direction=negative] { color:var(--down); }
-dialog:has(.event-detail) { position:fixed; width:min(980px,96vw); background:var(--surface); }
+dialog:has(.event-detail) { position:fixed; width:min(980px,96vw); }
 .event-detail { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; font-variant-numeric:tabular-nums; }
 .event-detail h2 { font-size:21px; line-height:1.25; }
 .event-close { position:absolute; right:14px; top:12px; }

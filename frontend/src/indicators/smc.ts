@@ -24,11 +24,21 @@ export interface Drawing {
 }
 interface Pivot { level: number; index: number; crossed: boolean }
 interface Structure { leg: 0 | 1; bias: number; high?: Pivot; low?: Pivot }
-interface Block { index: number; created: number; high: number; low: number; direction: number }
-interface Gap { from: number; created?: number; to: number; top: number; bottom: number; direction: number }
+interface Block { zone: Observation; high: number; low: number; direction: number }
+interface Gap { from: number; zone?: Observation; to: number; top: number; bottom: number; direction: number }
 interface PeriodLevels { key: number; high: number; low: number }
 export interface SmcEvent { type: string; time: number; confirmed: boolean; originTime?: number; availableAt?: number }
-export interface SmcResult { drawings: Drawing[]; events: SmcEvent[]; colors: Map<number, string> }
+export interface SmcResult {
+  drawings: Drawing[];
+  events: SmcEvent[];
+  colors: Map<number, string>;
+  frames: readonly StructureFrame[];
+  activeZones: readonly Observation[];
+  gapFrame: string;
+  gapSupported: boolean;
+  gapPeriods: number;
+  gapReadyIndex?: number;
+}
 
 const emptyStructure = (): Structure => ({ leg: 0, bias: 0 });
 
@@ -52,31 +62,34 @@ function nextPivot(bars: readonly ReconciledCandle[], i: number, length: number,
   return { side, old, next };
 }
 
+// Indices are relative to this replay prefix. IDs remain stable when the prefix shifts.
 export interface Observation {
+  id: string;
   type: string;
   origin: number;
+  index: number;
+  originTime: number;
+  time: number;
+  confirmationTime: number | null;
   price: number;
   direction: number;
   bounds?: [number, number];
-  created?: number;
-  invalidated?: boolean;
+  invalidates?: string;
 }
 export interface StructureFrame {
   index: number;
   internal: number;
   swing: number;
-  displayBias: number;
-  high?: Pick<Pivot, 'level' | 'index'>;
-  low?: Pick<Pivot, 'level' | 'index'>;
+  high?: Observation;
+  low?: Observation;
+  ranges: readonly Observation[];
   atr: number;
-  observations: Observation[];
-  previous: Record<string, number>;
+  observations: readonly Observation[];
+  previous: readonly Observation[];
 }
 
 interface SmcOptions {
-  // Emit native transitions before applying any display retention or styling.
-  observe?: (frame: StructureFrame) => void;
-  developing?: boolean;
+  headless?: boolean;
   exchange?: string;
   confirmedGapsOnly?: boolean;
   previousSameTimeframeLevels?: boolean;
@@ -94,7 +107,10 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
   let drawings: Drawing[] = [];
   let present = new Map<string, Drawing>();
   const colors = new Map<number, string>();
-  let gaps: Gap[] = [];
+  let gaps: (Gap & { zone: Observation })[] = [];
+  let gapPeriods = 0;
+  let gapReadyIndex: number | undefined;
+  const frames: StructureFrame[] = [];
   const highs: number[] = [];
   const lows: number[] = [];
   const mono = config.style === 'Monochrome';
@@ -102,11 +118,27 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
     mono ? (direction === 1 ? '#b2b5be' : '#5d606b') : String(config[scope + (direction === 1 ? 'Bull' : 'Bear') + suffix]);
   let activeIndex = 0;
   let observations: Observation[] = [];
-  const observe = options.observe;
-  function zone(type: string, origin: number, created: number, direction: number,
-    a: number, b: number, invalidated = false) {
-    if (observe) observations.push({ type, origin, created, direction, price: (a + b) / 2,
-      bounds: [Math.min(a, b), Math.max(a, b)], invalidated });
+  function observation(type: string, origin: number, direction: number, price: number,
+    bounds?: [number, number], invalidates?: string): Observation {
+    const bar = bars[activeIndex];
+    const originTime = bars[origin].time;
+    const close = Date.parse(bar.expected_close_at ?? '') / 1000;
+    return { type, origin, index: activeIndex, originTime, time: bar.time, price, direction, bounds, invalidates,
+      id: [type, originTime, bar.time, ...(invalidates ? [invalidates] : [])].join('/'),
+      confirmationTime: bar.status === 'final' && Number.isFinite(close) ? close : null };
+  }
+  function record(type: string, origin: number, direction: number, price: number,
+    bounds?: [number, number], invalidates?: string) {
+    const item = observation(type, origin, direction, price, bounds, invalidates);
+    observations.push(item);
+    return item;
+  }
+  function zone(type: string, origin: number, direction: number, a: number, b: number) {
+    return record(type, origin, direction, (a + b) / 2, [Math.min(a, b), Math.max(a, b)]);
+  }
+  function invalidate(item: Observation) {
+    const type = item.type + (item.type.endsWith('OB') ? ' Breakout' : ' Invalidation');
+    return record(type, item.origin, -item.direction, item.price, item.bounds, item.id);
   }
   function availability(from: number, index: number) {
     const availableAt = Date.parse(bars[index]?.expected_close_at ?? '') / 1000;
@@ -114,7 +146,7 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
       ? { originTime: bars[from]?.time, availableAt } : {};
   }
   const plot = (group: string, base: Drawing) => {
-    if (observe) return;
+    if (options.headless) return;
     const drawing = { ...base, ...availability(base.from, activeIndex) };
     if (config.mode === 'Present') present.set(group, drawing);
     else {
@@ -122,9 +154,10 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
       if (drawings.length > 1000) drawings.shift();
     }
   };
-  const emit = (type: string, i: number, confirmed = bars[i].status === 'final', origin = i) => {
-    if (observe) return;
-    events.push({ type, time: bars[i].time, confirmed, ...(confirmed ? availability(origin, i) : {}) });
+  // Legacy chart event stream is a bounded projection of the same observations.
+  const emit = (item: Observation, confirmed = bars[item.index].status === 'final') => {
+    events.push({ type: item.type, time: item.time, confirmed,
+      ...(confirmed ? availability(item.origin, item.index) : {}) });
     if (events.length > 500) events.shift();
   };
   let atr = NaN;
@@ -138,9 +171,9 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
   let displayStart = 0;
   let displayBias = 0;
   const gapFrame = config.timeframe === 'Chart timeframe' ? timeframe : String(config.timeframe);
-  const gapEnabled = config.gaps && supportsGapTimeframe(gapFrame, timeframe, market, exchange);
+  const gapSupported = supportsGapTimeframe(gapFrame, timeframe, market, exchange);
   const levelTypes = ([['daily', '1d', 'D'], ['weekly', '1wk', 'W'], ['monthly', '1mo', 'M']] as const)
-    .filter(([name, interval]) => config[name] && supportsGapTimeframe(interval, timeframe, market, exchange));
+    .filter(([, interval]) => supportsGapTimeframe(interval, timeframe, market, exchange));
   let levels: Partial<Record<string, { current: PeriodLevels; previous?: PeriodLevels; beforeLatest?: PeriodLevels }>> = {};
   let aggregate: { key: number; first: number; high: number; low: number; open: number; close: number; published?: boolean; contiguous: boolean; lastClose: number } | undefined;
   let historical: NonNullable<typeof aggregate>[] = [];
@@ -162,26 +195,26 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
       top: bullish ? current.low : earlier.low, bottom: bullish ? earlier.high : current.high,
       direction: bullish ? 1 : -1,
     } : null;
-    return { delta: Math.abs(delta), gap };
+    return { delta: Math.abs(delta), gap, ready: true };
   }
 
   function gapName(gap: Gap) {
     return gap.direction === 1 ? 'Bullish FVG' : 'Bearish FVG';
   }
 
-  function detectGap(current: NonNullable<typeof aggregate>, index: number, confirmed: boolean) {
-    const { delta, gap } = gapCandidate(current);
+  function detectGap(current: NonNullable<typeof aggregate>, confirmed: boolean) {
+    const { delta, gap, ready } = gapCandidate(current);
+    if (ready && confirmed) gapReadyIndex ??= activeIndex;
     deltaSum += delta;
     if (!gap) return;
-    gaps.unshift({ ...gap, created: index });
-    zone(gapName(gap), current.first, index, gap.direction, gap.bottom, gap.top);
-    if (!observe && gaps.length > 230) gaps.pop();
-    emit(gapName(gap), index, confirmed, current.first);
+    const item = zone(gapName(gap), current.first, gap.direction, gap.bottom, gap.top);
+    gaps.unshift({ ...gap, zone: item });
+    if (config.gaps) emit(item, confirmed);
   }
 
   function advance(i: number) {
     activeIndex = i;
-    if (observe) observations = [];
+    observations = [];
     const bar = bars[i];
     const before = bars[i - 1];
     for (const [name, interval] of levelTypes) {
@@ -196,7 +229,7 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
         beforeLatest: old,
       };
     }
-    if (config.candles) colors.set(bar.time, color('swing', internal.bias === 1 ? 1 : -1));
+    if (!options.headless && config.candles) colors.set(bar.time, color('swing', internal.bias === 1 ? 1 : -1));
     const tr = before ? Math.max(bar.high - bar.low, Math.abs(bar.high - before.close), Math.abs(bar.low - before.close)) : bar.high - bar.low;
     trSum += tr;
     if (before) rangeSum += tr;
@@ -216,35 +249,33 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
     const oldLevels = { internal: { high: internal.high?.level, low: internal.low?.level }, swing: { high: swing.high?.level, low: swing.low?.level } };
     const swingPivot = nextPivot(bars, i, Number(config.swingLength), swing);
     const internalPivot = nextPivot(bars, i, 5, internal);
-    if (observe) {
-      for (const [scope, pivot] of [['Internal', internalPivot], ['Swing', swingPivot]] as const) {
-        if (pivot) observations.push({ type: scope + (pivot.side === 'high' ? ' High' : ' Low'),
-          origin: pivot.next.index, price: pivot.next.level, direction: pivot.side === 'high' ? -1 : 1 });
-      }
+    for (const [scope, pivot] of [['Internal', internalPivot], ['Swing', swingPivot]] as const) {
+      if (pivot) record(scope + (pivot.side === 'high' ? ' High' : ' Low'),
+        pivot.next.index, pivot.side === 'high' ? -1 : 1, pivot.next.level);
     }
     if (swingPivot) {
       const { side, next, old } = swingPivot;
       if (side === 'high') trailingHigh = next;
       else trailingLow = next;
       trailingStart = next.index;
-      if (config.points || observe) {
-        const label = side === 'high' ? (old && next.level > old.level ? 'HH' : 'LH') : (old && next.level < old.level ? 'LL' : 'HL');
-        if (observe) observations.push({ type: label, origin: next.index, price: next.level, direction: side === 'high' ? -1 : 1 });
+      const label = side === 'high' ? (old && next.level > old.level ? 'HH' : 'LH') : (old && next.level < old.level ? 'LL' : 'HL');
+      record(label, next.index, side === 'high' ? -1 : 1, next.level);
+      if (config.points) {
         plot('swing-point', { type: 'label', from: next.index, to: next.index, y: next.level,
           color: color('swing', side === 'low' ? 1 : -1), label, below: side === 'low', size: 'Small' });
       }
     }
-    const eq = config.equal ? nextPivot(bars, i, Number(config.equalBars), equal) : undefined;
+    const eq = nextPivot(bars, i, Number(config.equalBars), equal);
     if (eq?.old && Math.abs(eq.old.level - eq.next.level) < Number(config.threshold) * atr) {
       const label = eq.side === 'high' ? 'EQH' : 'EQL';
-      plot(label, { type: 'line', from: eq.old.index, to: eq.next.index, y: eq.old.level, endY: eq.next.level,
+      const item = record(label, eq.next.index, label === 'EQH' ? -1 : 1, eq.next.level);
+      if (config.equal) plot(label, { type: 'line', from: eq.old.index, to: eq.next.index, y: eq.old.level, endY: eq.next.level,
         style: 'Dotted', label, color: color('swing', eq.side === 'high' ? -1 : 1), below: eq.side === 'low', size: String(config.equalSize) });
-      emit(label, i, undefined, eq.next.index);
-      if (observe) observations.push({ type: label, origin: eq.next.index, price: eq.next.level, direction: label === 'EQH' ? -1 : 1 });
+      if (config.equal) emit(item);
     }
 
     for (const [scope, state] of [['internal', internal], ['swing', swing]] as const) {
-      if (!config[scope] && !config[scope + 'OB'] && !(scope === 'internal' ? config.candles : config.extremes)) continue;
+      const visible = config[scope] || config[scope + 'OB'] || (scope === 'internal' ? config.candles : config.extremes);
       for (const [side, direction] of [['high', 1], ['low', -1]] as const) {
         const pivot = state[side];
         const lastLevel = oldLevels[scope][side];
@@ -259,38 +290,39 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
         pivot.crossed = true;
         state.bias = direction;
         const type = (scope === 'internal' ? 'Internal ' : 'Swing ') + (direction === 1 ? 'Bullish ' : 'Bearish ') + tag;
-        emit(type, i, undefined, pivot.index);
-        if (observe) observations.push({ type, direction, price: pivot.level, origin: pivot.index });
+        const change = record(type, pivot.index, direction, pivot.level);
+        if (visible) emit(change);
         const filter = config[scope + (direction === 1 ? 'Bull' : 'Bear')];
         if (config[scope] && (filter === 'All' || filter === tag)) {
           plot(scope, { type: 'line', from: pivot.index, to: i, y: pivot.level, label: tag, below: direction < 0,
             color: color(scope, direction), size: String(config[scope + 'Size']), style: scope === 'internal' ? 'Dashed' : 'Solid' });
         }
-        if (config[scope + 'OB'] && pivot.index < i) {
+        if (pivot.index < i) {
           let index = pivot.index;
           const list = direction === 1 ? lows : highs;
           for (let n = index + 1; n < i; n++) if (direction * list[n] < direction * list[index]) index = n;
-          blocks[scope].unshift({ index, created: i, high: highs[index], low: lows[index], direction });
-          zone(scope + (direction === 1 ? ' Bullish OB' : ' Bearish OB'), index, i, direction, highs[index], lows[index]);
-          if (!observe && blocks[scope].length > 100) blocks[scope].pop();
+          const item = zone(scope + (direction === 1 ? ' Bullish OB' : ' Bearish OB'), index, direction, highs[index], lows[index]);
+          blocks[scope].unshift({ zone: item, high: highs[index], low: lows[index], direction });
         }
       }
       blocks[scope] = blocks[scope].filter(block => {
         const value = config.mitigation === 'Close' ? bar.close : block.direction === 1 ? bar.low : bar.high;
         const crossed = block.direction === 1 ? value < block.low : value > block.high;
-        if (crossed) zone(scope + (block.direction === 1 ? ' Bullish OB' : ' Bearish OB'),
-          block.index, block.created, block.direction, block.high, block.low, true);
-        if (crossed) emit(scope + (block.direction === 1 ? ' Bullish OB Breakout' : ' Bearish OB Breakout'), i, undefined, block.index);
+        if (crossed) {
+          const breakout = invalidate(block.zone);
+          if (config[scope + 'OB']) emit(breakout);
+        }
         return !crossed;
       });
     }
 
-    if (gapEnabled) {
+    if (gapSupported) {
       const sameFrame = gapFrame === timeframe;
       const key = sameFrame ? bar.time : periodKey(bar.time, gapFrame, timeframe, market, exchange);
+      if (aggregate?.key !== key) gapPeriods++;
       if (aggregate && aggregate.key !== key) {
         if (!sameFrame && !aggregate.published && (!confirmedGapsOnly || market !== 'crypto')) {
-          detectGap(aggregate, i, before?.status === 'final');
+          detectGap(aggregate, before?.status === 'final');
         }
         historical.push(aggregate);
         if (historical.length > 2) historical.shift();
@@ -299,7 +331,7 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
       for (let n = gaps.length - 1; n >= 0; n--) {
         const gap = gaps[n];
         if (gap.direction === 1 ? bar.low < gap.bottom : bar.high > gap.top) {
-          zone(gapName(gap), gap.from, gap.created!, gap.direction, gap.bottom, gap.top, true);
+          invalidate(gap.zone);
           gaps.splice(n, 1);
         }
       }
@@ -317,83 +349,106 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
       const completed = bar.status === 'final' && (close !== null ? lastClose === close
         : closesIntradayBucket(bar.time, lastClose, gapFrame, timeframe, market, exchange))
         && (!confirmedGapsOnly || aggregate.contiguous);
-      if ((sameFrame && (!confirmedGapsOnly || options.developing || bar.status === 'final')) || (!sameFrame && completed && !aggregate.published)) {
-        detectGap(aggregate, i, bar.status === 'final');
+      if ((sameFrame && (!confirmedGapsOnly || bar.status === 'final')) || (!sameFrame && completed && !aggregate.published)) {
+        detectGap(aggregate, bar.status === 'final');
         aggregate.published = true;
-      } else if (observe && options.developing && !sameFrame && bar.status === 'forming') {
-        const pending = gapCandidate(aggregate).gap;
-        if (pending) zone(gapName(pending), aggregate.first, i, pending.direction, pending.bottom, pending.top);
       }
     }
-    if (observe) {
-      const previous: Record<string, number> = {};
-      for (const [name, , tag] of levelTypes) {
-        const period = levels[name]?.previous;
-        if (period) {
-          previous['P' + tag + 'H'] = period.high;
-          previous['P' + tag + 'L'] = period.low;
-        }
-      }
-      observe({ index: i, atr, internal: internal.bias, swing: swing.bias, displayBias,
-        high: displayHigh && { level: displayHigh.level, index: displayHigh.index },
-        low: displayLow && { level: displayLow.level, index: displayLow.index }, observations, previous });
-    }
-  }
 
-  function collect(): SmcResult {
-    const last = bars.length - 1;
-    if (observe || last < 0) return { drawings: [], events: [], colors: new Map() };
-    const output = [...drawings, ...present.values()];
-    for (const scope of ['internal', 'swing'] as const) {
-      for (const block of blocks[scope].slice(0, Number(config[scope + 'Count']))) {
-        const fill = mono ? color(scope, block.direction) + '33' : color(scope, block.direction, 'OB');
-        output.push({ type: 'box', from: block.index, to: last, y: block.high, endY: block.low, color: fill, extend: true, ...availability(block.index, block.created) });
-      }
+    // These are the exact levels used by collect(). Persist the first publication
+    // index until a level changes, including across repeated forming updates.
+    const prior = frames[i - 1];
+    function extreme(pivot: Pivot | undefined, side: string, direction: number, old?: Observation) {
+      if (!pivot) return;
+      const type = (displayBias === direction ? 'Strong ' : 'Weak ') + side;
+      return old?.type === type && old.origin === pivot.index ? old : observation(type, pivot.index, direction, pivot.level);
     }
-    const pendingGap = !confirmedGapsOnly && gapEnabled && gapFrame !== timeframe && aggregate && !aggregate.published ? gapCandidate(aggregate).gap : null;
-    for (const gap of pendingGap ? [pendingGap, ...gaps] : gaps) {
-      const fill = mono ? color('swing', gap.direction) + '4d' : String(config[gap.direction === 1 ? 'bullGap' : 'bearGap']);
-      const mid = (gap.top + gap.bottom) / 2;
-      for (const [top, bottom] of [[gap.top, mid], [mid, gap.bottom]]) {
-        output.push({ type: 'box', from: gap.from, to: gap.to, y: top, endY: bottom, color: fill,
-          ...(gap.created === undefined ? {} : availability(gap.from, gap.created)) });
-      }
-    }
-    if (config.extremes) {
-      for (const [pivot, side, direction] of [[displayHigh, 'High', -1], [displayLow, 'Low', 1]] as const) {
-        if (!pivot) continue;
-        output.push({ type: 'line', from: pivot.index, to: last + 20, y: pivot.level, color: color('swing', direction),
-          label: (displayBias === direction ? 'Strong ' : 'Weak ') + side, below: direction === 1, size: 'Tiny', extend: true, ...availability(pivot.index, last) });
-      }
-    }
-    if (config.zones && displayHigh && displayLow) {
-      const high = displayHigh.level;
-      const low = displayLow.level;
-      const spread = high - low;
-      for (const [name, top, bottom, fill] of [
-        ['Premium', high, high - spread * .05, mono ? '#5d606bff' : String(config.premium)],
-        ['Equilibrium', low + spread * .525, low + spread * .475, String(config.equilibrium)],
-        ['Discount', low + spread * .05, low, mono ? '#b2b5beff' : String(config.discount)],
+    const high = extreme(displayHigh, 'High', -1, prior?.high);
+    const low = extreme(displayLow, 'Low', 1, prior?.low);
+    const ranges: Observation[] = [];
+    if (high && low) {
+      const spread = high.price - low.price;
+      for (const [name, top, bottom, direction] of [
+        ['Premium', high.price, high.price - spread * .05, -1],
+        ['Equilibrium', low.price + spread * .525, low.price + spread * .475, bar.close < low.price + spread / 2 ? -1 : 1],
+        ['Discount', low.price + spread * .05, low.price, 1],
       ] as const) {
-        output.push({ type: 'box', from: displayStart, to: last, y: top, endY: bottom, color: configurableZoneOpacity && !mono ? fill : fill.slice(0, 7) + '33', label: name, ...availability(displayStart, last) });
+        const old = prior?.ranges[ranges.length];
+        ranges.push(old?.origin === displayStart && old.bounds?.[0] === bottom && old.bounds[1] === top
+          ? old : observation(name, displayStart, direction, (top + bottom) / 2, [bottom, top]));
       }
     }
+    const previous: Observation[] = [];
     for (const [name, interval, tag] of levelTypes) {
       const tracker = levels[name];
       const selected = timeframe !== interval ? tracker?.previous
         : previousSameTimeframeLevels ? tracker?.beforeLatest : tracker?.current;
       if (!selected) continue;
-      const { high, low } = selected;
-      for (const [from, side, suffix] of [[high, 'high', 'H'], [low, 'low', 'L']] as const) {
-        output.push({ type: 'line', from, to: last + 20, y: bars[from][side],
-          color: String(config[name + 'Color']), style: String(config[name + 'Style']), label: 'P' + tag + suffix, extend: true, ...availability(from, last) });
+      for (const [from, side, suffix] of [[selected.high, 'high', 'H'], [selected.low, 'low', 'L']] as const) {
+        const type = 'P' + tag + suffix;
+        const old = prior?.previous.find(item => item.type === type);
+        previous.push(old?.origin === from ? old : observation(type, from, side === 'high' ? -1 : 1, bars[from][side]));
       }
+    }
+    frames.push({ index: i, atr, internal: internal.bias, swing: swing.bias, high, low, ranges, observations, previous });
+  }
+
+  function collect(): SmcResult {
+    const last = bars.length - 1;
+    const native = {
+      frames: frames.slice(), gapFrame, gapSupported, gapPeriods, gapReadyIndex,
+      activeZones: [...gaps, ...blocks.internal, ...blocks.swing].map(item => item.zone),
+    };
+    if (options.headless || last < 0) return { ...native, drawings: [], events: events.slice(), colors: new Map() };
+    const output = [...drawings, ...present.values()];
+    const frame = frames[last];
+    for (const scope of ['internal', 'swing'] as const) {
+      if (!config[scope + 'OB']) continue;
+      for (const block of blocks[scope].slice(0, Number(config[scope + 'Count']))) {
+        const fill = mono ? color(scope, block.direction) + '33' : color(scope, block.direction, 'OB');
+        output.push({ type: 'box', from: block.zone.origin, to: last, y: block.high, endY: block.low, color: fill,
+          extend: true, ...availability(block.zone.origin, block.zone.index) });
+      }
+    }
+    const pendingGap = config.gaps && !confirmedGapsOnly && gapSupported && gapFrame !== timeframe && aggregate && !aggregate.published
+      ? gapCandidate(aggregate).gap : null;
+    // Drawing limits never retire computational zones.
+    const visibleGaps = config.gaps ? gaps.slice(0, 230) : [];
+    for (const gap of pendingGap ? [pendingGap, ...visibleGaps] : visibleGaps) {
+      const fill = mono ? color('swing', gap.direction) + '4d' : String(config[gap.direction === 1 ? 'bullGap' : 'bearGap']);
+      const mid = (gap.top + gap.bottom) / 2;
+      for (const [top, bottom] of [[gap.top, mid], [mid, gap.bottom]]) {
+        output.push({ type: 'box', from: gap.from, to: gap.to, y: top, endY: bottom, color: fill,
+          ...(gap.zone ? availability(gap.from, gap.zone.index) : {}) });
+      }
+    }
+    if (config.extremes) {
+      for (const pivot of [frame.high, frame.low]) {
+        if (!pivot) continue;
+        output.push({ type: 'line', from: pivot.origin, to: last + 20, y: pivot.price, color: color('swing', pivot.direction),
+          label: pivot.type, below: pivot.direction === 1, size: 'Tiny', extend: true, ...availability(pivot.origin, pivot.index) });
+      }
+    }
+    if (config.zones) {
+      for (const range of frame.ranges) {
+        const [bottom, top] = range.bounds!;
+        const fill = mono && range.type !== 'Equilibrium' ? color('swing', range.direction) + 'ff'
+          : String(config[range.type.toLowerCase()]);
+        output.push({ type: 'box', from: range.origin, to: last, y: top, endY: bottom,
+          color: configurableZoneOpacity && !mono ? fill : fill.slice(0, 7) + '33', label: range.type, ...availability(range.origin, range.index) });
+      }
+    }
+    for (const point of frame.previous) {
+      const name = point.type[1] === 'D' ? 'daily' : point.type[1] === 'W' ? 'weekly' : 'monthly';
+      if (config[name]) output.push({ type: 'line', from: point.origin, to: last + 20, y: point.price,
+        color: String(config[name + 'Color']), style: String(config[name + 'Style']), label: point.type,
+        extend: true, ...availability(point.origin, point.index) });
     }
     const count = { line: 0, box: 0, label: 0 };
     const visibleEvents = pendingGap
       ? [...events, { type: gapName(pendingGap), time: bars[last].time, confirmed: false }]
       : [...events];
-    return { drawings: output.reverse().filter(drawing => {
+    return { ...native, drawings: output.reverse().filter(drawing => {
       if (count[drawing.type] >= 500 || (drawing.type !== 'label' && drawing.label && count.label >= 500)) return false;
       count[drawing.type]++;
       if (drawing.type !== 'label' && drawing.label) count.label++;
@@ -410,15 +465,16 @@ function createReplay(config: Settings, timeframe: string, market: Market | unde
     const checkpoint = structuredClone({
       internal, swing, equal, blocks, events, drawings, present, gaps, historical,
       atr, trSum, rangeSum, trailingHigh, trailingLow, trailingStart,
-      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum, levels,
+      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum, levels, gapPeriods, gapReadyIndex,
     });
     advance(finalCount);
     const result = collect();
     ({
       internal, swing, equal, blocks, events, drawings, present, gaps, historical,
       atr, trSum, rangeSum, trailingHigh, trailingLow, trailingStart,
-      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum, levels,
+      displayHigh, displayLow, displayStart, displayBias, aggregate, deltaSum, levels, gapPeriods, gapReadyIndex,
     } = checkpoint);
+    frames.length = finalCount;
     highs.length = finalCount;
     lows.length = finalCount;
     colors.delete(bars[finalCount].time);

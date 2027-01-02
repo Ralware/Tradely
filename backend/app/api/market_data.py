@@ -17,12 +17,19 @@ from app.api.shared import (
     _market_target,
     _to_json_records,
 )
+from app.core.binance_sessions import verified_breaks
 from app.core.candle_finality import publication_delay
 from app.core.candle_repository import IDENTITY
 from app.core.instruments import parse_instrument_id
 from app.core.sessions import regular_session_windows
 from app.core.timeframes import HISTORY_DAYS, canonical_interval
-from app.providers.base import ProviderError, get_adjustment_status
+from app.providers.base import (
+    ProviderAccessDenied,
+    ProviderError,
+    ProviderInvalidInstrument,
+    ProviderRateLimited,
+    get_adjustment_status,
+)
 from app.services.technical_rating_cache import SnapshotCalculationCache, technical_rating_cache
 from app.services.tv_technical_rating import (
     build_technical_summary as build_tv_technical_summary,
@@ -232,6 +239,7 @@ def candles(
     refresh_latest: bool = False,
     adjustment_mode: str | None = None,
     end_at: datetime | None = None,
+    since_revision: int | None = None,
 ) -> dict[str, Any]:
     instrument = _market_target(
         request, symbol=symbol, instrument_id=instrument_id, market=market, exchange=exchange
@@ -251,6 +259,12 @@ def candles(
             adjustment_mode=adjustment_mode, end_at=pd.Timestamp(end_at) if end_at is not None else None,
         )
     except (ProviderError, ValueError) as exc:
+        cause = exc.__cause__ or exc
+        if isinstance(cause, ProviderRateLimited):
+            wait = request.app.state.market_service.binance.retry_after_seconds() if market == "crypto" else 0
+            raise HTTPException(429, str(cause), headers={"Retry-After": str(wait or 60)}) from exc
+        if isinstance(cause, (ProviderInvalidInstrument, ProviderAccessDenied)):
+            raise HTTPException(422 if isinstance(cause, ProviderInvalidInstrument) else 403, str(cause)) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     latest = frame.index[-1].to_pydatetime()
     stale = _is_stale(frame, market, interval)
@@ -261,6 +275,21 @@ def candles(
     if frame.attrs.get("sync_error"):
         warnings.append(frame.attrs["sync_error"])
         stale = True
+    service = request.app.state.market_service
+    spot = market == "crypto" and exchange == "BINANCE"
+    breaks = verified_breaks(frame, symbol, interval) if spot else []
+    binance = getattr(service, "binance", None)
+    status = binance.cached_status(symbol) if spot and hasattr(binance, "cached_status") else None
+    delta = None
+    payload = frame
+    revision = frame.attrs.get("data_revision")
+    if (end_at is None and since_revision is not None and revision is not None
+            and 0 <= since_revision <= revision and "series_id" in frame.attrs):
+        changed = [] if revision == since_revision else service.repository.revised_opens(
+            frame.attrs["series_id"], since_revision, revision)
+        if changed is not None:
+            payload = frame.loc[frame.index.isin(pd.to_datetime(changed, unit="ms", utc=True))]
+            delta = since_revision
     quality = frame.attrs.get("coverage_quality", {})
     if frame.attrs.get("price_basis_warning"):
         warnings.append(frame.attrs["price_basis_warning"])
@@ -293,7 +322,8 @@ def candles(
         "price_basis_status": frame.attrs.get("price_basis_status"), "price_basis_warning": frame.attrs.get("price_basis_warning"),
         "publication_delay_seconds": publication_delay(frame.attrs.get("provider_id")).total_seconds(),
         "last_candle_at": latest.isoformat(), "count": len(frame),
-        "candles": _to_json_records(frame),
+        "candles": _to_json_records(payload), "delta_from": delta,
+        "spot_status": status, "verified_breaks": breaks,
         "warnings": warnings,
     }
 

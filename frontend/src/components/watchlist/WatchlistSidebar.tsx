@@ -60,13 +60,13 @@ export function WatchlistSidebar({ selectedInstrumentId, onSelectInstrument, onC
         setFiltering(!filtering);
         setFilter('');
       }}>Watchlist <ChevronDown aria-hidden="true" /></button>
-      <button title="Add Instrument" aria-label="Add Instrument" ref={addButton} aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
+      <button data-tooltip="Add Instrument" aria-label="Add Instrument" ref={addButton} aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
         <Plus aria-hidden="true" />
       </button>
-      <button title={onClose ? 'Close Drawer' : 'Collapse watchlist'} aria-label={onClose ? 'Close Drawer' : 'Collapse watchlist'} onClick={onClose ?? onCollapse}>
+      <button data-tooltip={onClose ? 'Close Drawer' : 'Collapse watchlist'} aria-label={onClose ? 'Close Drawer' : 'Collapse watchlist'} onClick={onClose ?? onCollapse}>
         {onClose ? <X aria-hidden="true" /> : <PanelRightClose aria-hidden="true" />}
       </button>
-      <button ref={menuButton} title="Watchlist menu" aria-label="Watchlist menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+      <button ref={menuButton} data-tooltip="Watchlist menu" aria-label="Watchlist menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
         <Ellipsis aria-hidden="true" />
       </button>
     </div>
@@ -103,14 +103,14 @@ export function WatchlistSidebar({ selectedInstrumentId, onSelectInstrument, onC
         return <div className="quote-entry" key={key}>
           <button aria-current={key === selectedInstrumentId || undefined}
             aria-label={listing} aria-description={[quoteLabel(quote), formatNumber(quote?.price, digits), formatPercent(pct)].join(', ')}
-            title={[listing, item.name, quoteLabel(quote)].filter(Boolean).join(' · ')} onClick={() => onSelectInstrument(item)}>
+            data-tooltip={[listing, item.name, quoteLabel(quote)].filter(Boolean).join(' · ')} onClick={() => onSelectInstrument(item)}>
             <span><b className="ticker">{item.symbol}</b>
               {stale && <small role="img" aria-label="Stale quote"><Clock3 aria-hidden="true" /></small>}</span>
             <span>{formatNumber(quote?.price, digits)}</span>
             <span data-tone={tone(change)}>{formatNumber(change, digits)}</span>
             <span data-tone={tone(pct)}>{formatPercent(pct)}</span>
           </button>
-          <button className="icon-button" aria-busy={removing.has(key) || undefined} title={'Remove ' + listing} aria-label={'Remove ' + listing} onClick={event => void handleRemove(event, item)}><X aria-hidden="true" /></button>
+          <button className="icon-button" aria-busy={removing.has(key) || undefined} data-tooltip={'Remove ' + listing} aria-label={'Remove ' + listing} onClick={event => void handleRemove(event, item)}><X aria-hidden="true" /></button>
         </div>;
       })}
     </div>

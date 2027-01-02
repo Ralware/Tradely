@@ -58,17 +58,21 @@ Distance, width and midpoint distance support percentage, ATR or absolute units.
 | Lower high (LH) | LH | SMC | event | 1 |
 | Lower low (LL) | LL | SMC | event | 1 |
 
+Plain gap and block names use only active zones for operator set 1. The separately named formation filters include invalidated zones. The Active variants expose measurements and candidate selection.
+
 ## Fair value gaps
 
 | Filter | Key | Source | Kind | Operator set |
 | --- | --- | --- | --- | --- |
 | Bullish FVG | Bullish FVG | SMC | event | 1 |
+| Bullish FVG formation | Bullish FVG formation | SMC | event | 1 |
 | Active Bullish FVG | Active Bullish FVG | SMC | zone | 5 |
 | Invalidated Bullish FVG | Invalidated Bullish FVG | SMC | zone | 6 |
 | Active Bullish FVG count | Bullish FVG count | Derived | number | 4 |
 | Bullish FVG invalidation | Bullish FVG Invalidation | SMC | event | 1 |
 | Bullish FVG retest | Bullish FVG retest | Derived | event | 1 |
 | Bearish FVG | Bearish FVG | SMC | event | 1 |
+| Bearish FVG formation | Bearish FVG formation | SMC | event | 1 |
 | Active Bearish FVG | Active Bearish FVG | SMC | zone | 5 |
 | Invalidated Bearish FVG | Invalidated Bearish FVG | SMC | zone | 6 |
 | Active Bearish FVG count | Bearish FVG count | Derived | number | 4 |
@@ -80,24 +84,28 @@ Distance, width and midpoint distance support percentage, ATR or absolute units.
 | Filter | Key | Source | Kind | Operator set |
 | --- | --- | --- | --- | --- |
 | Internal Bullish Order Block | internal Bullish OB | SMC | event | 1 |
+| Internal Bullish Order Block formation | internal Bullish OB formation | SMC | event | 1 |
 | Active Internal Bullish Order Block | Active internal Bullish OB | SMC | zone | 7 |
 | Invalidated Internal Bullish Order Block | Invalidated internal Bullish OB | SMC | zone | 6 |
 | Active Internal Bullish Order Block count | internal Bullish OB count | Derived | number | 4 |
 | Internal Bullish Order Block breakout | internal Bullish OB Breakout | SMC | event | 1 |
 | Internal Bullish Order Block retest | internal Bullish OB retest | Derived | event | 1 |
 | Swing Bullish Order Block | swing Bullish OB | SMC | event | 1 |
+| Swing Bullish Order Block formation | swing Bullish OB formation | SMC | event | 1 |
 | Active Swing Bullish Order Block | Active swing Bullish OB | SMC | zone | 7 |
 | Invalidated Swing Bullish Order Block | Invalidated swing Bullish OB | SMC | zone | 6 |
 | Active Swing Bullish Order Block count | swing Bullish OB count | Derived | number | 4 |
 | Swing Bullish Order Block breakout | swing Bullish OB Breakout | SMC | event | 1 |
 | Swing Bullish Order Block retest | swing Bullish OB retest | Derived | event | 1 |
 | Internal Bearish Order Block | internal Bearish OB | SMC | event | 1 |
+| Internal Bearish Order Block formation | internal Bearish OB formation | SMC | event | 1 |
 | Active Internal Bearish Order Block | Active internal Bearish OB | SMC | zone | 7 |
 | Invalidated Internal Bearish Order Block | Invalidated internal Bearish OB | SMC | zone | 6 |
 | Active Internal Bearish Order Block count | internal Bearish OB count | Derived | number | 4 |
 | Internal Bearish Order Block breakout | internal Bearish OB Breakout | SMC | event | 1 |
 | Internal Bearish Order Block retest | internal Bearish OB retest | Derived | event | 1 |
 | Swing Bearish Order Block | swing Bearish OB | SMC | event | 1 |
+| Swing Bearish Order Block formation | swing Bearish OB formation | SMC | event | 1 |
 | Active Swing Bearish Order Block | Active swing Bearish OB | SMC | zone | 7 |
 | Invalidated Swing Bearish Order Block | Invalidated swing Bearish OB | SMC | zone | 6 |
 | Active Swing Bearish Order Block count | swing Bearish OB count | Derived | number | 4 |

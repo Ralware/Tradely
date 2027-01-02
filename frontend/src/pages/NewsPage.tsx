@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../components/common/ThemedSelect';
 import { EventButton, EventDialog, EventList } from '../components/analysis/EventIntelligence';
 import { eventKey, type MarketEvent } from '../services/eventService';
 import { localDateToApiBound } from '../services/newsDateRange';
@@ -326,10 +327,10 @@ export function NewsPage() {
           {scopes.slice(0, 15).map(([value, label]) =>
             <button key={value} aria-pressed={!selectedId && scope === value}
               onClick={() => updateFilter('scope', value)}>{label}</button>)}
-          <select aria-label="Feed" title="Choose a feed" value={selectedId ? 'selected' : scope} onChange={event => updateFilter('scope', event.target.value)}>
+          <ThemedSelect aria-label="Feed" title="Choose a feed" value={selectedId ? 'selected' : scope} onChange={event => updateFilter('scope', event.target.value)}>
             {selectedId && <option value="selected">{selectedSymbol}</option>}
             {scopes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </ThemedSelect>
         </nav>
         <div className="news-filters">
           <div className="news-dates">
@@ -337,36 +338,36 @@ export function NewsPage() {
             <DateField label="To" value={dateTo} onChange={value => updateDateRange('news_date_to', value)} />
           </div>
           {!intelligence && world && (
-            <select aria-label="Country or region" value={geography} onChange={event => updateFilter('geography', event.target.value)}>
+            <ThemedSelect aria-label="Country or region" value={geography} onChange={event => updateFilter('geography', event.target.value)}>
               <option value="">All regions</option>
               {Array.from(new Set([geography, ...feed?.locations ?? []])).filter(Boolean).map(value =>
                 <option key={value}>{value}</option>)}
-            </select>
+            </ThemedSelect>
           )}
-          <select aria-label="Publisher" value={publisher} onChange={event => updateFilter('publisher', event.target.value)}>
+          <ThemedSelect aria-label="Publisher" value={publisher} onChange={event => updateFilter('publisher', event.target.value)}>
             <option value="">All publishers</option>
             {Array.from(new Set([publisher, ...feed?.publishers ?? []])).filter(Boolean).map(value =>
               <option key={value}>{value}</option>)}
-          </select>
+          </ThemedSelect>
           {!intelligence && (
-            <select aria-label="Category" value={category} onChange={event => updateFilter('category', event.target.value)}>
+            <ThemedSelect aria-label="Category" value={category} onChange={event => updateFilter('category', event.target.value)}>
               <option value="">All categories</option>
               {Array.from(new Set([category, ...feed?.categories ?? []])).filter(Boolean).map(value =>
                 <option key={value}>{value}</option>)}
-            </select>
+            </ThemedSelect>
           )}
           {!world && (
-            <select disabled={!hasInstrument} aria-label="Headline sentiment" value={sentiment} onChange={event => updateFilter('sentiment', event.target.value)}>
+            <ThemedSelect disabled={!hasInstrument} aria-label="Headline sentiment" value={sentiment} onChange={event => updateFilter('sentiment', event.target.value)}>
               <option value="">All sentiments</option>
               {['Bullish', 'Bearish', 'Neutral', 'Mixed', 'Unclassified'].map(value =>
                 <option key={value} value={value.toLowerCase()}>{value}</option>)}
-            </select>
+            </ThemedSelect>
           )}
-          <select aria-label="Sort by" value={sort} onChange={event => updateFilter('sort', event.target.value)}>
+          <ThemedSelect aria-label="Sort by" value={sort} onChange={event => updateFilter('sort', event.target.value)}>
             <option value="newest">Latest</option>
             <option value="relevance">Relevance</option>
             {!intelligence && <option value="importance">Importance</option>}
-          </select>
+          </ThemedSelect>
         </div>
         <div className={intelligence || searchError ? undefined : "sr-only"} role="status">
           {searchOpen && searchError ? <span>{searchError}</span> :

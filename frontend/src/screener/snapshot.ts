@@ -1,12 +1,11 @@
 // SMC observations © LuxAlgo, adapted under CC BY-NC-SA 4.0. Momentum by LazyBear.
 import type { ReconciledCandle as Bar } from '../components/charts/candleReconcile';
 import type { Instrument } from '../types/api';
-import { researchIndicators } from '../indicators/researchRegistry';
+import { createStudies } from '../indicators/prepareStudies';
 import { parseSettings, researchDefaults, researchFields } from '../indicators/researchSettings';
-import { supportsGapTimeframe, type StructureFrame } from '../indicators/smc';
+import type { StructureFrame, Observation } from '../indicators/smc';
 import type { Settings } from '../indicators/preferences';
 import type { SqueezePoint } from '../indicators/squeezeMomentum';
-import { periodKey } from '../indicators/periods';
 import { sameOhlc } from '../indicators/ohlc';
 
 export const inputs = {
@@ -84,6 +83,7 @@ export interface Level {
   penetration: number;
   lastContact?: number;
   invalid?: number;
+  invalidationConfirmedAt?: number | null;
   interactions: number[];
 }
 export type Signal = { on: boolean; since: number; known: number };
@@ -94,11 +94,13 @@ export interface Snapshot {
   gapFrame: string;
   gapReady: boolean;
   gapPeriods: number;
+  gapReadyIndex?: number;
   config: Config;
   instrument: Instrument;
   events: EventMap;
   levels: Map<string, Level>;
   zones: Level[];
+  activeZones: Level[];
   signals: Map<string, Signal>;
   values: Map<string, number>;
   momentum: readonly SqueezePoint[];
@@ -109,6 +111,7 @@ export interface Snapshot {
   resistance: Level[];
   fingerprint: string;
   native: StructureFrame;
+  frames: readonly StructureFrame[];
 }
 export function distance(p: number, z: Pick<Level, 'low' | 'high'>) {
   return Math.max(z.low - p, p - z.high, 0);
@@ -133,136 +136,96 @@ export function contact(z: Level, bar: Bar, i: number, knownAtOpen = false) {
 function classify(z: Level, p: number) {
   return z.high < p ? 1 : z.low > p ? -1 : z.direction;
 }
-export function createSnapshotEngine(instrument: Instrument, frame: string, config: Config, developing = false) {
+export function createSnapshotEngine(instrument: Instrument, frame: string, config: Config) {
   const { market, exchange } = instrument;
+  config = settings(config);
   const { superview_smc_v1: c, superview_squeeze_v1: m } = visibleSettings(config);
-  const gapFrame = c.timeframe === 'Chart timeframe' ? frame : String(c.timeframe);
-  const canGap = supportsGapTimeframe(gapFrame, frame, market, exchange);
-  const fingerprint = JSON.stringify(settings(config));
-  const frames: StructureFrame[] = [];
-  const smc = researchIndicators.superview_smc_v1.createSmc(c, frame, market, {
-    exchange,
-    confirmedGapsOnly: true,
-    previousSameTimeframeLevels: true,
-    developing,
-    observe: (f) => {
-      frames[f.index] = f;
-    },
-  });
-  const squeeze = researchIndicators.superview_squeeze_v1.create({
-    bbLength: Number(m.bbLength),
-    bbMultiplier: Number(m.bbMultiplier),
-    kcLength: Number(m.kcLength),
-    kcMultiplier: Number(m.kcMultiplier),
-    trueRange: Boolean(m.trueRange),
-    compatibility: String(m.compatibility),
-  });
-  const trend = researchIndicators.superview_smc_v1.createTrend(
-    {
-      atrPeriod: Number(c.stPeriod),
-      source: String(c.stSource),
-      multiplier: Number(c.stMultiplier),
-      wilder: Boolean(c.stWilder),
-      timeframe: String(c.stFrame),
-      waitForClose: !developing || Boolean(c.stWait),
-    },
-    frame,
-    market,
-    exchange
-  );
+  const fingerprint = JSON.stringify(config);
+  const studies = createStudies(frame, market, exchange, c, m, true);
   let last: Snapshot | undefined;
   let priorDelay = 0;
-  return (bars: readonly Bar[], delay = 0): Snapshot => {
+  let priorInteractions: string | undefined;
+  return (bars: readonly Bar[], delay = 0, interactions?: string[]): Snapshot => {
+    const requested = interactions && new Set(interactions);
+    const interactionKey = interactions?.join('|');
     if (!bars.length) throw Error('Insufficient data');
     if (
       last &&
-      delay === priorDelay &&
+      delay === priorDelay && interactionKey === priorInteractions &&
       last.bars.length === bars.length &&
       bars.every((b, i) => sameOhlc(b, last!.bars[i]) && b.volume === last!.bars[i].volume)
     )
       return last;
-    priorDelay = delay;
-    smc(bars);
-    frames.length = bars.length;
-    const momentum = squeeze(bars);
-    const bands = trend(bars);
+    const { frames, activeZones, gapFrame, gapPeriods, gapReadyIndex, gapSupported } = studies.calcSmc!(bars);
+    const momentum = studies.calcSqueeze!(bars);
+    const bands = studies.calcTrend!(bars);
     const events: EventMap = new Map(),
       levels = new Map<string, Level>(),
       signals = new Map<string, Signal>(),
       values = new Map<string, number>();
-    const zones: Level[] = [],
-      active = new Map<string, Level>();
+    const zones = new Map<string, Level>();
+    // Interaction metrics only. The engine owns formation, retirement and current membership.
+    const tracking = new Map<string, Level>();
     const pivots = new Map<string, Level>();
-    let bandIndex = -1,
-      gapPeriods = 0,
-      lastBucket = NaN,
-      work = 0;
-    const level = (type: string, index: number, origin: number, direction: number, low: number, high = low): Level => {
-      const bar = bars[index];
-      const at = bar.status === 'final' ? Date.parse(bar.expected_close_at!) / 1000 : null;
+    let bandIndex = -1, work = 0;
+    function nativeLevel(o: Observation): Level {
       return {
-        type,
-        index,
-        origin,
-        direction,
-        low,
-        high,
-        tests: 0,
-        penetration: 0,
-        interactions: [],
-        id: [instrument.instrument_id, frame, type, bars[origin].time, bar.time].join('/'),
-        originTime: bars[origin].time,
-        formationTime: bar.time,
-        availableAt: at === null ? null : at + delay,
-        confirmationTime: at,
+        type: o.type, index: o.index, origin: o.origin, direction: o.direction,
+        low: o.bounds?.[0] ?? o.price, high: o.bounds?.[1] ?? o.price,
+        tests: 0, penetration: 0, interactions: [],
+        id: [instrument.instrument_id, frame, o.id].join('/'),
+        originTime: o.originTime, formationTime: o.time, confirmationTime: o.confirmationTime,
+        availableAt: o.confirmationTime == null ? null : o.confirmationTime + delay,
       };
-    };
+    }
     const push = (key: string, z: Level) => {
       const list = events.get(key) ?? [];
       list.push(z);
       events.set(key, list);
     };
+    // Keep full native history. Unrequested derived touch/sweep histories can
+    // otherwise dwarf the candles. Retain only the 18 most recent for Details.
+    const recent: Array<() => void> = [];
+    let cursor = 0;
     for (let i = 0; i < bars.length; i++) {
       const f = frames[i],
         bar = bars[i],
         prev = bars[i - 1],
         p = bar.close;
-      if (canGap) {
-        const bucket = gapFrame === frame ? bar.time : periodKey(bar.time, gapFrame, frame, market, exchange);
-        if (lastBucket !== bucket) {
-          gapPeriods++;
-          lastBucket = bucket;
-        }
-      }
-      work += active.size + levels.size;
+      work += tracking.size + levels.size;
       if (work > 3000000) throw Error('History exceeds zone processing budget');
       const signal = (name: string, on: boolean) => {
         const old = signals.get(name);
         if (!old || old.on !== on) signals.set(name, { on, since: i, known: old?.known ?? i });
       };
       const event = (type: string, direction = 0, z?: Level) => {
-        const result = level(type, i, z?.origin ?? i, direction, z?.low ?? p, z?.high);
-        if (z) result.id += '/' + z.id;
-        push(type, result);
+        const origin = z?.origin ?? i, originTime = bars[origin].time;
+        const confirmationTime = bar.status === 'final' ? Date.parse(bar.expected_close_at!) / 1000 : null;
+        push(type, {
+          type, index: i, origin, originTime, direction, low: z?.low ?? p, high: z?.high ?? p,
+          tests: 0, penetration: 0, interactions: [],
+          id: [instrument.instrument_id, frame, type, originTime, bar.time, ...(z ? [z.id] : [])].join('/'),
+          formationTime: bar.time, confirmationTime, availableAt: confirmationTime == null ? null : confirmationTime + delay,
+        });
       };
+      function interaction(key: string, dir: number, z: Level) {
+        if (!requested || requested.has(key) || key === 'EQH breakout' || key === 'EQL breakout') event(key, dir, z);
+        else recent[cursor++ % 18] = () => event(key, dir, z);
+      }
       function interact(z: Level, key: string, dir: number) {
         const high = dir === -1;
         const through = high ? p > z.high : p < z.low;
-        const hit = bar.low <= z.high && bar.high >= z.low;
+        if (through && (high ? prev.close <= z.high : prev.close >= z.low)) interaction(key + ' breakout', -dir, z);
+        if (bar.low > z.high || bar.high < z.low) return;
         const back = high ? p < z.low : p > z.high;
-        if (through && (high ? prev.close <= z.high : prev.close >= z.low)) event(key + ' breakout', -dir, z);
-        if (hit) {
-          event(key + ' touch', dir, z);
-          if (back) event(key + ' rejection', dir, z);
-          if (back && (high ? bar.high > z.high : bar.low < z.low)) event(key + ' sweep', dir, z);
-          if (z.lastContact !== i - 1 && (high ? prev.close < z.low : prev.close > z.high))
-            event(key + ' retest', dir, z);
-        }
+        interaction(key + ' touch', dir, z);
+        if (back) interaction(key + ' rejection', dir, z);
+        if (back && (high ? bar.high > z.high : bar.low < z.low)) interaction(key + ' sweep', dir, z);
+        if (z.lastContact !== i - 1 && (high ? prev.close < z.low : prev.close > z.high))
+          interaction(key + ' retest', dir, z);
       }
-      for (const [name, origin] of Object.entries(f.previous)) {
-        if (levels.get(name)?.origin === origin) continue;
-        const high = name.endsWith('H');
-        levels.set(name, level(name, i, origin, high ? -1 : 1, high ? bars[origin].high : bars[origin].low));
+      for (const point of f.previous) {
+        if (point.index === i) levels.set(point.type, nativeLevel(point));
       }
       if (prev) {
         for (const z of levels.values()) {
@@ -271,27 +234,22 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
           interact(z, side === 1 ? 'Support' : 'Resistance', side);
           contact(z, bar, i, /^P[DMW][HL]$/.test(z.type));
         }
-        for (const z of active.values()) {
+        for (const z of tracking.values()) {
           interact(z, z.direction === 1 ? 'Support' : 'Resistance', z.direction);
           contact(z, bar, i);
         }
       }
       for (const o of f.observations) {
-        const key = o.type + '/' + o.created;
-        if (o.invalidated) {
-          const z = active.get(key);
-          if (z) {
-            z.invalid = i;
-            active.delete(key);
-            event(o.type + (o.type.endsWith('OB') ? ' Breakout' : ' Invalidation'), -o.direction, z);
-          }
-          continue;
-        }
-        const z = level(o.type, i, o.origin, o.direction, o.bounds?.[0] ?? o.price, o.bounds?.[1]);
+        const z = nativeLevel(o);
         push(z.type, z);
-        if (o.bounds) {
-          zones.push(z);
-          active.set(key, z);
+        if (o.invalidates) {
+          const retired = zones.get(o.invalidates)!;
+          retired.invalid = o.index;
+          retired.invalidationConfirmedAt = o.confirmationTime;
+          tracking.delete(o.invalidates);
+        } else if (o.bounds) {
+          zones.set(o.id, z);
+          tracking.set(o.id, z);
         } else if (/^(Internal|Swing) (High|Low)$|^EQ[HL]$/.test(z.type)) {
           levels.set(z.type, z);
           if (z.type.startsWith('Swing')) {
@@ -304,17 +262,14 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
           }
         }
       }
-      for (const [side, point, dir] of [
-        ['High', f.high, -1],
-        ['Low', f.low, 1],
-      ] as const) {
-        if (!point) continue;
-        const strong = f.displayBias === dir;
-        const name = (strong ? 'Strong ' : 'Weak ') + side;
-        levels.delete((strong ? 'Weak ' : 'Strong ') + side);
-        if (levels.get(name)?.origin !== point.index) levels.set(name, level(name, i, point.index, dir, point.level));
+      for (const point of [f.high, f.low]) {
+        if (!point || point.index !== i) continue;
+        const side = point.direction === -1 ? 'High' : 'Low';
+        levels.delete('Strong ' + side);
+        levels.delete('Weak ' + side);
+        levels.set(point.type, nativeLevel(point));
       }
-      if (!f.high || !f.low || f.high.level <= f.low.level) {
+      if (!f.high || !f.low) {
         for (const key of [
           'Premium',
           'Discount',
@@ -329,23 +284,25 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
         }
         values.delete('Swing percentile');
       } else {
-        const lo = f.low.level,
-          range = f.high.level - lo;
-        const rank = (100 * (p - lo)) / range;
-        values.set('Swing percentile', rank);
-        signal('Upper half', rank > 50);
-        signal('Lower half', rank < 50);
-        signal('Above equilibrium', rank > 52.5);
-        signal('Below equilibrium', rank < 47.5);
-        for (const [name, bottom, top, dir] of [
-          ['Premium', 0.95, 1, -1],
-          ['Discount', 0, 0.05, 1],
-          ['Equilibrium', 0.475, 0.525, p < lo + range / 2 ? -1 : 1],
-        ] as const) {
-          const l = lo + bottom * range,
-            h = lo + top * range;
-          if (levels.get(name)?.low !== l || levels.get(name)?.high !== h)
-            levels.set(name, level(name, i, i, dir, l, h));
+        const range = f.high.price - f.low.price;
+        if (range > 0) {
+          const rank = (100 * (p - f.low.price)) / range;
+          values.set('Swing percentile', rank);
+          signal('Upper half', rank > 50);
+          signal('Lower half', rank < 50);
+        } else {
+          values.delete('Swing percentile');
+          signals.delete('Upper half');
+          signals.delete('Lower half');
+        }
+        for (const point of f.ranges) {
+          const { type: name, direction: dir } = point;
+          const [l, h] = point.bounds!;
+          if (point.index === i) levels.set(name, nativeLevel(point));
+          if (name === 'Equilibrium') {
+            signal('Above equilibrium', p > h);
+            signal('Below equilibrium', p < l);
+          }
           const on = p >= l && p <= h,
             old = signals.get(name);
           if (old && on !== old.on) event(name + (on ? ' entry' : ' exit'), dir, levels.get(name));
@@ -373,7 +330,7 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
       signal('Structure disagreement', f.swing * f.internal === -1);
       while (bands[bandIndex + 1]?.time <= bar.time) {
         const band = bands[++bandIndex];
-        if (band.atr !== null && (!band.provisional || developing)) {
+        if (band.atr !== null) {
           signal('SuperTrend bullish', band.trend === 1);
           signal('SuperTrend bearish', band.trend === -1);
           if (band.changed) event(band.trend === 1 ? 'SuperTrend buy' : 'SuperTrend sell', band.trend);
@@ -426,11 +383,13 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
         }
       }
     }
+    for (let n = Math.max(0, cursor - recent.length); n < cursor; n++) recent[n % 18]();
     const index = bars.length - 1,
       price = bars[index].close,
       native = frames[index],
       atr = native.atr;
-    const candidates = [...levels.values(), ...active.values()].filter(
+    const active = activeZones.map(o => zones.get(o.id)!).sort((a, b) => a.index - b.index);
+    const candidates = [...levels.values(), ...active].filter(
       (z) => !/^EQ/.test(z.type) || !events.get(z.type + ' breakout')?.some((e) => e.index > z.index)
     );
     function side(dir: number) {
@@ -442,7 +401,8 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
         )
         .sort((a, b) => distance(price, a) - distance(price, b));
     }
-    const gapReady = canGap;
+    priorDelay = delay;
+    priorInteractions = interactionKey;
     last = {
       bars,
       index,
@@ -452,7 +412,9 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
       events,
       levels,
       values,
-      zones,
+      zones: [...zones.values()],
+      activeZones: active,
+      frames,
       signals,
       support: side(1),
       resistance: side(-1),
@@ -460,8 +422,8 @@ export function createSnapshotEngine(instrument: Instrument, frame: string, conf
       config,
       frame,
       gapFrame,
-      gapReady,
-      gapPeriods,
+      gapReady: gapSupported,
+      gapPeriods, gapReadyIndex,
       fingerprint,
       instrument,
     };

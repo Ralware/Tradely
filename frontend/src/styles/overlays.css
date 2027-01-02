@@ -1,0 +1,99 @@
+/* Top-layer surfaces live outside page roots. Keep their palette on the
+   surface itself, including menus nested in native dialogs. */
+:is(dialog, [popover], .research-drawing-context, [role=listbox], [role=menu], .sc-options,
+    [aria-label="Drawing tools"] [role=group], [aria-label="Selected drawing"]) {
+  --control: var(--popup-selected);
+  --control-hover: var(--popup-hover);
+  --control-border: #343434;
+  --hover: var(--popup-hover);
+  --field: var(--popup-field);
+  --rule: var(--popup-border);
+  --focus-ring: 2px solid var(--accent);
+  --label: #d1d4dc;
+  --muted: #9b9da6;
+  background: var(--popup);
+  color: var(--text);
+  scrollbar-color: #414141 transparent;
+}
+:where(dialog, [popover], .research-drawing-context, .sc-options,
+    [aria-label="Drawing tools"] [role=group], [aria-label="Selected drawing"]) {
+  border: 1px solid var(--popup-border);
+  border-radius: 8px;
+  padding: var(--space-5);
+  box-shadow: 0 6px 22px #0006;
+}
+dialog { width: min(560px,94vw); max-height: 88dvh; overflow: auto; overscroll-behavior: contain; }
+dialog::backdrop { background: #000a; }
+:is(dialog, [popover]) :is(input,select,textarea,button):hover:enabled { border-color: var(--control-border); }
+:is([popover], [role=listbox], .research-drawing-context, .sc-options) button:hover:enabled {
+  background-color: var(--popup-hover);
+}
+:is([popover], [role=listbox]) button:is([aria-selected=true],[aria-pressed=true]) {
+  color: var(--active); background-color: var(--popup-selected);
+}
+.anchored-popover[role=tooltip] {
+  pointer-events: none; padding: 5px 9px; font-size: 12px; line-height: 17px;
+  border-radius: 5px; white-space: normal; overflow-wrap: anywhere;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select, ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; }
+  option::checkmark { content: var(--glyph-check); }
+  ::picker(select) {
+    margin-block: 4px; padding: 4px; max-height: 55dvh; max-width: calc(100dvw - 16px);
+    background: var(--popup); color: var(--text); border: 1px solid var(--popup-border);
+    border-radius: 7px; box-shadow: 0 6px 22px #0006; overscroll-behavior: contain;
+  }
+  option { padding: 7px 12px; border-radius: 4px; font-size: 13px; color: var(--text); }
+  option:disabled { color: var(--muted); }
+  option:enabled:hover { background: var(--popup-hover); }
+  option:checked { background: var(--popup-selected); color: var(--active); }
+  option:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+}
+button.select-trigger {
+  display: inline-flex; justify-content: space-between; align-items: center; gap: 6px;
+  width: 100%; min-height: var(--control-height); background: var(--field); color: var(--text);
+}
+.select-trigger span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.select-trigger svg { flex: none; width: 15px; height: 15px; }
+[role=listbox] [role=option][data-active=true] { outline: var(--focus-ring); outline-offset: -2px; }
+[role=listbox] [role=option][aria-disabled=true] { color: var(--muted); cursor: default; }
+
+.market-status {
+  --status-color: var(--muted);
+  display: inline-block; flex: none; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--status-color); vertical-align: middle;
+}
+.market-status[data-state=live] { --status-color: var(--live); }
+.market-status:is([data-state=connecting],[data-state=stale]) { --status-color: var(--warn); }
+.market-status[data-state=disconnected] { --status-color: var(--signal-sell); }
+.market-status:is([data-state=live],[data-state=connecting]) {
+  box-shadow: 0 0 5px 2px color-mix(in srgb, var(--status-color) 30%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .market-status:is([data-state=live],[data-state=connecting]) { animation: market-pulse 2s ease-in-out infinite; }
+  @keyframes market-pulse {
+    50% { box-shadow: 0 0 6px 4px color-mix(in srgb, var(--status-color) 12%, transparent); }
+  }
+}
+@media (forced-colors: active) {
+  :is(dialog,[popover],[role=listbox],[role=menu],.sc-options,.research-drawing-context) { --focus-ring: 2px solid Highlight; }
+  .market-status { background: CanvasText; }
+}
+.date-control { position: relative; min-width: 0; }
+.date-control input::-webkit-calendar-picker-indicator { display: none; }
+.date-control input:is([type=date],[type=datetime-local]) { padding-inline-end: 31px; }
+.date-control button.date-trigger {
+  position: absolute; right: 1px; bottom: 1px; width: 29px; height: calc(var(--control-height) - 2px);
+  min-height: 0; padding: 0; display: grid; place-items: center; color: var(--label); background: transparent; border: 0;
+}
+.date-control .lucide { --icon-size: 15px; }
+.date-picker { padding: 3px; }
+.date-picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.date-picker > div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
+.date-picker small { line-height: 26px; }
+.date-picker button { min-height: 32px; border: 0; background: transparent; color: var(--text); padding: 3px; }
+.date-picker button[data-outside=true] { color: var(--muted); }
+.date-picker button[aria-pressed=true] { background: var(--popup-selected); color: var(--active); }
+.date-picker > button { width: 100%; margin-top: 4px; color: var(--label); }

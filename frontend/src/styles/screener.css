@@ -125,14 +125,11 @@ main:has(> .sc-page) {
 .sc-options {
   position: absolute;
   z-index: 5;
-  background: var(--panel);
-  border: 1px solid var(--control-border);
   width: min(330px, 80vw);
   top: 100%;
   padding: 5px;
 }
-.sc-options button,
-.sc-menu button {
+.sc-options button {
   width: 100%;
   flex-direction: column;
   align-items: flex-start;
@@ -311,19 +308,51 @@ dialog:has(.sc-detail) {
   width: min(480px, 100vw);
 }
 dialog:has(.sc-catalog) {
-  width: min(580px, 94vw);
+  width: min(580px, calc(100dvw - 20px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
 }
+.sc-catalog .sc-close { position: absolute; right: 12px; top: 12px; background: transparent; border: 0; }
+.sc-catalog .sc-line { flex-wrap: nowrap; }
+.sc-catalog .sc-line input { flex: 1; min-width: 0; padding-left: 32px; }
+.sc-catalog .sc-line :is(select,.select-trigger) { max-width: 45%; }
 .sc-menu {
   margin-top: 12px;
+  height: min(54dvh, 440px, 100dvh - 165px);
+  max-height: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
-.sc-catalog .sc-line input {
-  flex: 1;
-  min-width: 120px;
+.sc-menu h3 {
+  color: var(--muted); font-size: 11px; letter-spacing: .055em; text-transform: uppercase;
+  background: var(--popup); padding: 10px 9px 6px; border-top: 1px solid var(--popup-border);
+}
+.sc-menu button {
+  margin: 0; width: 100%; text-align: left; justify-content: flex-start; padding: 7px 9px;
+  background: transparent; border: 0; gap: 10px;
+}
+.sc-menu button > span { flex: 1; min-width: 0; }
+.sc-menu button small { display: block; line-height: 16px; font-size: 12px; margin-top: 1px; }
+.sc-menu button b { font-weight: 500; }
+.sc-menu button svg { color: var(--muted); }
+.sc-menu button[aria-current=true] svg:last-child { color: var(--signal-buy); }
+.sc-menu button[aria-current=true] { background: var(--popup-selected); color: var(--active); }
+.sc-menu button:hover:enabled, .sc-options button:hover:enabled { background: var(--popup-hover); }
+.sc-options button { background: transparent; }
+.sc-catalog footer { margin-top: 9px; color: var(--muted); font-size: 12px; padding: 0 6px; }
+@media (max-width: 480px) {
+  .sc-catalog .sc-line { flex-wrap: wrap; }
+  .sc-catalog .sc-line :is(input, select, .select-trigger) { flex: 1 0 100%; max-width: 100%; }
+  .sc-menu { height: min(58dvh, 100dvh - 210px); }
+  .sc-catalog footer { display: none; }
 }
 .sc-detail section,
 .sc-detail h3 {
   border-top: 1px solid var(--rule);
   padding: 10px 0;
+}
+.sc-detail code {
+  overflow-wrap: anywhere;
 }
 .sc-detail strong {
   font-size: 17px;
@@ -387,3 +416,19 @@ dialog:has(.sc-catalog) {
     width: 100%;
   }
 }
+
+.sc-coverage { padding: 8px 0; }
+.sc-coverage .sc-line { margin-bottom: 4px; }
+.sc-problems, .sc button.sc-problems { color: var(--warn, #e9a952); }
+dialog:has(.sc-diagnostics) { width: min(950px, 96vw); }
+.sc-diagnostics section { padding: 15px 0; border-top: 1px solid var(--rule); }
+.sc-diagnostics section p { margin: 6px 0; overflow-wrap: anywhere; }
+.sc-diagnostics section b { min-width: 96px; }
+.sc-diagnostics section small, .sc-coverage small { color: var(--muted); }
+.sc-diag-actions { padding-bottom: 14px; }
+.sc-diag-filters { padding: 12px 0; border-top: 1px solid var(--rule); }
+.sc-diagnostics a { color: var(--text); }
+
+.sc .select-trigger { width: auto; }
+.sc-catalog .sc-line input[type='search']:not([type='checkbox']) { width: 0; min-width: 0; }
+.sc input[type='datetime-local'] { padding-right: 30px; width: 222px; }

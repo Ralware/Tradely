@@ -117,7 +117,7 @@ function RailButton({ label, pressed, expanded, disabled, onClick }: {
   label: ChartAction; pressed?: boolean; expanded?: boolean; disabled?: boolean; onClick: () => void;
 }) {
   return <button type="button" aria-label={label} aria-pressed={pressed}
-    aria-expanded={expanded} disabled={disabled} title={label === 'Show drawings' && pressed ? 'Hide drawings' : label} onClick={onClick}><ChartIcon name={label === 'Show drawings' && pressed ? 'Hide drawings' : label} /></button>;
+    aria-expanded={expanded} disabled={disabled} data-tooltip={label === 'Show drawings' && pressed ? 'Hide drawings' : label} onClick={onClick}><ChartIcon name={label === 'Show drawings' && pressed ? 'Hide drawings' : label} /></button>;
 }
 
 export function DrawingPanels({ model, replay }: { model: ChartDrawings; replay: boolean }) {

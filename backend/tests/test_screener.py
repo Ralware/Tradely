@@ -31,3 +31,20 @@ def test_local_presets_scope_and_validation(tmp_path):
     page = catalogue(request, 0, 2)
     assert page["next"] == 2 and len(page["items"]) == 2
     assert page["items"][0]["supported_intervals"]
+
+
+def test_verified_session_breaks_require_exact_labels_and_provider_close():
+    import pandas as pd
+    from app.core.binance_sessions import verified_breaks
+
+    rows = pd.DataFrame({"close": [1, 2]}, index=pd.to_datetime(["2018-02-08", "2018-02-09"], utc=True))
+    rows.attrs["closed_epochs"] = {rows.index[0].value: 1518049694789}
+    assert verified_breaks(rows, "BTCUSDT", "1d")[0]["slots"] == 0
+    rows.attrs["closed_epochs"][rows.index[0].value] += 60000
+    assert not verified_breaks(rows, "BTCUSDT", "1d")
+    rows.index = pd.to_datetime(["2022-09-29", "2023-03-12"], utc=True)
+    rows.attrs["closed_epochs"] = {rows.index[0].value: 1664420400000}
+    assert verified_breaks(rows, "BTCUSDC", "1d")[0]["slots"] == 163
+    assert not verified_breaks(rows, "BTCUSDT", "1d")
+    rows.index = pd.to_datetime(["2022-09-29", "2023-03-13"], utc=True)
+    assert not verified_breaks(rows, "ETHUSDC", "1d")

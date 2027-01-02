@@ -1,4 +1,5 @@
 @import "./motion.css";
+@import "./overlays.css";
 
 :root {
   --ui-font: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
@@ -12,6 +13,13 @@
   --space-8: 32px;
   --page-gutter: clamp(var(--space-4), 2.5vw, var(--space-8));
   --surface: #000;
+  --popup: #0a0a0a;
+  --popup-border: #242424;
+  --popup-field: #0d0d0d;
+  --popup-hover: #171717;
+  --popup-selected: #1c1c1c;
+  --live: #089981;
+  --warn: #e9a952;
   --rule: #222;
   --hover: #131313;
   --active: #f2f2f2;
@@ -138,22 +146,7 @@ th button { color: inherit; background: transparent; border: 0; padding: 3px; }
 tr[tabindex] { cursor: pointer; }
 tbody tr[tabindex]:hover { background: var(--hover); }
 :not(.tv-lightweight-charts):has(> table:not(.tv-lightweight-charts *)) { overflow-x: auto; }
-dialog, [popover], .research-drawing-context { color: var(--text); background: var(--panel); border: 1px solid var(--control-border); border-radius: 12px; padding: var(--space-5); }
-dialog { width: min(560px,94vw); max-height: 88dvh; overflow: auto; }
-dialog::backdrop { background: #000a; }
-:is(dialog, [popover], .research-drawing-context, [role=listbox], .sc-menu, .sc-options) {
-  --control-border: #606060;
-  --label: #d4d4d4;
-  --muted: #b8b8b8;
-  --focus-ring: 2px solid white;
-  border-color: var(--control-border);
-}
-@media (forced-colors: active) {
-  :is(dialog, [popover], .research-drawing-context, [role=listbox], .sc-menu, .sc-options) {
-    --focus-ring: 2px solid Highlight;
-  }
-}
-dialog:has(.indicator-workspace) { width: min(1020px,96vw); background: var(--surface); }
+dialog:has(.indicator-workspace) { width: min(1020px,96vw); }
 .indicator-workspace {
   display: grid; grid-template-columns: 240px minmax(0,1fr);
   height: clamp(280px, 88dvh - 152px, 560px); border-top: 1px solid var(--rule);
@@ -172,10 +165,10 @@ dialog .indicator-workspace [role=group] button {
 }
 .indicator-workspace [role=group] button span { font-size: 11px; color: var(--muted); }
 .indicator-workspace [role=group] button span[data-visible=true] { color: var(--up); }
-dialog .indicator-workspace button[aria-pressed=true],
-dialog .indicator-workspace button[aria-pressed]:hover:enabled { background: var(--control); color: var(--active); }
-dialog .indicator-workspace button[aria-pressed=true] { box-shadow: inset 0 -2px white; }
-dialog .indicator-workspace [role=group] button[aria-pressed=true] { box-shadow: inset 2px 0 white; }
+dialog .indicator-workspace button[aria-pressed]:hover:enabled { background: var(--popup-hover); color: var(--active); }
+dialog .indicator-workspace button[aria-pressed=true] { background: var(--popup-selected); color: var(--active); }
+dialog .indicator-workspace button[aria-pressed=true] { box-shadow: inset 0 -2px var(--signal-buy); }
+dialog .indicator-workspace [role=group] button[aria-pressed=true] { box-shadow: inset 2px 0 var(--signal-buy); }
 .indicator-editor { padding: 16px 6px 8px 20px; }
 .indicator-heading, .indicator-editor form > div:last-child, .indicator-editor [aria-label="Settings section"] {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
@@ -215,7 +208,8 @@ dialog :is(input, select, textarea) + span { display: block; margin-top: var(--s
 dialog [role=group] { row-gap: var(--space-1); }
 .anchored-popover { margin: 0; inset: auto; overflow: auto; padding: 6px; }
 [role=option], [role=menuitem] { display: block; width: 100%; padding: 10px; text-align: left; cursor: pointer; background: none; border: 0; }
-[role=option][aria-selected=true], [role=option]:hover { background: var(--control); color: var(--text); }
+[role=option]:hover { background: var(--popup-hover); color: var(--text); }
+[role=option][aria-selected=true] { background: var(--popup-selected); color: var(--active); }
 [role=option] span + span { margin-left: 10px; color: var(--muted); }
 [role=listbox] { max-height: 54dvh; overflow: auto; }
 /* Market workspaces */
@@ -245,8 +239,7 @@ dialog label { margin-top: var(--space-2); }
 
 /* Keep symbol search controls visible as the result list scrolls. */
 dialog:has(> .symbol-search) {
-  background: var(--surface); border-color: var(--control-hover);
-  padding: var(--space-4); border-radius: 10px;
+  padding: var(--space-4);
 }
 dialog:has(> .symbol-search):focus-visible { outline: none; }
 dialog:has(> .symbol-search) > h2 { padding: 0 40px 0 4px; font-size: 17px; }
@@ -257,7 +250,7 @@ dialog .symbol-close {
 .symbol-search { position: relative; margin-top: var(--space-4); }
 .symbol-search .lucide { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .symbol-search input[role=combobox] {
-  background: var(--panel); padding-left: 40px; min-height: 40px; font-size: 14px;
+  background-color: var(--field); padding-left: 40px; min-height: 40px; font-size: 14px;
 }
 dialog [aria-label=Markets] { display: flex; gap: 4px; margin-block: 12px; }
 dialog [aria-label=Markets] button {
@@ -282,10 +275,10 @@ dialog [aria-label=Listings] [role=option] span {
 }
 dialog [aria-label=Listings] [role=option] span:first-child { font-weight: 600; }
 dialog [aria-label=Listings] [role=option][aria-selected=true] {
-  background: var(--hover); box-shadow: inset 2px 0 var(--accent);
+  background: var(--popup-selected); box-shadow: inset 2px 0 var(--signal-buy);
 }
 dialog [role=option] { border-radius: 5px; }
-input[type=date]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .75; }
+
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary > .lucide-chevron-right { color: var(--label); }
@@ -421,18 +414,6 @@ select {
   background-image: var(--glyph-dropdown); background-position: right 8px center;
   background-size: var(--icon-compact); background-repeat: no-repeat;
 }
-@supports (appearance: base-select) {
-  select, ::picker(select) { appearance: base-select; }
-  select::picker-icon { display: none; }
-  option::checkmark { content: var(--glyph-check); }
-  ::picker(select) { margin-block: 4px; background: var(--panel); color: var(--text); border: 1px solid var(--control-border); padding: 4px; border-radius: 8px; max-height: 55dvh; }
-  option { padding: 7px 12px; border-radius: 4px; font-size: 13px; color: var(--text); }
-  option:disabled { color: var(--muted); }
-  option:checked { background: #363636; color: white; }
-  option:enabled:hover, option:focus-visible { background: #303030; color: white; }
-  option:focus-visible { outline: 1px solid white; outline-offset: -2px; }
-}
-
 .news-skeleton { color: var(--muted); padding: 12px 0; }
 .news-skeleton::after {
   content: ''; display: block; height: 72px; margin-top: 12px;
@@ -484,9 +465,6 @@ td .lucide, .list-columns .lucide, .quote-entry .lucide { --icon-size: var(--ico
 input:is([type=search],[role=combobox]) {
   background-image: var(--glyph-search); background-position: 9px center;
   background-repeat: no-repeat; padding-inline-start: 32px;
-}
-input[type=date]::-webkit-calendar-picker-indicator {
-  background: var(--glyph-calendar) center no-repeat; width: var(--icon-compact); height: var(--icon-compact);
 }
 @media (prefers-reduced-motion: no-preference) {
   .lucide { transition: color var(--motion-icon), opacity var(--motion-icon), transform var(--motion-icon); }

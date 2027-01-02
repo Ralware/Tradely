@@ -1,3 +1,4 @@
+import { DateField } from '../components/common/DateField';
 import { useState, useMemo, useRef } from 'react';
 import {
   Bell,
@@ -32,6 +33,8 @@ import { examples, frames, id, modes, query, rule, rules, validate, type Query }
 import { registry } from '../screener/registry';
 import { settings } from '../screener/snapshot';
 import { catalogue, checkPreset, path, recent, type Preset } from '../screener/presets';
+import { Coverage } from '../screener/Coverage';
+import type { Instrument } from '../types/api';
 import { useScan } from '../screener/useScan';
 import '../styles/screener.css';
 
@@ -57,8 +60,7 @@ export default function ScreenerPage() {
     [name, rename] = useState(''),
     [alert, notify] = useState(false),
     [cooldown, delay] = useState(30);
-  const [saving, save] = useState(false),
-    [missing, missingCount] = useState(0);
+  const [saving, save] = useState(false);
   const scan = useScan(),
     file = useRef<HTMLInputElement>(null),
     discovery = useInstrumentSearch(search, !!search);
@@ -84,6 +86,14 @@ export default function ScreenerPage() {
       q.universe === 'Market ' + i.market ||
       q.universe === 'Exchange ' + i.exchange
   );
+  const selectedIds = q.universe === 'Custom' ? q.custom : q.universe === 'Watchlist' ? watchIds : [];
+  const found = new Set(items.map(i => i.instrument_id));
+  for (const id of new Set(selectedIds)) {
+    if (!id || found.has(id)) continue;
+    const [market, exchange, symbol] = id.split(':');
+    items.push({ market, exchange, symbol, instrument_id: id, name: 'Missing catalogue listing', status: 'missing',
+      currency: '', provider: '', provider_symbol: '', asset_type: market === 'crypto' ? 'crypto' : 'equity', supported_intervals: [] } as Instrument);
+  }
   const available = new Set((items.length ? items : source).flatMap((i) => i.supported_intervals ?? []));
   const periods = frames.filter((x) => !available.size || available.has(x));
   const cutoff = historical ? Date.parse(date + 'Z') : undefined;
@@ -107,7 +117,6 @@ export default function ScreenerPage() {
       if (scan.interval === 'close') scan.pace('60');
     }
     fail('');
-    missingCount(0);
     set(next);
   }
   function load(next: Query, p?: Preset) {
@@ -121,13 +130,6 @@ export default function ScreenerPage() {
   }
   function run(live = false, refresh = false) {
     fail('');
-    missingCount(
-      Math.max(
-        0,
-        (q.universe === 'Custom' ? q.custom.length : q.universe === 'Watchlist' ? watchIds.length : items.length) -
-          items.length
-      )
-    );
     scan.start(q, items, cutoff, alerts, live, refresh);
   }
   function report(e: unknown) {
@@ -274,15 +276,10 @@ export default function ScreenerPage() {
         />
         {historical && (
           <>
-            <input
-              aria-label="As of UTC"
-              type="datetime-local"
-              value={date}
-              onChange={(e) => {
-                scan.clear();
-                when(e.target.value);
-              }}
-            />{' '}
+            <DateField withTime label="As of UTC" value={date} onChange={value => {
+              scan.clear();
+              when(value);
+            }} />
             UTC
           </>
         )}
@@ -301,6 +298,8 @@ export default function ScreenerPage() {
       {historical && (
         <p>Historical scan · Completed bars only. Current catalogue membership can introduce survivorship bias.</p>
       )}
+      {!q.linked && <p className="sc-warn">Using custom screener settings.</p>}
+      {!historical && !q.developing && <small>Confirmed candles only · Live SuperView also includes the forming candle.</small>}
       {q.developing && (
         <p className="sc-warn">Developing · Current bars are provisional and may change or disappear.</p>
       )}
@@ -403,16 +402,9 @@ export default function ScreenerPage() {
       )}
       {scan.requested > 0 && (
         <>
-          {missing > 0 && (
-            <p className="sc-warn">Partial coverage · {missing} requested listings unavailable in the catalogue.</p>
-          )}
-          <progress aria-label="Scan progress" value={rows.length} max={scan.requested} />
-          <p role="status">
-            {scan.requested + missing} requested · {rows.length} scanned · {rows.filter((x) => x.pass).length} matched ·{' '}
-            {missing + rows.filter((x) => !x.data.length && !x.errors).length} skipped ·{' '}
-            {rows.filter((x) => x.errors).length} with errors · {rows.filter((x) => x.unavailable).length} with
-            unavailable conditions
-          </p>
+          <progress aria-label="Scan progress" value={scan.progress} max={scan.requested} />
+          <Coverage rows={rows} q={q} requested={scan.requested} running={scan.running} elapsed={scan.elapsed}
+            retry={id => scan.retry(q, items, cutoff, id)} />
         </>
       )}
       <Results rows={rows} q={q} cutoff={cutoff} fresh={scan.fresh} started={!!scan.requested} />

@@ -17,6 +17,7 @@ import { compactTimeframe as tf } from '../utils/timeframes';
 import { rules, type Query } from './query';
 import { fmt, registry, type Rule } from './registry';
 import type { Detail, Row } from './scan';
+import { status as evaluation } from './diagnostics';
 import { Select } from './Builder';
 
 export function download(name: string, text: string, type = 'application/json') {
@@ -81,15 +82,21 @@ function Mini({ d }: { d: Detail }) {
 function Details({ row, q, cutoff, close }: { row: Row; q: Query; cutoff?: number; close: () => void }) {
   const [frame, set] = useState(row.data[0]?.frame);
   const d = row.data.find((x) => x.frame === frame);
-  const link = (interval: string, time?: number) => (
-    <Link
-      to={instrumentPath(row.item, { workspace: '/superview', interval })}
-      state={{ screen: { config: q.config, interval, instrumentId: row.item.instrument_id, time, cutoff } }}
-    >
-      <ChartCandlestick />
-      Open in SuperView · {tf(interval)}
-    </Link>
-  );
+  const link = (interval: string, time?: number) => {
+    const series = row.data.find((x) => x.frame === interval)!;
+    const screen = {
+      config: row.config, interval, instrumentId: row.item.instrument_id, time,
+      cutoff: series.status === 'final' ? series.evaluatedAt : undefined,
+      identity: series.identity, days: series.days,
+      firstTime: series.firstTime, lastTime: series.bars.at(-1)!.time, count: series.count,
+    };
+    return (
+      <Link to={instrumentPath(row.item, { workspace: '/superview', interval })} state={{ screen }}>
+        <ChartCandlestick />
+        Open in SuperView · {tf(interval)}
+      </Link>
+    );
+  };
   return (
     <Dialog title={row.item.symbol + ' · ' + row.item.exchange} onClose={close}>
       <div className="sc sc-detail">
@@ -97,7 +104,9 @@ function Details({ row, q, cutoff, close }: { row: Row; q: Query; cutoff?: numbe
           {row.item.name} · {row.item.currency} ·{' '}
           {cutoff ? 'Historical ' + stamp(cutoff / 1000) : q.developing ? 'Developing' : 'Confirmed'}
         </p>
-        <b>{row.score.toFixed(1)}% confluence</b> · {row.matched} matched · {row.failed} failed · {row.unavailable}{' '}
+        <p>{d?.status === 'forming' ? 'SuperView opens live. Provisional readings can change.'
+          : 'SuperView opens a paused replay at the scan cutoff.'} Drawing limits can hide active zones.</p>
+        <b>{row.eligible ? row.score.toFixed(1) + '% confluence' : 'Confluence unavailable'}</b> · {row.matched} matched · {row.failed} failed · {row.unavailable}{' '}
         unavailable · {row.eligible} eligible
         {row.issues.map((x) => (
           <p key={x}>{x}</p>
@@ -117,7 +126,7 @@ function Details({ row, q, cutoff, close }: { row: Row; q: Query; cutoff?: numbe
               {link(frame)}
             </div>
             <small>
-              {stamp(Date.parse(d.time) / 1000)} · {d.freshness} ·{' '}
+              Evaluated {stamp(d.evaluatedAt / 1000)} · Candle {stamp(Date.parse(d.time) / 1000)} · {d.freshness} ·{' '}
               {d.status === 'forming' ? 'Provisional' : 'Confirmed'} · FVG source {tf(d.source)}
             </small>
             <Mini d={d} />
@@ -132,14 +141,22 @@ function Details({ row, q, cutoff, close }: { row: Row; q: Query; cutoff?: numbe
               <b>
                 {status(row.effective[r.id])} {title(r)}
               </b>
-              <p>{c.text}</p>
+              <p>{c.text} · {registry.get(r.feature)!.source}</p>
+              {c.reading && (
+                <p>
+                  Reading ID <code>{c.reading.id}</code><br />
+                  Candle {stamp(c.reading.time)} · Confirmation {stamp(c.reading.confirmationTime)} · Price {c.reading.price}
+                </p>
+              )}
               {c.ok !== row.effective[r.id] && <p>Negated by group</p>}
               {z && (
                 <p>
-                  {fmt(z.low)}
-                  {z.high !== z.low ? ' – ' + fmt(z.high) : ''} · Origin {stamp(z.originTime)} ({c.originAge} bars ago)
+                  Event ID <code>{z.id}</code><br />
+                  {z.low}{z.high !== z.low ? ' – ' + z.high : ''}
+                  {/FVG$| OB$/.test(z.type) && (z.invalid == null ? ' · Active' : ' · Invalidated')}
+                  {z.confirmationTime == null && ' · Provisional'} · Origin {stamp(z.originTime)} ({c.originAge} bars ago)
                   <br />
-                  Formation {stamp(z.formationTime)} · Confirmation {stamp(z.confirmationTime)} · Available{' '}
+                  Event candle {stamp(z.formationTime)} · Confirmation {stamp(z.confirmationTime)} · Available{' '}
                   {stamp(z.availableAt)}
                   {c.distance != null && <> · {fmt(c.distance)}% away</>}
                   {c.firstTouch && (
@@ -148,10 +165,13 @@ function Details({ row, q, cutoff, close }: { row: Row; q: Query; cutoff?: numbe
                       · First touch {stamp(c.firstTouch)} · Last {stamp(c.lastTouch)}
                     </>
                   )}
-                  {c.invalidatedAt && <> · Invalidated {stamp(c.invalidatedAt)}</>}
+                  {c.invalidatedAt && <><br />Invalidation candle {stamp(c.invalidatedAt)} · Confirmation{' '}
+                    {stamp(c.invalidationConfirmedAt)}</>}
                 </p>
               )}
-              {row.data.some((x) => x.frame === r.frame) && link(r.frame, z?.formationTime)}
+              {row.data.some((x) => x.frame === r.frame) && link(r.frame,
+                z && /^(HH|HL|LH|LL|EQH|EQL|.* High|.* Low|P[DMW][HL]|.* FVG|.* OB)$/.test(z.type)
+                  ? z.originTime : z?.formationTime ?? c.reading?.time)}
             </section>
           );
         })}
@@ -187,8 +207,8 @@ function Details({ row, q, cutoff, close }: { row: Row; q: Query; cutoff?: numbe
           </>
         )}
         <details>
-          <summary>Effective settings</summary>
-          <pre>{JSON.stringify(q.config, null, 2)}</pre>
+          <summary>Effective settings · {q.linked ? 'Saved SuperView' : 'Custom screener'}</summary>
+          <pre>{JSON.stringify(row.config, null, 2)}</pre>
         </details>
         <button onClick={close}>Close</button>
       </div>
@@ -243,8 +263,8 @@ export function Results({
     {
       id: 'score',
       name: 'Confluence',
-      sort: (r) => r.score,
-      render: (r) => r.score.toFixed(1) + '% · ' + r.matched + '/' + r.eligible,
+      sort: (r) => r.eligible ? r.score : undefined,
+      render: (r) => r.eligible ? r.score.toFixed(1) + '% · ' + r.matched + '/' + r.eligible : 'Unavailable',
     },
     ...conditions.map(
       (r): Column => ({
@@ -269,7 +289,7 @@ export function Results({
     },
     {
       id: 'time',
-      name: 'Data time · UTC',
+      name: 'Close / live open · UTC',
       sort: (r) => r.data[0]?.time,
       render: (r) => (r.data.length ? stamp(Date.parse(r.data[0].time) / 1000) : r.issues.join(' · ')),
     },
@@ -281,7 +301,10 @@ export function Results({
     () =>
       rows.filter(
         (r) =>
-          (mode === 'Matches' ? r.pass : mode === 'Issues' ? r.unavailable || r.issues.length : true) &&
+          (mode === 'Matches' ? r.pass : mode === 'Issues' ? r.unavailable || r.issues.length :
+            mode === 'Errors' ? r.errors : mode === 'Unavailable conditions' ? r.unavailable :
+            mode === 'Non-matches' ? evaluation(r) === 'evaluated' && !r.pass :
+            mode === 'Partially evaluated' ? evaluation(r) === 'partial' : true) &&
           (r.item.symbol + ' ' + r.item.exchange + ' ' + r.item.name).toLowerCase().includes(search.toLowerCase())
       ),
     [mode, rows, search]
@@ -325,7 +348,7 @@ export function Results({
         cutoff ? new Date(cutoff).toISOString() : '',
         r.matched,
         r.eligible,
-        r.score,
+        r.eligible ? r.score : 'Unavailable',
         r.data[0]?.price,
         r.data[0]?.frame,
         r.data[0]?.time,
@@ -362,7 +385,8 @@ export function Results({
         <h2>
           Results <small>{list.length}</small>
         </h2>
-        <Select label="Show results" options={['Matches', 'Issues', 'All scanned']} value={mode} change={view} />
+        <Select label="Show results" options={['Matches', 'All instruments', 'Non-matches', 'Errors',
+          'Unavailable conditions', 'Partially evaluated', 'Issues']} value={mode} change={view} />
         <input
           type="search"
           aria-label="Find in results"

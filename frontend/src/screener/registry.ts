@@ -47,9 +47,11 @@ export interface Result {
   firstTouch?: number;
   lastTouch?: number;
   invalidatedAt?: number;
+  invalidationConfirmedAt?: number | null;
   count?: number;
   frame: string;
   sourceFrame?: string;
+  reading?: { id: string; time: number; confirmationTime: number | null; price: number };
 }
 const eventOps = [
   'Within',
@@ -204,42 +206,47 @@ export function describe(s: Snapshot, z: Level) {
     firstTouch: time(z.first),
     lastTouch: time(z.lastContact),
     invalidatedAt: time(z.invalid),
+    invalidationConfirmedAt: z.invalidationConfirmedAt,
     text,
   };
 }
-function eventResult(s: Snapshot, r: Rule, list: Level[]): Reading {
-  const latest = list.at(-1),
-    counting = r.op.endsWith('occurrences');
-  const count = counting ? list.filter((z) => s.index - z.index < r.lookback).length : list.length;
+function eventResult(s: Snapshot, r: Rule, list: Level[], activeOnly: boolean): Reading {
+  const counting = r.op.endsWith('occurrences');
   if (counting && r.lookback > s.bars.length) return unknown();
+  const count = counting ? list.filter((z) => s.index - z.index < r.lookback).length : list.length;
+  const inWindow = (age: number) => {
+    switch (r.op) {
+      case 'Latest': return age === 0;
+      case 'Within': return age <= r.a;
+      case 'Exactly': return age === r.a;
+      case 'Older than': return age > r.a;
+      case 'Age range': return age >= r.a && age <= r.b;
+      default: return true;
+    }
+  };
+  let latest = list.at(-1);
+  // A newer event must not mask an older candidate inside an explicit window.
+  if (r.op === 'Exactly' || r.op === 'Age range' || (activeOnly && r.op === 'Older than')) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (inWindow(s.index - list[i].index)) {
+        latest = list[i];
+        break;
+      }
+    }
+  }
   const age = latest ? s.index - latest.index : Infinity;
-  const ok =
-    r.op === 'Absent'
-      ? !latest
-      : r.op === 'Min occurrences'
-        ? count >= r.a
-        : r.op === 'Max occurrences'
-          ? count <= r.a
-          : !!latest &&
-            (r.op === 'Latest'
-              ? age === 0
-              : r.op === 'Within'
-                ? age <= r.a
-                : r.op === 'Exactly'
-                  ? age === r.a
-                  : r.op === 'Older than'
-                    ? age > r.a
-                    : r.op === 'Age range'
-                      ? age >= r.a && age <= r.b
-                      : true);
+  const ok = r.op === 'Absent' ? !latest
+    : r.op === 'Min occurrences' ? count >= r.a
+    : r.op === 'Max occurrences' ? count <= r.a
+    : !!latest && inWindow(age);
   if (
-    !latest &&
+    !activeOnly && !latest &&
     (r.op === 'Within' || r.op === 'Exactly' || r.op === 'Age range') &&
     (r.op === 'Age range' ? r.b : r.a) >= s.bars.length
   )
     return unknown();
   const data = latest ? describe(s, latest) : undefined;
-  const verb = /FVG$| OB$/.test(r.feature)
+  const verb = /FVG$| OB$/.test(r.feature) || r.feature.endsWith(' formation')
     ? 'Formed'
     : /^(HH|LH|HL|LL|EQH|EQL|Swing High|Swing Low|Internal High|Internal Low)$/.test(r.feature)
       ? 'Confirmed'
@@ -253,7 +260,9 @@ function eventResult(s: Snapshot, r: Rule, list: Level[]): Reading {
     ok,
     count,
     value: counting ? count : data?.age,
-    text: counting ? count + ' in ' + span(r.lookback) : latest ? verb + ' ' + ago(age) : 'Not detected',
+    text: counting ? count + ' in ' + span(r.lookback) : latest
+      ? verb + ' ' + ago(age) + (r.feature.endsWith(' formation') && latest.invalid != null ? ' · Invalidated' : '')
+      : 'Not detected',
   };
 }
 function stateResult(s: Snapshot, r: Rule, name: string): Reading {
@@ -315,9 +324,8 @@ function levelResult(s: Snapshot, r: Rule, z: Level): Reading {
       ? { ...d, ok: false, text: 'Not detected' }
       : unknown('Measurement unavailable');
   const active = () =>
-    s.zones.filter(
+    s.activeZones.filter(
       (x) =>
-        x.invalid === undefined &&
         overlap(z, x) &&
         (r.feature === 'Support' ? x.direction === 1 : r.feature === 'Resistance' ? x.direction === -1 : true)
     );
@@ -398,6 +406,7 @@ type Options = {
   derived?: boolean;
   ops?: string[];
   min?: (s: Snapshot) => number;
+  activeOnly?: boolean;
   events?: (s: Snapshot) => Level[];
   levels?: (s: Snapshot) => Level[];
   value?: (s: Snapshot, r: Rule) => number | undefined;
@@ -439,7 +448,7 @@ function register(category: string, key: string, kind: Kind, opt: Options = {}) 
     if ((category === 'Fair value gaps' || r.op === 'With FVG') && s.gapPeriods < 3) return unknown();
     if (category === 'SuperTrend' && !s.signals.has('SuperTrend bullish')) return unknown('SuperTrend unavailable');
     if (category === 'Extremes' && !s.native.high && !s.native.low) return unknown();
-    if (category === 'Range' && !s.values.has('Swing percentile')) return unknown();
+    if (category === 'Range' && !s.native.ranges.length) return unknown();
     if (
       category === 'Equal levels' &&
       kind === 'event' &&
@@ -456,7 +465,7 @@ function register(category: string, key: string, kind: Kind, opt: Options = {}) 
         s.bars.length < warmup(s) + (key.includes('divergence') ? Number(s.config.superview_smc_v1.swingLength) : 0)
       )
         return unknown();
-      return eventResult(s, r, found);
+      return eventResult(s, r, found, !!opt.activeOnly);
     }
     if (kind === 'state') return stateResult(s, r, name);
     if (kind === 'number') {
@@ -499,6 +508,13 @@ function register(category: string, key: string, kind: Kind, opt: Options = {}) 
     description: opt.description ?? [category, source, kind].join(' · '),
     evaluate(s, r) {
       const result = read(s, r);
+      // States and values have a candle reading, not a fabricated structure event.
+      const bar = s.bars[kind === 'state' ? s.signals.get(key)?.since ?? s.index : s.index];
+      const reading = !result.zone && result.ok !== null && (kind === 'state' || kind === 'number') ? {
+        id: [s.instrument.instrument_id, s.frame, key, bar.time].join('/'),
+        time: bar.time, price: bar.close,
+        confirmationTime: bar.status === 'final' ? Date.parse(bar.expected_close_at!) / 1000 : null,
+      } : undefined;
       const sourceFrame =
         (category === 'Fair value gaps' || result.zone?.type.endsWith('FVG') || r.op === 'With FVG') &&
         s.gapFrame !== s.frame
@@ -506,6 +522,7 @@ function register(category: string, key: string, kind: Kind, opt: Options = {}) 
           : undefined;
       return {
         ...result,
+        reading,
         frame: s.frame,
         sourceFrame,
         text:
@@ -546,9 +563,16 @@ for (const side of ['Bullish', 'Bearish']) {
     const gap = key.endsWith('FVG'),
       cat = gap ? 'Fair value gaps' : 'Order blocks';
     const label = key[0].toUpperCase() + key.slice(1).replace(' OB', ' Order Block');
-    const active = (s: Snapshot) => s.zones.filter((z) => z.type === key && z.invalid === undefined);
+    const active = (s: Snapshot) => s.activeZones.filter((z) => z.type === key);
     const min = (s: Snapshot) => (gap ? 3 : Number(s.config.superview_smc_v1.swingLength) + 1);
-    register(cat, key, 'event', { name: label, min });
+    register(cat, key, 'event', {
+      name: label, min, events: active, activeOnly: true,
+      description: 'Active zones only · age since confirmation',
+    });
+    register(cat, key + ' formation', 'event', {
+      name: label + ' formation', min, events: (s) => s.events.get(key) ?? [],
+      description: 'Historical formations · includes invalidated zones',
+    });
     register(cat, 'Active ' + key, 'zone', {
       name: 'Active ' + label,
       levels: active,
@@ -630,7 +654,7 @@ for (const key of [
           derived: true,
           levels: (s) => (key === 'Support' ? s.support : s.resistance),
           ops: [...levelOps, 'Multiple levels', 'With FVG', 'With OB'],
-          description: 'Structural candidate · no guarantee of strength',
+          description: 'Derived structural candidate · no guarantee of strength',
         }
       : eq
         ? { levels: (s) => (s.levels.has(key) ? [s.levels.get(key)!] : []) }
@@ -709,7 +733,7 @@ register('Momentum', 'Normalized momentum', 'number', {
 });
 register('Momentum', 'Relative strength', 'number', {
   derived: true,
-  description: 'Absolute momentum as a percentage of its lookback maximum',
+  description: 'Derived · absolute momentum as a percentage of its lookback maximum',
   value: (s, r) => {
     const x = s.momentum.slice(-r.lookback).map((p) => Math.abs(p.momentum ?? NaN)),
       max = Math.max(...x);

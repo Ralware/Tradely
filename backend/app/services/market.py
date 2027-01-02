@@ -585,7 +585,7 @@ class MarketService:
             truncated = wanted < obtainable and frame.index[0] > left
             first_trade = self.yahoo.first_trade_at(key.provider_symbol, interval) if key.provider_id == "yahoo_finance" else None
             frame.attrs.update(
-                source=adapter.name, provider_id=key.provider_id, provider_symbol=key.provider_symbol,
+                series_id=series["id"], source=adapter.name, provider_id=key.provider_id, provider_symbol=key.provider_symbol,
                 adjustment_mode=key.adjustment_mode, session_policy=key.session_policy,
                 aggregation_version=key.aggregation_version, data_revision=series["revision"],
                 adjustment_status=adapter.adjustment_status, is_adjusted=adapter.is_adjusted,

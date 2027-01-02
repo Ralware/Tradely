@@ -2,9 +2,11 @@ import type { Candle, Market } from '../types/api';
 import type { Settings } from './preferences';
 import { researchIndicators } from './researchRegistry';
 
-function createStudies(timeframe: string, market: Market, exchange: string, smc: Settings, squeeze: Settings) {
+// Shared study factory. Headless execution skips only the drawing collector.
+export function createStudies(timeframe: string, market: Market, exchange: string, smc: Settings, squeeze: Settings,
+  headless = false) {
   const calcSmc = smc.enabled ? researchIndicators.superview_smc_v1.createSmc(smc, timeframe, market, {
-    exchange, confirmedGapsOnly: true, previousSameTimeframeLevels: true, configurableZoneOpacity: true,
+    exchange, headless, confirmedGapsOnly: true, previousSameTimeframeLevels: true, configurableZoneOpacity: true,
   }) : null;
   const calcTrend = smc.enabled && smc.stEnabled ? researchIndicators.superview_smc_v1.createTrend({
     atrPeriod: Number(smc.stPeriod), source: String(smc.stSource), multiplier: Number(smc.stMultiplier),

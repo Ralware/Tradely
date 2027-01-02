@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../common/ThemedSelect';
 import { ArrowUpRight, ChevronDown, ExternalLink, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -40,9 +41,9 @@ export function StockNewsPreview({ instrument, visible = true, onClose }: {
       {onClose && <button aria-label="Close news" title="Close news" onClick={onClose}><X aria-hidden="true" /></button>}
       {onClose && <div className="news-order">
         <span aria-live="polite">{feed ? shown.length + ' of ' + feed.count + ' headlines' : instrument.name}</span>
-        <select aria-label="Sort headlines" value={sort} onChange={e => setSort(e.target.value)}>
+        <ThemedSelect aria-label="Sort headlines" value={sort} onChange={e => setSort(e.target.value)}>
           <option value="newest">Latest first</option><option value="relevance">Relevance</option>
-        </select>
+        </ThemedSelect>
       </div>}
     </div>
     {pending && !articles.length && <p role="status" className="news-skeleton">Updating headlines…</p>}

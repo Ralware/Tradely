@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Copy, FolderPlus, Plus, Search, Trash2, ChevronDown } from 'lucide-react';
-import { Dialog } from '../components/common/Dialog';
+import { ThemedSelect } from '../components/common/ThemedSelect';
+import { useState, useRef } from 'react';
+import { ArrowDown, ArrowUp, Copy, FolderPlus, Plus, Activity, Check, Clock3, Layers, MapPin, Trash2, ChevronDown, X } from 'lucide-react';
+import { Dialog, DialogLayer } from '../components/common/Dialog';
 import { compactTimeframe } from '../utils/timeframes';
 import { researchFields, researchKinds } from '../indicators/researchSettings';
 import { inputs } from './snapshot';
@@ -34,7 +35,7 @@ export function Select<T extends string>({
   disabled?: boolean;
 }) {
   return (
-    <select
+    <ThemedSelect
       value={value}
       aria-label={label}
       title={label}
@@ -51,7 +52,7 @@ export function Select<T extends string>({
           {format(x)}
         </option>
       ))}
-    </select>
+    </ThemedSelect>
   );
 }
 export function Num({
@@ -82,7 +83,8 @@ export function Num({
     />
   );
 }
-function Catalogue({ choose, close }: { choose: (key: string) => void; close: () => void }) {
+function Catalogue({ choose, close, current }: { choose: (key: string) => void; close: () => void; current?: string }) {
+  const menu = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState(''),
     [category, setCategory] = useState('All categories');
   const all = [...registry.values()];
@@ -115,34 +117,54 @@ function Catalogue({ choose, close }: { choose: (key: string) => void; close: ()
             .includes(word)
         )
   );
+  const groups = new Map<string, typeof matches>();
+  for (const f of matches) {
+    if (!groups.has(f.category)) groups.set(f.category, []);
+    groups.get(f.category)!.push(f);
+  }
+  function navigate(event: React.KeyboardEvent) {
+    if (event.target instanceof HTMLSelectElement || (event.target as HTMLElement).closest('[role=combobox]')) return;
+    const rows = Array.from(menu.current?.querySelectorAll('button') ?? []);
+    if (!rows.length) return;
+    const index = rows.indexOf(event.target as HTMLButtonElement);
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      rows[0].click();
+      return;
+    }
+    const target = event.key === 'ArrowDown' ? (index + 1) % rows.length :
+      event.key === 'ArrowUp' ? (index <= 0 ? rows.length - 1 : index - 1) :
+      index >= 0 && event.key === 'Home' ? 0 : index >= 0 && event.key === 'End' ? rows.length - 1 : -1;
+    if (target >= 0) {
+      event.preventDefault();
+      rows[target].focus();
+    }
+  }
   return (
     <Dialog title="Choose a condition" onClose={close} initialFocus="input">
-      <div className="sc-catalog sc">
+      <div className="sc-catalog sc" onKeyDown={navigate}>
+        <button className="sc-close" aria-label="Close condition selector" onClick={close}><X /></button>
         <div className="sc-line">
-          <Search />
-          <input
-            type="search"
-            aria-label="Search conditions"
-            placeholder="Search features or operators"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <Select
-            label="Category"
-            options={['All categories', ...new Set(all.map((f) => f.category))]}
-            value={category}
-            change={setCategory}
-          />
+          <input type="search" aria-label="Search conditions" placeholder="Search features or operators"
+            value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <Select label="Category" options={['All categories', ...new Set(all.map(f => f.category))]}
+            value={category} change={setCategory} />
         </div>
-        <div className="sc-menu">
-          {matches.map((f) => (
-            <button key={f.key} onClick={() => choose(f.key)}>
-              <b>{f.name}</b>
-              <small>{f.description}</small>
-            </button>
-          ))}
+        <div className="sc-menu" ref={menu}>
+          {[...groups].map(([name, features]) => <section key={name} aria-label={name}>
+            <h3>{name}</h3>
+            {features.map(f => {
+              const Icon = f.kind === 'zone' ? Layers : f.kind === 'level' ? MapPin : f.kind === 'event' ? Clock3 : Activity;
+              return <button key={f.key} aria-current={current === f.key || undefined} onClick={() => choose(f.key)}>
+                <Icon aria-hidden="true" />
+                <span><b>{f.name}</b><small>{f.description}</small></span>
+                {current === f.key && <Check aria-hidden="true" />}
+              </button>;
+            })}
+          </section>)}
           {!matches.length && <p>No conditions found.</p>}
         </div>
+        <footer>{matches.length} conditions · ↑ ↓ Navigate · Enter Choose · Esc Close</footer>
       </div>
     </Dialog>
   );
@@ -157,12 +179,12 @@ function Condition({ r, set, q, frames }: { r: Rule; set: (r: Rule) => void } & 
     look = params.includes('lookback');
   return (
     <>
-      <button className="sc-feature" title={def.description} onClick={() => show(true)}>
+      <button className="sc-feature" aria-haspopup="dialog" aria-expanded={open} data-tooltip={def.description} onClick={() => show(true)}>
         {def.name}
         <ChevronDown />
       </button>
-      {open && (
-        <Catalogue
+      <DialogLayer active={open ? 'edit' : null}>{() => (
+        <Catalogue current={r.feature}
           close={() => show(false)}
           choose={(feature) => {
             update({
@@ -173,7 +195,7 @@ function Condition({ r, set, q, frames }: { r: Rule; set: (r: Rule) => void } & 
             show(false);
           }}
         />
-      )}
+      )}</DialogLayer>
       <Select
         label="Condition timeframe"
         value={r.frame}
@@ -252,7 +274,7 @@ export function Builder({ node, change, ...props }: { node: Group; change: (n: G
           Group
         </button>
       </div>
-      {adding && (
+      <DialogLayer active={adding ? 'add' : null}>{() => (
         <Catalogue
           close={() => show(false)}
           choose={(feature) => {
@@ -260,7 +282,7 @@ export function Builder({ node, change, ...props }: { node: Group; change: (n: G
             show(false);
           }}
         />
-      )}
+      )}</DialogLayer>
       {children.map((n, i) => {
         const set = (next: Node) => splice(i, 1, next);
         const actions = (

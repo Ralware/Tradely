@@ -117,3 +117,6 @@ main > .news { container: news / inline-size; max-width: 1920px; }
   .news .news-dates input { padding-inline: 3px; }
 }
 @media (max-height: 600px) { .news-controls { position: static; } }
+
+.news .news-dates .date-control input { padding-inline-end: 27px; }
+.news .news-dates .date-trigger { width: 25px; }

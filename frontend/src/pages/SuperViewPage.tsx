@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../components/common/ThemedSelect';
 import { NewsMarkers } from '../components/charts/NewsMarkers';
 import { CalendarRss, ChevronDown, Download, Ellipsis, X, StepBack, StepForward, Play, Pause } from 'lucide-react';
 import { StockNewsPreview } from '../components/analysis/StockNewsPreview';
@@ -41,7 +42,7 @@ import type { WatchlistItem } from '../types/api';
 import { compactTimeframe, defaultDaysFor, tvInterval } from '../utils/timeframes';
 import { instrumentPath } from '../utils/navigation';
 import { marketService } from '../services/marketService';
-import { isDatasetIdentity, samePriceBasis } from '../services/datasetIdentity';
+import { isDatasetIdentity, samePriceBasis, samePolicy } from '../services/datasetIdentity';
 import { freezeTimeline, initialReplay, isReplaySession, replayReducer, replaySpeeds, type ReplaySpeed, type Timeline } from '../services/replayEngine';
 import { readSuperView, saveSuperView } from '../services/superViewStore';
 import { exchangeClock } from '../indicators/periods';
@@ -199,7 +200,13 @@ export function SuperViewPage() {
       const config = visibleSettings(screenSettings(request.config));
       const cutoff = Number.isFinite(request.cutoff) ? Number(request.cutoff) : undefined;
       const time = Number.isFinite(request.time) ? Number(request.time) : undefined;
-      return { config, cutoff, time };
+      const first = Number.isFinite(request.firstTime) ? Number(request.firstTime) : undefined;
+      const last = Number.isFinite(request.lastTime) ? Number(request.lastTime) : undefined;
+      const count = Number.isSafeInteger(request.count) ? Number(request.count) : undefined;
+      const identity = isDatasetIdentity(request.identity) ? request.identity : undefined;
+      const days = Number.isSafeInteger(request.days) && request.days >= 1 && request.days <= 3650
+        ? Number(request.days) : defaultDaysFor(interval);
+      return { config, cutoff, time, first, last, count, identity, days };
     } catch { return; }
   }, [dismissed, state, instrumentId, interval]);
   const supported = instrument?.capabilities?.historical_ohlcv !== false ? instrument : null;
@@ -220,8 +227,8 @@ export function SuperViewPage() {
   const source = useMemo<ResearchSource>(() => replayRouting ? { mode: 'replay', candles: empty } : replayActive
     ? { mode: 'replay', candles: revealed }
     : selecting ? { mode: 'replay', candles: selectionBars }
-      : { mode: 'live', candles: liveBars, forming: live.forming, freshness: live.freshness, clockOffset: live.clockOffset, marketStatus: live.marketStatus },
-  [replayActive, replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.freshness, live.clockOffset, live.marketStatus]);
+      : { mode: 'live', candles: liveBars, forming: live.forming, freshness: live.feedError ? 'disconnected' : live.freshness, clockOffset: live.clockOffset, marketStatus: live.marketStatus },
+  [replayActive, replayRouting, selecting, revealed, selectionBars, liveBars, live.forming, live.feedError, live.freshness, live.clockOffset, live.marketStatus]);
   const catalog = useIndicatorCatalog();
   const comparison = useIndicatorComparison(catalog, {
     instrumentId, currency: instrument?.price_currency ?? instrument?.currency, interval, days: historyDays, mode: source.mode, candles: source.candles,
@@ -265,16 +272,22 @@ export function SuperViewPage() {
       if (live.loading || !live.confirmed.length) return;
       appliedScreen.current = screen;
       goToRequest.current = screen.time ?? null;
+      setMessage('Developing screen · Live candles can change after the scan.');
       return;
     }
     const cutoff = screen.cutoff;
     const controller = new AbortController();
-    setMessage('Loading historical screen…');
-    void marketService.getCandles({ instrumentId, interval, days: defaultDaysFor(interval),
+    setMessage('Loading screen replay…');
+    void marketService.getCandles({ instrumentId, interval, days: screen.days,
       endAt: new Date(cutoff).toISOString() }, controller.signal).then(response => {
       if (controller.signal.aborted) return;
       if (!isDatasetIdentity(response.dataset_identity)) throw Error();
-      const bars = screenHistory(response, instrument, interval, cutoff);
+      if (screen.identity && (!samePriceBasis(screen.identity, response.dataset_identity)
+        || !samePolicy(screen.identity, response.dataset_identity))) throw Error();
+      const bars = screenHistory(response, instrument, interval, cutoff)
+        .filter(bar => (screen.first == null || bar.time >= screen.first) && (screen.last == null || bar.time <= screen.last));
+      if (screen.count != null && (bars.length !== screen.count || bars[0]?.time !== screen.first
+        || bars.at(-1)?.time !== screen.last)) throw Error();
       const frozen = freezeTimeline(bars, response.dataset_identity, cutoff);
       if (!frozen.count || frozen.omitted) throw Error();
       appliedScreen.current = screen;
@@ -284,11 +297,12 @@ export function SuperViewPage() {
       setReplayScope(instrumentId);
       setSessionInterval(interval);
       setReplayTimezone(clockZone);
-      setMessage(undefined);
+      setMessage(screen.identity && screen.identity.dataset_revision !== response.dataset_identity.dataset_revision
+        ? 'The provider dataset has changed since this scan. Readings may differ.' : undefined);
       dispatch({ type: 'select', timeline: frozen });
       dispatch({ type: 'start', index: frozen.count - 1 });
     }).catch(() => {
-      if (!controller.signal.aborted) setMessage('Historical screen unavailable. Showing the live chart.');
+      if (!controller.signal.aborted) setMessage('Screen history unavailable or changed. Showing the live chart.');
     });
     return () => controller.abort();
   }, [screen, instrument, instrumentId, interval, clockZone, live.loading, live.confirmed.length]);
@@ -530,14 +544,14 @@ export function SuperViewPage() {
       </button>
       {eventsOpen && <>
         <label>Event category
-          <select aria-label="Marker category" value={eventCategory} onChange={e => setEventCategory(e.target.value)}>
+          <ThemedSelect aria-label="Marker category" value={eventCategory} onChange={e => setEventCategory(e.target.value)}>
             <option value="">All events</option>{['Crypto', 'Equity', 'Macro'].map(c => <option key={c}>{c}</option>)}
-          </select>
+          </ThemedSelect>
         </label>
         <label>Minimum relevance
-          <select aria-label="Marker relevance" value={eventRelevance} onChange={e => setEventRelevance(e.target.value)}>
+          <ThemedSelect aria-label="Marker relevance" value={eventRelevance} onChange={e => setEventRelevance(e.target.value)}>
             <option value="">All relevance</option><option value="60">60+</option><option value="80">80+</option>
-          </select>
+          </ThemedSelect>
         </label>
         <small>Up to 100 nearby events. Zoom in to narrow the range.</small>
       </>}

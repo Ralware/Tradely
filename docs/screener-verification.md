@@ -1,8 +1,45 @@
 # Smart Screener verification
 
-Read the [guide](smart-screener.md) for controls, calculations and constraints. The [matrix](screener-matrix.md) maps 217 registered filters to operators and source classifications.
+Read the [guide](smart-screener.md) for controls, calculations and constraints. The [matrix](screener-matrix.md) maps 223 registered filters to operators and source classifications.
 
-## Local evidence
+## SuperView parity and BTCUSDT regression
+
+The read-only Binance BTCUSDT replay used 2,190 four-hour bars ending at the 2027-01-02 04:00 UTC close, saved SuperView inputs, automatic threshold and chart-timeframe gaps. The original plain filter selected the last historical formation regardless of invalidation.
+
+| Observation | Result |
+| --- | --- |
+| Event ID | `crypto:BINANCE:BTCUSDT/4h/Bullish FVG/1798689600/1798689600` |
+| Gap | 50,150–50,862.22 on the 2026-12-31 04:00 UTC candle, confirmed at 08:00 UTC |
+| Retirement | The 12:00 UTC candle traded to 49,645.02 and closed at 16:00 UTC. The chart removed the gap. |
+| Age | 2,189 − 2,178 = 11 candles. This was the correct formation age. |
+| Active output | One bullish gap at 45,666–46,698.36, age 60. The plain 50-candle condition fails. The explicit formation condition matches age 11. |
+
+The result reproduced with identical settings and history. The native invalidation explains the missing drawing. The regression in `frontend/src/screener/parity.test.ts` uses a reduced fixture with flat filler around both gaps. Other cases compare the complete chart and headless histories and verify both the presence and absence of matches, including hidden and capped drawings, changes to a forming bar, aggregate completion and custom inputs across four intervals.
+
+### Local parity checks
+
+| Check | Result |
+| --- | --- |
+| Frontend | 287 passed across 48 files, including 10 new parity cases. The registry smoke test exercised 3,506 operator and comparison combinations. |
+| Backend | 704 passed, 91 warnings, 86.06% combined statement and branch coverage |
+| Browser | Full run 150 passed, 10 opt-in cases skipped, 6 warnings. After the final changes, all 17 screener and SuperView tests in `test_screener.py` and `test_superview.py` passed on the rebuilt client, including the new retired-gap journey. |
+| Static checks | Production TypeScript and Vite build, ESLint with zero warnings, Ruff on the changed browser test and Git whitespace checks passed. |
+
+The browser suite uses disposable market fixtures. Opt-in live services, real-app journeys and capture tests were skipped. The BTCUSDT investigation used cached observations, without modifying the local database. Confirmed links request the scan window again. SuperView checks the bounds, count and price basis, warns about dataset revisions and reports when the replay is unavailable. A live developing candle can change before the chart opens.
+
+### Files changed for parity
+
+| Area | Files |
+| --- | --- |
+| Shared calculator factory and native SMC output | `frontend/src/indicators/prepareStudies.ts`, `frontend/src/indicators/smc.ts` |
+| Indexing, filter selection, data and evaluation times | `frontend/src/screener/snapshot.ts`, `frontend/src/screener/registry.ts`, `frontend/src/screener/scan.ts`, `frontend/src/screener/worker.ts` |
+| Results, settings labels and chart handoff | `frontend/src/screener/Results.tsx`, `frontend/src/pages/ScreenerPage.tsx`, `frontend/src/pages/SuperViewPage.tsx`, `frontend/src/styles/screener.css` |
+| Regression tests | `frontend/src/screener/parity.test.ts`, `frontend/tests/browser/test_screener.py` |
+| Guide and verification | `docs/smart-screener.md`, `docs/screener-matrix.md`, `docs/screener-verification.md` |
+
+The existing Squeeze Momentum and SuperTrend calculators, indicator formulas, server endpoints, preset schema and licensing terms are unchanged. The plain zone keys in existing presets now check active membership. Use the new formation keys to retain historical matches.
+
+## Original release evidence
 
 Tests ran on Windows with Python 3.12, Node 24 and the production client. SQLite and Playwright used disposable data. The Pine references informed the comparison and were kept outside the repository.
 
@@ -45,7 +82,7 @@ The benchmark in `frontend/src/screener/query.test.ts` calls scanItem for 20 syn
 - The built client uses bounded history and a virtualized scrolling table. There are no numbered pagination controls for results. The catalogue API paginates listing discovery.
 - Local checks do not certify a hosted CI run, a cross-platform startup matrix, commercial-use rights or the profitability of the example presets.
 
-## Files
+## Original release files
 
 | Change | Files |
 | --- | --- |

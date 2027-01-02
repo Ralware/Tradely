@@ -237,6 +237,13 @@ export interface OpenComparison {
 }
 
 export interface CandlesResponse {
+  verified_breaks?: { opened: number; closed: number; next: number; slots: number }[];
+  spot_status?: string | null;
+  delta_from?: number | null;
+  verified_available?: { first: string; last: string; count: number };
+  coverage_quality?: Record<string, number>;
+  publication_delay_seconds?: number;
+  price_basis_status?: string;
   requested_coverage?: [number, number];
   server_time?: string;
   dataset_identity?: DatasetIdentity;

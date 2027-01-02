@@ -1,3 +1,4 @@
+import { MarketStatus, marketState } from '../common/MarketStatus';
 import { exactTimeIndex, lowerBound } from '../../utils/timeIndex';
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
@@ -538,8 +539,11 @@ export function ResearchChart({
         {instrument && <span>{title ?? instrument}</span>}
         {title && <span>· {tvInterval(timeframe).replace('H', 'h')}</span>}
         {exchange && <span>· {exchange}</span>}
-        {latest && <span aria-label="Data freshness" data-live={liveStatus.label === 'Live'} title={liveStatus.title}>
-          {liveStatus.label}</span>}
+        {latest && <span aria-label="Data freshness" data-live={liveStatus.label === 'Live'} data-tooltip={liveStatus.title}>
+          {source.mode === 'live' && <MarketStatus state={marketState({
+            market: source.marketStatus, freshness: source.freshness,
+            pending: !source.forming && !['stale', 'delayed', 'disconnected'].includes(source.freshness),
+          })} />}{liveStatus.label}</span>}
       </div>
       <div>
       <PriceReadout key={viewKey} ref={readout} candles={candles} digits={digits} />
@@ -605,11 +609,12 @@ interface ReadoutHandle {
 export function legendStatus(source: ResearchSource): { label: string; title: string } {
   if (source.mode === 'replay') return { label: 'Replay', title: 'Historical replay data' };
   if (source.marketStatus === 'closed') return { label: 'Market closed', title: 'The market is closed; showing the last completed session.' };
+  if (source.freshness === 'disconnected') return { label: 'Disconnected', title: 'Waiting for the market data feed.' };
   if (source.freshness === 'stale' || source.freshness === 'reconnecting') {
     return { label: source.freshness === 'stale' ? 'Stale' : 'Reconnecting', title: 'Waiting for a fresh observation.' };
   }
   if (source.forming) {
-    if (source.freshness === 'live') return { label: 'Live', title: 'The newest bar is forming from live quotes.' };
+    if (marketState({ market: source.marketStatus, freshness: source.freshness }) === 'live') return { label: 'Live', title: 'The newest bar is forming from live quotes.' };
     return { label: source.freshness === 'delayed' ? 'Delayed' : 'Indicative data',
       title: 'The forming bar has no confirmed live quote.' };
   }

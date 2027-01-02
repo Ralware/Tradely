@@ -1,3 +1,4 @@
+import { Tooltips } from './components/common/Tooltips';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -25,6 +26,7 @@ createRoot(container).render(
     <BrowserRouter>
       <SelectedInstrumentProvider>
         <App />
+        <Tooltips />
       </SelectedInstrumentProvider>
     </BrowserRouter>
   </StrictMode>,

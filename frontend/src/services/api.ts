@@ -104,7 +104,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
     if (!response.ok) {
       const retryAfter = response.headers.get('Retry-After');
-      const retrySeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : undefined;
+      const retrySeconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter)
+        : retryAfter && Number.isFinite(Date.parse(retryAfter)) ? Math.max(0, (Date.parse(retryAfter) - Date.now()) / 1000) : undefined;
       let detail = `HTTP ${response.status} ${response.statusText}`;
       if (isRecord(payload) && typeof payload.detail === 'string') {
         detail = payload.detail;
@@ -128,7 +129,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     try {
       validateFinancialResponse(path, payload, options.method ?? 'GET');
     } catch (error) {
-      throw new ApiError(error instanceof Error ? error.message : 'Invalid dataset', response.status, 'INVALID_DATASET');
+      throw new ApiError(error instanceof Error ? error.message : 'Invalid dataset', response.status, 'INVALID_DATASET',
+        isRecord(payload) && Array.isArray(payload.candles) ? payload.candles.length : undefined);
     }
     return payload as T;
   } catch (error) {
@@ -141,13 +143,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       }
       if (timedOut) {
         throw new ApiError(
-          'Request timed out. The backend or an upstream data provider did not respond in time.',
+          'Request timed out. The backend or an upstream data provider did not respond in time.', 0, 'REQUEST_TIMEOUT',
         );
       }
       throw error;
     }
     throw new ApiError(
-      error instanceof Error ? error.message : 'Network request failed. Is the backend running?',
+      error instanceof Error ? error.message : 'Network request failed. Is the backend running?', 0, 'NETWORK_ERROR',
     );
   } finally {
     globalThis.clearTimeout(timeoutId);

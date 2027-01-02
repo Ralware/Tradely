@@ -28,8 +28,7 @@ main > .market-overview { max-width: none; display: flex; min-height: 100dvh; }
 .listing span { background: var(--rule); padding: 3px 8px; }
 .listing span:first-child { border-radius: var(--radius) 0 0 var(--radius); border-right: 1px solid #464646; }
 .listing span:nth-child(2) { border-radius: 0 var(--radius) var(--radius) 0; }
-.listing [data-open] { margin-left: 8px; color: var(--muted); --icon-size: var(--icon-compact); }
-.listing [data-open=true] { color: var(--up); }
+.listing .market-status { margin-inline-start: 10px; }
 .current-price, .quote-time { font-size: 16px; line-height: 24px; }
 .current-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--gap); }
 .current-price b { font-size: 18px; font-weight: 600; }
@@ -90,7 +89,7 @@ main > .market-overview { max-width: none; display: flex; min-height: 100dvh; }
   background: var(--rule); opacity: 0; pointer-events: none;
 }
 .quote-entry:is(:hover,:focus-within) button:last-child { opacity: 1; pointer-events: auto; }
-dialog:has(.quote-list) { background: var(--surface); padding: 8px; width: min(440px, 98vw); }
+dialog:has(.quote-list) { padding: 8px; width: min(440px, 98vw); }
 dialog:has(.quote-list) h2 { position: absolute; clip-path: inset(50%); }
 dialog .quote-list { margin: 0; height: 72dvh; }
 @media (hover: none) {

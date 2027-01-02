@@ -183,6 +183,16 @@ class CandleRepository:
             ).fetchall()
         return self._frame(rows)
 
+    def revised_opens(self, series_id: int, after: int, through: int) -> list[int] | None:
+        """Do not serve a delta if a newer write overtook the requested snapshot."""
+        with closing(self.db.connect()) as con:
+            con.execute("BEGIN")
+            if con.execute("SELECT revision FROM market_series WHERE id=?", (series_id,)).fetchone()[0] != through:
+                return None
+            return [r[0] for r in con.execute(
+                "SELECT opened FROM market_candles WHERE series_id=? AND revision>?", (series_id, after)
+            )]
+
     def recent(self, series_id: int, limit: int) -> pd.DataFrame:
         with closing(self.db.connect()) as con:
             rows = con.execute(

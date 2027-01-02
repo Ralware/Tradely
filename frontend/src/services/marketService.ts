@@ -2,7 +2,7 @@ import { apiRequest } from './api';
 import { canonicalInterval } from '../utils/timeframes';
 import { analyticsMemory, estimateAnalyticsBytes } from './analyticsMemory';
 import { cacheEvent } from './cacheDiagnostics';
-import { isDatasetIdentity, readDataset, sameDataset, samePolicy } from './datasetIdentity';
+import { isDatasetIdentity, readDataset, sameDataset, samePolicy, samePriceBasis } from './datasetIdentity';
 import type {
   CandlesResponse,
   Market,
@@ -25,6 +25,7 @@ const LONG_TIMEOUT = 120_000;
 
 export interface CandleRequestOptions {
   force?: boolean;
+  incremental?: boolean;
   refreshLatest?: boolean;
   /** Per-request override; the one-second poll uses a short bound. */
   timeoutMs?: number;
@@ -134,7 +135,33 @@ function normalizeQuery(query: CandleQuery) {
   };
 }
 
+// A revision delta is only useful for the same listing, window and price basis.
+// Check the reconstructed window before making it visible to any consumer.
+export function mergeRevision(base: CandlesResponse, update: CandlesResponse): CandlesResponse | undefined {
+  const a = base.dataset_identity, b = update.dataset_identity, range = update.verified_available;
+  if (!isDatasetIdentity(a) || !isDatasetIdentity(b) || !samePolicy(a, b) || !samePriceBasis(a, b) ||
+    a.dataset_revision !== update.delta_from || b.dataset_revision < a.dataset_revision || !range ||
+    base.instrument?.instrument_id !== update.instrument?.instrument_id || base.interval !== update.interval) return;
+  const first = Date.parse(range.first), last = Date.parse(range.last);
+  let candles = base.candles;
+  if (update.candles.length || base.count !== update.count) {
+    const rows = new Map(base.candles.map(row => [Date.parse(row.timestamp), row]));
+    for (const row of update.candles) rows.set(Date.parse(row.timestamp), row);
+    candles = [...rows].filter(([t]) => t >= first && t <= last).sort(([x], [y]) => x - y).map(([, row]) => row);
+  }
+  if (!candles.length || candles.length !== update.count || candles.length !== range.count ||
+    Date.parse(candles[0].timestamp) !== first || Date.parse(candles.at(-1)!.timestamp) !== last) return;
+  return { ...update, delta_from: undefined, candles };
+}
+
 export const marketService = {
+  recentCandles(query: CandleQuery, maxAge: number) {
+    const key = candleKey(query), entry = candleCache.get(key);
+    if (!entry || Date.now() - entry.fetchedAt >= maxAge) return;
+    analyticsMemory.touch(budgetKey(key));
+    return entry.data;
+  },
+
   getCachedCandles(query: CandleQuery): CandlesResponse | undefined {
     const key = candleKey(query);
     const entry = candleCache.get(key);
@@ -183,11 +210,14 @@ export const marketService = {
 
     cacheEvent('request', { kind: 'candles', key, force: Boolean(options.force) });
     const controller = new AbortController();
-    const promise = apiRequest<CandlesResponse>('/api/market/candles', {
-      query: normalizeQuery(requestQuery),
+    const load = (revision?: number) => apiRequest<CandlesResponse>('/api/market/candles', {
+      query: { ...normalizeQuery(requestQuery), since_revision: revision },
       timeoutMs: options.timeoutMs ?? LONG_TIMEOUT,
       signal: controller.signal,
-    }).then((data) => {
+    });
+    const revision = options.incremental && !requestQuery.endAt ? cached?.data.dataset_identity?.dataset_revision : undefined;
+    const promise = load(revision).then(async response => {
+      const data = response.delta_from == null ? response : (cached && mergeRevision(cached.data, response)) ?? await load();
       if (!controller.signal.aborted && candleInFlight.get(requestKey) === request) {
         const current = candleCache.get(key);
         const identity = data.dataset_identity;

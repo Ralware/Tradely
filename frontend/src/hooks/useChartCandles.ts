@@ -201,6 +201,7 @@ export function useChartCandles(instrument: Instrument | null, interval: string,
 
   return {
     history: finalHistory, replayIdentity, replayGate, replayDiagnostics, replayCandles: replayBars.candles, confirmed: confirmed.candles, forming: currentBar,
+    feedError: observation.error,
     marketStatus: accepted ? poll?.marketStatus : undefined, clockOffset: accepted ? poll?.clockOffset : undefined,
     timezone: accepted ? poll?.exchangeTimezone : undefined,
     freshness: observation.error || currentLoad?.error ? 'stale'
