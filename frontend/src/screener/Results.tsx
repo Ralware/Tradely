@@ -245,7 +245,7 @@ export function Results({
     [order, move] = useState<string[]>([]);
   const [columns, customize] = useState(false),
     [scroll, offset] = useState(0);
-  const conditions = rules(q.root);
+  const conditions = useMemo(() => rules(q.root), [q.root]);
   const defaultWidths = new Map(
     conditions.map((r) => [
       r.id,
@@ -253,7 +253,7 @@ export function Results({
     ])
   );
   const columnWidth = (key: string) => width[key] ?? defaultWidths.get(key) ?? (key === 'time' ? 185 : 145);
-  const all: Column[] = [
+  const all = useMemo<Column[]>(() => [
     {
       id: 'price',
       name: 'Close',
@@ -293,10 +293,9 @@ export function Results({
       sort: (r) => r.data[0]?.time,
       render: (r) => (r.data.length ? stamp(Date.parse(r.data[0].time) / 1000) : r.issues.join(' · ')),
     },
-  ];
+  ], [conditions, metric]);
   const ids = [...new Set([...order, ...all.map((c) => c.id)])].filter((k) => all.some((c) => c.id === k));
   const shown = ids.filter((k) => !hidden.includes(k)).map((k) => all.find((c) => c.id === k)!);
-  const getter = all.find((c) => c.id === sort)?.sort ?? ((r: Row) => r.item.symbol);
   const filtered = useMemo(
     () =>
       rows.filter(
@@ -309,19 +308,22 @@ export function Results({
       ),
     [mode, rows, search]
   );
-  const list = filtered.slice().sort((a, b) => {
-    const x = getter(a),
-      y = getter(b);
-    return x == null
-      ? y == null
-        ? 0
-        : 1
-      : y == null
-        ? -1
-        : (asc ? 1 : -1) *
-          (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y)));
-  });
-  const start = Math.min(Math.max(0, Math.floor(scroll / 42) - 5), Math.max(0, list.length - 24)),
+  const list = useMemo(() => {
+    const getter = all.find(c => c.id === sort)?.sort ?? ((r: Row) => r.item.symbol);
+    return filtered.slice().sort((a, b) => {
+      const x = getter(a),
+        y = getter(b);
+      return x == null
+        ? y == null
+          ? 0
+          : 1
+        : y == null
+          ? -1
+          : (asc ? 1 : -1) *
+            (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y)));
+    });
+  }, [filtered, all, sort, asc]);
+  const start = Math.min(Math.max(0, scroll - 5), Math.max(0, list.length - 24)),
     end = Math.min(start + 24, list.length);
   function exportCsv() {
     const quote = (x: string) => '"' + (/^[\s]*[=+@-]/.test(x) ? "'" : '') + x.replaceAll('"', '""') + '"';
@@ -394,8 +396,9 @@ export function Results({
           placeholder="Find in results"
           onChange={(e) => filter(e.target.value)}
         />
-        <label>Sort cells</label>
-        <Select label="Sort cells by" value={metric} options={['Value', 'Age', 'Distance']} change={measure} />
+        <label className="sc-sort">Sort cells
+          <Select label="Sort cells by" value={metric} options={['Value', 'Age', 'Distance']} change={measure} />
+        </label>
         <button onClick={() => customize(true)}>
           <Columns3 />
           Columns
@@ -405,7 +408,7 @@ export function Results({
           CSV
         </button>
       </div>
-      <div className="sc-grid" onScroll={(e) => offset(e.currentTarget.scrollTop)}>
+      <div className="sc-grid" onScroll={(e) => offset(Math.floor(e.currentTarget.scrollTop / 42))}>
         <table
           style={{
             width: 185 + shown.reduce((n, c) => n + columnWidth(c.id), 0),
@@ -417,6 +420,7 @@ export function Results({
               {shown.map((c) => (
                 <th
                   key={c.id}
+                  data-column={c.id}
                   style={{
                     maxWidth: 'none',
                     width: columnWidth(c.id),
@@ -456,7 +460,7 @@ export function Results({
                   </button>
                 </td>
                 {shown.map((c) => (
-                  <td key={c.id} title={r.cells[c.id]?.text ?? r.issues.join(' · ')}>
+                  <td key={c.id} data-column={c.id} title={r.cells[c.id]?.text ?? r.issues.join(' · ')}>
                     {c.render(r)}
                   </td>
                 ))}

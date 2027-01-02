@@ -55,8 +55,15 @@ export function Coverage({ rows, requested, running, elapsed, retry, q }: Props)
         {!!stats.errors && retryButton}
         <small className="sc-right">{elapsed > 0 && (elapsed / 1000).toFixed(2) + ' s elapsed'}</small>
       </div>
-      <small>{stats.matched} matched · {stats.nonMatches} non-matching · {stats.partial} partially evaluated · {stats.failed} failed
-        {' · '}{stats.skipped} skipped · {stats.cancelled} cancelled · {stats.conditions} unavailable conditions across {stats.unavailable} listings</small>
+      <div className="sc-totals">
+        <span><b>{stats.matched}</b> matched</span>
+        <span>{stats.nonMatches} non-matching</span>
+        <span>{stats.partial} partially evaluated</span>
+        <span>{stats.failed} failed</span>
+        <span>{stats.skipped} skipped</span>
+        <span>{stats.cancelled} cancelled</span>
+        <span>{stats.conditions} unavailable conditions across {stats.unavailable} listings</span>
+      </div>
     </div>
     {open && <Dialog title="Scan diagnostics" onClose={() => show(false)}>
       <div className="sc sc-diagnostics">

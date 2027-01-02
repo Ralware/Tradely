@@ -4,7 +4,7 @@
 .event-tabs button[aria-pressed=true], .event-tabs button[aria-pressed=true]:hover:enabled {
   color:var(--active); background:var(--surface); border-color:var(--accent);
 }
-.event-tools { margin-bottom:12px; }
+.event-tools { margin-bottom:var(--space-3); gap:var(--space-2); }
 .event-tools select { max-width:180px; }
 .event-tools input[type=search] { flex:1 1 160px; min-width:130px; }
 .event-tools label { display:flex; align-items:center; min-height:var(--control-height); }
@@ -13,7 +13,10 @@
 .event-tools button, .event-compact, .event-detail button, .event-markers button { display:inline-flex; align-items:center; gap:6px; }
 .event-row, .event-compact { background:none; border:0; text-align:left; padding:6px; width:100%; }
 .event-row, .event-detail .event-row { display:grid; gap:6px; justify-items:start; }
-.event-row strong { font-size:16px; line-height:1.45; }
+.event-row strong { font-size:16px; line-height:1.4; overflow-wrap:anywhere; }
+.event-row > * { min-width:0; max-width:100%; }
+.event-row:hover:enabled { background:var(--hover); }
+.event-detail { font-variant-numeric:var(--numeric); }
 .event-compact { margin-top:5px; color:var(--accent); }
 .event-compact svg { flex:none; }
 .event-summary, .news .event-summary { display:block; font-size:12px; line-height:1.7; color:var(--label); font-variant-numeric:tabular-nums; }

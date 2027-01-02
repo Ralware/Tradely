@@ -91,6 +91,7 @@ export function SuperViewPage() {
   const [range, setRange] = useState<{ key: string; days: number }>();
   const [fullscreen, setFullscreen] = useState(false);
   const [preferences, setPreferences] = useState(readSuperView);
+  const [shortFooter, setShortFooter] = useState(() => window.matchMedia('(max-width: 639px)').matches);
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
   const [desktop, setDesktop] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 1280px)').matches);
   const [eventsOpen, setEventsOpen] = useState(false);
@@ -107,9 +108,11 @@ export function SuperViewPage() {
   const watchlistDrag = useRef<{ startX: number; startWidth: number; width: number; frame: number | null } | null>(null);
 
   useEffect(() => {
+    const small = window.matchMedia('(max-width: 639px)');
     const narrow = window.matchMedia('(max-width: 1023px)');
     const media = window.matchMedia('(min-width: 1280px)');
     const update = () => {
+      setShortFooter(small.matches);
       setCompact(narrow.matches);
       setNewsOptionsOpen(false);
       setDesktop(media.matches);
@@ -117,8 +120,10 @@ export function SuperViewPage() {
     };
     update();
     media.addEventListener('change', update);
+    small.addEventListener('change', update);
     narrow.addEventListener('change', update);
     return () => {
+      small.removeEventListener('change', update);
       narrow.removeEventListener('change', update);
       media.removeEventListener('change', update);
     };
@@ -139,8 +144,9 @@ export function SuperViewPage() {
   }
 
   function setWatchlistTrackWidth(width: number) {
-    watchlistRailRef.current?.closest<HTMLElement>('.superview')
-      ?.style.setProperty('--sv-side-track', `${width + 4}px`);
+    const style = watchlistRailRef.current?.closest<HTMLElement>('.superview')?.style;
+    style?.setProperty('--sv-side-track', `${width + 4}px`);
+    style?.setProperty('--sv-panel-width', `${width}px`);
   }
 
   function saveWatchlistWidth(next: number) {
@@ -217,8 +223,8 @@ export function SuperViewPage() {
   }, [dismissed, state, instrumentId, interval]);
   const supported = instrument?.capabilities?.historical_ohlcv !== false ? instrument : null;
   const live = useChartCandles(supported, interval, historyDays, !session && !selecting && !replayRouting);
-  const footerStatus = marketState({ market: live.marketStatus,
-    freshness: live.feedError ? 'disconnected' : live.freshness, pending: live.loading && !live.forming });
+  const footerStatus = marketState({ market: live.marketStatus, failed: live.feedError,
+    freshness: live.freshness, pending: !live.forming && (live.loading || live.freshness === 'live') });
   const replayClose = session?.instant;
   const clockZone = preferences.timezone === 'utc' ? 'UTC'
     : session ? replayTimezone : live.timezone ?? exchangeClock(market, selected.exchange).timezone;
@@ -574,9 +580,9 @@ export function SuperViewPage() {
     </AnchoredPopover>
   </div>;
 
-  const sideTrack = desktop && (showNews || watchlistOpen && !focused) ? watchlistWidth + 4 : 0;
+  const sideTrack = desktop && showNews ? 384 : desktop && watchlistOpen && !focused ? watchlistWidth + 4 : 0;
   return <section className="superview" aria-label="SuperView"
-    style={{ '--sv-side-track': `${sideTrack}px` } as CSSProperties}>
+    style={{ '--sv-side-track': `${sideTrack}px`, '--sv-panel-width': `${watchlistWidth}px` } as CSSProperties}>
     <header className="sv-top">
       <button popoverTarget="workspace-links" aria-label="Workspaces" title="Workspaces"><ChartIcon name="Workspaces" /></button>
       <nav id="workspace-links" popover="auto" aria-label="Workspaces">
@@ -693,7 +699,12 @@ export function SuperViewPage() {
         {session.phase === 'REPLAY_FINISHED' && <span role="status">End of data</span>}
         {switching && <span role="status">Checking timeframe…</span>}
         <button type="button" onClick={exitReplay}>Exit replay</button>
-      </div> : <div aria-label="Chart date ranges">
+      </div> : shortFooter ? (
+        <Select aria-label="Chart date range" value={range?.key === viewKey ? String(range.days) : ''}
+          disabled={!source.candles.length} options={[{ value: '', label: 'Range', disabled: true },
+            ...ranges.map(([label, days]) => ({ label, value: String(days) }))]}
+          onChange={event => selectRange(Number(event.target.value))} />
+      ) : <div aria-label="Chart date ranges">
         {ranges.map(([title, days]) => <button type="button" key={title} aria-pressed={range?.key === viewKey && range.days === days} onClick={() => selectRange(days)} disabled={!source.candles.length}>{title}</button>)}
       </div>}
       {!selecting && !session && live.replayGate.kind === 'preparing' && <span role="status">{live.replayGate.reason}</span>}
@@ -705,7 +716,7 @@ export function SuperViewPage() {
         {!selecting && <button type="button" aria-label="Go to date" title="Go to date" onClick={dateDialog} disabled={!source.candles.length}><ChartIcon name="Go to date" /></button>}
         {!selecting && <button type="button" aria-label="Fit" title="Fit" onClick={() => { rangeRequest.current = null; setRange(undefined); controls.current?.fit(); }} disabled={!source.candles.length}><ChartIcon name="Fit" /></button>}
         <ZoneClock zone={clockZone} />
-        <span>{clockZone}</span>
+        <span className="sv-zone" title={clockZone}>{clockZone}</span>
         {!session && !selecting && supported && <MarketStatus state={footerStatus} />}
       </div>
     </footer>
@@ -802,12 +813,15 @@ function ZoneClock({ zone }: { zone: string }) {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  let text: string;
-  try {
-    text = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now);
-  } catch {
-    return null;
-  }
+  const formatter = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      });
+    } catch { return null; }
+  }, [zone]);
+  if (!formatter) return null;
+  const text = formatter.format(now);
   return <span aria-label={'Current time in ' + zone}>{text}</span>;
 }
 

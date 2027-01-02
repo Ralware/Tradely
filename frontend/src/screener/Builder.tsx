@@ -164,7 +164,7 @@ function Catalogue({ choose, close, current }: { choose: (key: string) => void; 
           </section>)}
           {!matches.length && <p>No conditions found.</p>}
         </div>
-        <footer>{matches.length} conditions · ↑ ↓ Navigate · Enter Choose · Esc Close</footer>
+        <footer>{matches.length} conditions · <ArrowUp aria-hidden="true" /><ArrowDown aria-hidden="true" /> Navigate · Enter Choose · Esc Close</footer>
       </div>
     </Dialog>
   );

@@ -36,9 +36,6 @@ main:has(> .sc-page) {
   min-height: 30px;
   padding: 5px 9px;
   border-radius: 5px;
-  transition:
-    background-color 0.12s,
-    border-color 0.12s;
 }
 .sc button {
   justify-content: center;
@@ -66,9 +63,6 @@ main:has(> .sc-page) {
 .sc input[type='search']:not([type='checkbox']) {
   width: 192px;
   padding-left: 31px;
-}
-.sc input[type='datetime-local'] {
-  width: 200px;
 }
 .sc input[type='range'] {
   width: 90px;
@@ -142,7 +136,7 @@ main:has(> .sc-page) {
   margin-top: 8px;
 }
 .sc-group {
-  border-left: 2px solid #484848;
+  border-left: 2px solid var(--control-border);
   padding-left: 10px;
   flex: 1;
   min-width: min(100%, 280px);
@@ -160,11 +154,11 @@ main:has(> .sc-page) {
   gap: 6px;
 }
 .sc-rule:hover {
-  background: #090909;
+  background: var(--popup);
 }
-.sc-feature {
-  width: 242px;
-  justify-content: space-between !important;
+.sc .sc-feature {
+  width: min(242px, 100%);
+  justify-content: space-between;
   text-align: left;
 }
 .sc-rule > .sc-tools {
@@ -189,7 +183,14 @@ main:has(> .sc-page) {
   width: 100%;
   height: 3px;
   accent-color: var(--up);
+  appearance: none;
+  display: block;
+  border: 0;
+  background: var(--rule);
 }
+.sc progress::-webkit-progress-bar { background: var(--rule); }
+.sc progress::-webkit-progress-value { background: var(--up); }
+.sc progress::-moz-progress-bar { background: var(--up); }
 .sc-table-bar {
   margin-top: 6px;
 }
@@ -320,6 +321,7 @@ dialog:has(.sc-catalog) {
   max-height: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  scroll-padding-top: 34px;
 }
 .sc-menu h3 {
   position: sticky; top: 0; z-index: 1;
@@ -346,7 +348,7 @@ dialog:has(.sc-catalog) {
 @media (max-width: 480px) {
   .sc-catalog .sc-line { flex-wrap: wrap; }
   .sc-catalog .sc-line :is(input, select, .select-trigger) { flex: 1 0 100%; max-width: 100%; }
-  .sc-menu { height: min(58dvh, 100dvh - 210px); }
+  .sc-menu { height: max(92px, min(58dvh, 100dvh - 210px)); }
   .sc-catalog footer { display: none; }
 }
 .sc-detail section,
@@ -420,9 +422,22 @@ dialog:has(.sc-catalog) {
   }
 }
 
-.sc-coverage { padding: 8px 0; }
-.sc-coverage .sc-line { margin-bottom: 4px; }
-.sc-problems, .sc button.sc-problems { color: var(--warn, #e9a952); }
+.sc-coverage { padding-block: var(--space-3); border-bottom: 1px solid var(--rule); }
+.sc-coverage .sc-line { margin-bottom: var(--space-2); gap: 6px 12px; }
+.sc-coverage strong { font-size: 15px; color: var(--active); }
+.sc-totals { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
+.sc-totals b { color: var(--text); }
+.sc-sort { display: flex; gap: 6px; align-items: center; }
+.sc-sort > select { margin-top: 0; }
+.sc-grid :is(td,th):is([data-column=price],[data-column=volume],[data-column=score]) { text-align: right; }
+.sc-grid th:is([data-column=price],[data-column=volume],[data-column=score]) button { margin-left: auto; }
+.sc-grid th button { max-width: 100%; white-space: nowrap; }
+.sc-catalog footer .lucide { --icon-size: 12px; vertical-align: middle; }
+.sc-group .sc-group { border-color: var(--rule); }
+.sc-rule > :is(input,select,button,.sc-tools) { min-width: 0; max-width: 100%; }
+.sc-grid { overscroll-behavior-inline: contain; }
+.sc-grid td:focus-within { background: var(--hover); }
+.sc-problems, .sc button.sc-problems { color: var(--warn); }
 dialog:has(.sc-diagnostics) { width: min(950px, 96vw); }
 .sc-diagnostics section { padding: 15px 0; border-top: 1px solid var(--rule); }
 .sc-diagnostics section p { margin: 6px 0; overflow-wrap: anywhere; }

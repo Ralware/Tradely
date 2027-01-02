@@ -316,7 +316,7 @@ export function NewsPage() {
           </div>
           {!intelligence && <span className="news-freshness" role="status" title={updated ?? undefined}>
             {(feed?.stale || (error && articles.length > 0)) && 'Cached · '}
-            {updated ? 'Updated ' + timeLabel(updated) : loading || refreshing ? 'Updating…' : null}
+            {updated ? 'Updated ' + timeLabel(updated) : refreshing && articles.length ? 'Updating…' : null}
           </span>}
           <Button loading={!intelligence && loading} disabled={Boolean(dateRangeError)}
             onClick={() => intelligence ? setEventRevision(value => value + 1) : requestPage(1)}>

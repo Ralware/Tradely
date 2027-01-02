@@ -59,13 +59,13 @@ def market_fixture(page, count=380):
         price = bars[-1]["close"]
         forming = {
             "timestamp": active.isoformat(), "expected_close_at": (active + timedelta(hours=2)).isoformat(),
-            "open": price, "high": price + 180, "low": price - 180, "freshness": "live",
+            "open": price, "high": price + 180, "low": price - 180, "freshness": state.get("freshness", "live"),
             "close": price + (-85 if state["bearish"] else 85), "volume": 80,
         } if interval == "2h" and ceiling is None else None
         if kind == "poll":
             counters["poll"] += 1
             route.fulfill(json={"candles": bars[-4:], "forming_candle": forming, "dataset_identity": identity,
-                                "market_status": "24/7", "exchange_timezone": "UTC", "server_time": datetime.now(UTC).isoformat()})
+                                "market_status": state.get("market_status", "24/7"), "exchange_timezone": "UTC", "server_time": datetime.now(UTC).isoformat()})
         else:
             counters["history"] += 1
             if state["legacy_history"]:

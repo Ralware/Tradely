@@ -50,11 +50,11 @@ dialog:not([open]), [popover]:not(:popover-open) { pointer-events: none; }
   /* Route roots mount once. Changes to query parameters retain the current chart. */
   /* Keep the large chart canvas out of the composited entry layer. */
   .app main > :not([role=status],.superview), .superview > .sv-top, .superview > footer {
-    animation: workspace-in var(--motion-normal) var(--ease-enter);
+    animation: workspace-in 160ms var(--ease-enter);
   }
   :where(button,input,select,textarea,summary,a,[role=option],tbody tr,[role=separator]) {
     transition-property: background-color, border-color, color, opacity;
-    transition-duration: var(--motion-fast);
+    transition-duration: var(--motion-icon);
     transition-timing-function: var(--ease-standard);
   }
   button:enabled:active { transition-duration: 0s; }
@@ -117,7 +117,7 @@ dialog:not([open]), [popover]:not(:popover-open) { pointer-events: none; }
   }
   main > .superview:has(#superview-watchlist[data-resizing=true]) { transition: none; }
   #superview-watchlist {
-    transition: opacity 140ms var(--ease-standard), translate var(--motion-sidebar) var(--ease-spatial), visibility 0s linear;
+    transition: opacity var(--motion-fast) var(--ease-standard), translate var(--motion-sidebar) var(--ease-spatial), visibility 0s linear;
   }
   #superview-watchlist[data-expanded=false] {
     transition-delay: 0s, 0s, var(--motion-sidebar);

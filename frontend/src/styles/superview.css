@@ -30,14 +30,17 @@ main > .superview {
 .sv-symbol { margin-left: 2px; position: relative; }
 .sv-symbol svg { position: absolute; right: 22px; width: var(--icon-compact); height: var(--icon-compact); color: var(--label); pointer-events: none; }
 .superview .sv-top .sv-symbol button {
-  background: var(--control-hover); color: var(--label); font-weight: 600; padding: 0 38px 0 12px; min-width: 128px; justify-content: start; height: 28px; border-radius: 18px;
+  background: var(--popup-selected); color: var(--label); font-weight: 600; padding: 0 38px 0 12px; min-width: 128px; justify-content: start; height: 30px; border-radius: var(--tool-radius);
 }
 .sv-top [aria-label=Timeframe] { gap: var(--toolbar-gap); }
 .sv-top [aria-label=Timeframe] button { padding-inline: 5px; margin: 0; }
 #chart-tools:not([popover]) { display: contents; }
 .sv-actions, .sv-history { display: flex; align-items: center; gap: var(--toolbar-gap); }
 .sv-actions { margin-left: auto; }
-.sv-top #chart-tools[popover] { inset: 42px 6px auto auto; margin: 0; padding: 6px; }
+.sv-top #chart-tools[popover] {
+  inset: 42px 6px auto auto; margin: 0; padding: 6px;
+  max-height: calc(100dvh - 50px); max-width: calc(100vw - 12px); overflow: auto;
+}
 #chart-tools:popover-open { display: grid; gap: 4px; }
 #chart-tools:popover-open .sv-history::before { display: none; }
 #chart-tools:popover-open button { justify-content: flex-start; }
@@ -45,17 +48,15 @@ main > .superview {
 #chart-tools:popover-open .sv-actions { margin: 0; }
 .sv-top > .sv-news-tools { margin-left: auto; }
 .sv-top [aria-label="Chart tools"] { margin-left: 4px; }
-@media (max-width: 480px) {
-  .sv-top > button:first-child { width: var(--tool-size); }
-  .superview .sv-top .sv-symbol button { min-width: 0; padding: 0 10px; }
-  .sv-symbol svg { display: none; }
-  .chart-stage [aria-label="Chart readout"] > div:first-child { display: flex; flex-wrap: wrap; }
-}
-.sv-top select { display: block; color: inherit; min-height: var(--tool-size); padding: 4px; background-color: transparent; border: none; }
+.sv-top select { display: block; color: inherit; min-height: var(--tool-size); padding: 4px 24px 4px 4px; background-color: transparent; border: none; }
 .sv-top [aria-label="More timeframes"] { max-width: 76px; }
-.sv-top [aria-label="More timeframes"]:has(option[value=""]:checked) { font-size: 0; background-position: center; }
-.sv-top select { padding-right: 24px; }
-.sv-top [aria-label="More timeframes"]:has(option[value=""]:checked) { width: 32px; }
+.sv-top [aria-label="More timeframes"] option[value=""] { display: none; }
+.sv-top select[aria-label="More timeframes"]:has(option[value=""]:checked) {
+  width: 32px; font-size: 0; background-position: center;
+}
+.sv-top button.select-trigger { min-height: var(--tool-size); }
+/* The primary interval already has a button. Show just the chevron for the fallback picker. */
+.sv-top [aria-label=Timeframe] select:has(option[value=""]:checked) + .select-trigger span { display: none; }
 .sv-utilities, .superview [aria-label="Drawing tools"] { --icon-size: var(--icon-nav); }
 .sv-top button:has(> .lucide), .superview footer button:has(> .lucide) { min-width: 32px; }
 .superview [aria-label="Chart date ranges"] button { font-weight: 500; }
@@ -63,7 +64,7 @@ main > .superview {
 .sv-type { position: relative; height: var(--tool-size); }
 .sv-type svg { width: var(--tool-size); height: var(--tool-size); padding: 7px; border-radius: var(--tool-radius); }
 .sv-type > div { position: absolute; inset: 0 auto 0 0; width: var(--tool-size); }
-.sv-type select { opacity: 0; width: 100%; height: 100%; }
+.sv-type :is(select,.select-trigger) { opacity: 0; width: 100%; height: 100%; }
 .sv-type:has(:focus-visible) svg { outline: var(--focus-ring); outline-offset: -1px; }
 .sv-type:is(:hover,:has(:focus-visible)) svg { background: var(--control-hover); }
 #workspace-links { inset: 42px auto auto 4px; margin: 0; padding: 5px; }
@@ -119,7 +120,18 @@ main > .superview {
 }
 .superview [aria-label="Drawing tools"] [role=group] button { width: 100%; justify-content: start; padding: 0 var(--space-3); gap: var(--space-2); }
 .superview > footer { grid-area: 3 / 2; border-top: 1px solid var(--rule); padding: 0 var(--space-2); }
-.superview .sv-clock { flex: 1; }
+.superview .sv-clock { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.sv-clock .sv-zone { overflow: hidden; text-overflow: ellipsis; }
+.sv-clock .market-status { margin-right: 4px; }
+@media (max-width: 639px) {
+  .superview > footer { grid-column: 1 / -1; padding-inline: var(--space-1); }
+  .superview > aside[aria-label="Drawing tools"], .sv-utilities { grid-row-end: 3; }
+  .superview > footer [aria-label="Chart date range"] { width: 78px; min-height: 30px; padding: 4px 20px 4px 7px; }
+  .superview > footer .sv-clock { font-size: 12px; gap: 4px; }
+  .superview .sv-clock button[aria-label="Go to date"] { margin: 0; }
+  .superview > footer > div:has([aria-label="Playback speed"]) { flex: 1; min-width: 0; overflow-x: auto; }
+  .superview > footer > div:has([aria-label="Playback speed"]) > * { flex-shrink: 0; }
+}
 .sv-clock button[aria-label=Fit] { margin-right: auto; }
 .sv-clock button:first-child { border-left: 1px solid var(--control-hover); }
 .superview > footer > div { gap: 6px; }
@@ -132,7 +144,10 @@ main > .superview {
 #superview-watchlist[data-expanded=false] {
   opacity: 0; translate: -8px 0; visibility: hidden; pointer-events: none;
 }
-#superview-watchlist-panel { width: 100%; height: 100%; min-width: 0; overflow: hidden; }
+/* Keep list columns stable as the sidebar track expands. */
+#superview-watchlist-panel { width: 100%; height: 100%; min-width: 0; overflow: clip; contain: layout paint; }
+#superview-watchlist-panel > .quote-list { width: var(--sv-panel-width); }
+.chart-stage .research-canvas { contain: layout paint; }
 #superview-watchlist [role=separator] { z-index: 5; }
 @media (max-width: 850px) {
   .sv-top > button span { display: none; }
@@ -195,15 +210,25 @@ main > .superview {
 @media (max-width:1199px) {
   .sv-top #chart-tools:not([popover]) > button span { display: none; }
 }
-@media (max-width:480px) {
-  .superview > footer { scrollbar-width: thin; }
-  .superview > footer [aria-label="Chart date ranges"] button { padding-inline: 4px; font-size: 12px; }
+@media (max-width: 540px) {
+  .sv-top > button:first-child { width: var(--tool-size); }
+  .superview .sv-top .sv-symbol button {
+    min-width: 0; padding: 0 6px; max-width: 24vw; overflow: hidden;
+    text-overflow: ellipsis; display: block; white-space: nowrap;
+  }
+  .sv-symbol svg { display: none; }
+  .chart-stage [aria-label="Chart readout"] > div:first-child { display: flex; flex-wrap: wrap; align-items: center; }
+  .chart-stage [aria-label="Chart readout"] > div { background: var(--surface); max-width: 100%; }
+  .chart-stage [data-rise] > span { display: inline-block; max-width: 100%; }
+  .chart-stage [aria-label="Chart readout"] > div:first-child > span:first-child {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+  }
   .sv-top > div:not(#chart-tools,.sv-news-tools)::after { display: none; }
-  .superview .sv-top .sv-symbol button { max-width: 24vw; overflow: hidden; }
   .sv-news { padding-inline: 10px; }
   .sv-top { padding-inline-end: 2px; }
   .sv-top [aria-label="Chart tools"] { margin-left: 0; }
   .sv-top [aria-label="More timeframes"] { max-width: 56px; }
+  .sv-top button.select-trigger[aria-label="More timeframes"] { padding-inline: 3px; gap: 2px; }
 }
 @media (max-width: 374px) {
   .sv-news-tools button span { display: none; }

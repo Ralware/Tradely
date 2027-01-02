@@ -19,17 +19,30 @@ function Choice({ id, title, disabled, ...props }: Props) {
   const list = useId();
   const [active, setActive] = useState<number | null>(null);
   const [label, setLabel] = useState('');
+  const expanded = active !== null;
+  const [items, setItems] = useState<Pick<HTMLOptionElement, 'text' | 'selected' | 'disabled'>[]>([]);
   const search = useRef({ text: '', at: 0 });
   const options = () => Array.from(input.current?.options ?? []);
   useLayoutEffect(() => {
     const selected = input.current?.selectedOptions[0]?.text ?? '';
     if (selected !== label) setLabel(selected);
   }, [label, props.value, props.children]);
+  // Read options after React has committed the new children, including late catalogue responses.
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const rows = options().map(({ text, selected, disabled }) => ({ text, selected, disabled }));
+    setItems(rows);
+    setActive(previous => {
+      if (previous !== null && rows[previous] && !rows[previous].disabled) return previous;
+      const first = rows.findIndex(row => !row.disabled);
+      return first < 0 ? null : first;
+    });
+  }, [expanded, props.value, props.children]);
   useLayoutEffect(() => {
     if (active === null) return;
     const frame = requestAnimationFrame(() => revealPopoverOption(menu.current, document.getElementById(list + '-' + active)));
     return () => cancelAnimationFrame(frame);
-  }, [active, list]);
+  }, [active, list, items]);
   function commit(index: number) {
     const node = input.current;
     if (!node || !node.options[index] || node.options[index].disabled) return;
@@ -80,7 +93,7 @@ function Choice({ id, title, disabled, ...props }: Props) {
     {active !== null && <AnchoredPopover open ref={menu} id={list} role="listbox" anchorRef={button}
       aria-label={props['aria-label'] ?? title ?? label} onDismiss={() => setActive(null)}
       minWidth={Math.max(button.current?.offsetWidth ?? 0, 120)} maxWidth={420}>
-      {options().map((option, index) => <div role="option" key={index} id={list + '-' + index}
+      {items.map((option, index) => <div role="option" key={index} id={list + '-' + index}
         aria-selected={option.selected} aria-disabled={option.disabled} data-active={index === active}
         onMouseDown={e => e.preventDefault()} onClick={() => commit(index)}>{option.text}</div>)}
     </AnchoredPopover>}

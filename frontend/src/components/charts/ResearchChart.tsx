@@ -258,6 +258,7 @@ export const ResearchChart = memo(function ResearchChart({
     const layoutRoot = element.closest('.superview');
     function holdLayoutResize() {
       layoutResize = true;
+      if (layoutTransitioning) return;
       if (releaseLayoutResizeFrame) cancelAnimationFrame(releaseLayoutResizeFrame);
       releaseLayoutResizeFrame = requestAnimationFrame(() => {
         releaseLayoutResizeFrame = 0;
@@ -303,14 +304,9 @@ export const ResearchChart = memo(function ResearchChart({
       layoutTransitioning = false;
       scheduleResize(element.clientWidth, element.clientHeight, true);
     }
-    function cancelLayoutTransition(event: Event) {
-      if (!isLayoutTransition(event)) return;
-      layoutTransitioning = false;
-      scheduleResize(element.clientWidth, element.clientHeight, true);
-    }
     layoutRoot?.addEventListener('transitionrun', startLayoutTransition);
     layoutRoot?.addEventListener('transitionend', finishLayoutTransition);
-    layoutRoot?.addEventListener('transitioncancel', cancelLayoutTransition);
+    layoutRoot?.addEventListener('transitioncancel', finishLayoutTransition);
     const series = api.addSeries(CandlestickSeries, {
       borderVisible: false, priceLineVisible: false, lastValueVisible: false,
     });
@@ -425,7 +421,7 @@ export const ResearchChart = memo(function ResearchChart({
       resizeObserver.disconnect();
       layoutRoot?.removeEventListener('transitionrun', startLayoutTransition);
       layoutRoot?.removeEventListener('transitionend', finishLayoutTransition);
-      layoutRoot?.removeEventListener('transitioncancel', cancelLayoutTransition);
+      layoutRoot?.removeEventListener('transitioncancel', finishLayoutTransition);
       // Navigation may beat the debounce. Persist only the pending live range,
       // without triggering the older-history request during teardown.
       pendingViewport.current?.();

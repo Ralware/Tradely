@@ -8,13 +8,13 @@
   --hover: var(--popup-hover);
   --field: var(--popup-field);
   --rule: var(--popup-border);
-  --focus-ring: 2px solid var(--signal-buy);
-  --text: #d1d4dc;
-  --label: #d1d4dc;
-  --muted: #787b86;
+  --focus-ring: 2px solid var(--accent);
+  --text: var(--popup-text);
+  --label: var(--popup-text);
+  --muted: var(--popup-muted);
   background-color: var(--popup);
   color: var(--text);
-  scrollbar-color: #414141 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 :where(dialog, [popover], .research-drawing-context, [role=listbox], [role=menu], .sc-options,
     [aria-label="Drawing tools"] [role=group], [aria-label="Selected drawing"]) {
@@ -43,15 +43,21 @@ dialog::backdrop { background: #000a; }
 @supports (appearance: base-select) and selector(::picker(select)) {
   select, ::picker(select) { appearance: base-select; }
   select::picker-icon { display: none; }
-  option::checkmark { content: var(--glyph-check); }
+  option::checkmark { content: var(--glyph-check); order: 1; margin-inline-start: auto; }
+  option:not(:checked)::checkmark { visibility: hidden; }
   ::picker(select) {
     margin-block: 4px; padding: 4px; max-height: 55dvh; max-width: calc(100dvw - 16px);
-    background: var(--popup); color: var(--text); border: 1px solid var(--popup-border);
+    background: var(--popup); color: var(--popup-text); border: 1px solid var(--popup-border);
+    min-width: min(146px, 100dvw - 16px); text-align: left;
     border-radius: 7px; box-shadow: 0 6px 22px #0006; overscroll-behavior: contain;
   }
-  option { padding: 7px 12px; border-radius: 4px; font-size: 13px; color: var(--text); }
+  option {
+    display: flex; align-items: center; gap: 12px; min-height: var(--compact-height); padding: 6px 10px;
+    border-radius: 4px; font: 13px/18px var(--ui-font); color: var(--popup-text); cursor: pointer;
+  }
+  option[hidden] { display: none; }
   option:disabled { color: var(--muted); }
-  option:enabled:hover { background: var(--popup-hover); }
+  option:enabled:not(:checked):hover { background: var(--popup-hover); }
   option:checked { background: var(--popup-selected); color: var(--active); }
   option:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 }
@@ -91,7 +97,7 @@ button.select-trigger {
 .date-control input::-webkit-calendar-picker-indicator { display: none; }
 .date-control input:is([type=date],[type=datetime-local]) { padding-inline-end: 31px; }
 .date-control button.date-trigger {
-  position: absolute; right: 1px; bottom: 1px; width: 29px; height: calc(var(--control-height) - 2px);
+  position: absolute; right: 1px; bottom: 0; width: 29px; height: var(--control-height);
   min-height: 0; padding: 0; display: grid; place-items: center; color: var(--label); background: transparent; border: 0;
 }
 .date-control .lucide { --icon-size: 15px; }
