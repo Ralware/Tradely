@@ -1,4 +1,5 @@
 import { DateField } from '../components/common/DateField';
+import { AnchoredPopover } from '../components/common/AnchoredPopover';
 import { useState, useMemo, useRef } from 'react';
 import {
   Bell,
@@ -63,6 +64,7 @@ export default function ScreenerPage() {
   const [saving, save] = useState(false);
   const scan = useScan(),
     file = useRef<HTMLInputElement>(null),
+    searchInput = useRef<HTMLInputElement>(null),
     discovery = useInstrumentSearch(search, !!search);
   const q = useMemo(
     () => (draft.linked ? { ...draft, config: settings(research.values) } : draft),
@@ -233,29 +235,49 @@ export default function ScreenerPage() {
         </span>
         <div className="sc-search">
           <input
+            ref={searchInput}
             type="search"
+            role="combobox"
             aria-label="Instrument search"
+            aria-autocomplete="list"
+            aria-haspopup="listbox"
+            aria-expanded={!!search}
+            aria-controls={search ? 'sc-instrument-options' : undefined}
             placeholder="Add symbol or company"
             value={search}
             onChange={(e) => find(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') find('');
-              if (e.key === 'Enter' && candidates.length) void add(candidates[0].instrument_id);
+              else if (e.key === 'ArrowDown' && candidates.length) {
+                e.preventDefault();
+                document.querySelector<HTMLButtonElement>('#sc-instrument-options button')?.focus();
+              } else if (e.key === 'Enter' && candidates.length) void add(candidates[0].instrument_id);
             }}
           />
-          {search && (
-            <div className="sc-options">
-              {candidates.map((i) => (
-                <button key={i.instrument_id} onClick={() => void add(i.instrument_id)}>
-                  {i.symbol} · {i.exchange}
-                  <small>{i.name}</small>
-                </button>
-              ))}
-              {!candidates.length && (
-                <p>{discovery.loading ? 'Searching…' : discovery.error || 'No supported listings'}</p>
-              )}
-            </div>
-          )}
+          <AnchoredPopover open={!!search} anchorRef={searchInput} className="sc-options"
+            id="sc-instrument-options" role="listbox" aria-label="Instrument search results"
+            onDismiss={() => find('')} minWidth={Math.min(Math.max(searchInput.current?.offsetWidth ?? 0, 220), 330)}
+            maxWidth={360} maxHeight={320}>
+            {candidates.map((i, index) => (
+              <button key={i.instrument_id} role="option" aria-selected={false}
+                onKeyDown={(e) => {
+                  const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('#sc-instrument-options button'));
+                  const next = e.key === 'ArrowDown' ? index + 1 : e.key === 'ArrowUp' ? index - 1 : -1;
+                  if (e.key === 'Escape') { e.preventDefault(); find(''); searchInput.current?.focus(); }
+                  else if (next >= 0 && rows[next]) { e.preventDefault(); rows[next].focus(); }
+                  else if (e.key === 'ArrowUp' && index === 0) { e.preventDefault(); searchInput.current?.focus(); }
+                  else if (e.key === 'Home') { e.preventDefault(); rows[0]?.focus(); }
+                  else if (e.key === 'End') { e.preventDefault(); rows.at(-1)?.focus(); }
+                }}
+                onClick={() => void add(i.instrument_id)}>
+                {i.symbol} · {i.exchange}
+                <small>{i.name}</small>
+              </button>
+            ))}
+            {!candidates.length && (
+              <p role="status">{discovery.loading ? 'Searching…' : discovery.error || 'No supported listings'}</p>
+            )}
+          </AnchoredPopover>
         </div>
         <label>Default</label>
         <Select

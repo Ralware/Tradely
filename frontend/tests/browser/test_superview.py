@@ -160,6 +160,118 @@ def chart_data_window(chart):
     return max(start, first), min(end, last)
 
 
+def test_watchlist_sidebar_tracks_chart_width_without_recreating_chart(page, site):
+    polls, _, _ = market_fixture(page)
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto(site + VIEW)
+    section = page.get_by_role("region", name="SuperView", exact=True)
+    expect(section.get_by_label("Chart readout", exact=True)).to_contain_text("O ", timeout=15_000)
+    indicator_values = page.request.get(site + "/api/indicator-preferences").json()["values"]
+    assert indicator_values["superview_smc_v1"]["enabled"]
+    assert indicator_values["superview_squeeze_v1"]["enabled"]
+    sidebar = page.locator("#superview-watchlist")
+    chart = section.locator(".chart-stage")
+    toggle = page.locator(".sv-utilities button[aria-label='Watchlist']")
+    canvases = chart.locator("canvas")
+    page.wait_for_timeout(1_000)
+    initial_width = chart.evaluate("node => node.getBoundingClientRect().width")
+    initial_range = chart.get_attribute("data-visible-time-from"), chart.get_attribute("data-visible-time-to")
+    canvas_count = canvases.count()
+    chart.evaluate("node => { node.__watchlistCanvases = [...node.querySelectorAll('canvas')]; }")
+    page.evaluate("""() => {
+      window.__watchlistSamples = [];
+      window.__watchlistTransitions = [];
+      document.querySelector('.superview').addEventListener('transitionend', event => {
+        if (event.propertyName === 'grid-template-columns') window.__watchlistTransitions.push(event.elapsedTime * 1000);
+      });
+      const sizes = new ResizeObserver(entries => {
+        for (const entry of entries) window.__watchlistSamples.push([
+          entry.target.id === 'superview-watchlist' ? 'rail' : 'chart', entry.contentRect.width, performance.now(),
+        ]);
+      });
+      sizes.observe(document.querySelector('#superview-watchlist'));
+      sizes.observe(document.querySelector('.chart-stage'));
+    }""")
+    toggle.click()
+    expect(sidebar).to_have_attribute("data-expanded", "true")
+    page.wait_for_timeout(280)
+    expanded_width = chart.evaluate("node => node.getBoundingClientRect().width")
+    samples = page.evaluate("window.__watchlistSamples")
+    transitions = page.evaluate("window.__watchlistTransitions")
+    assert expanded_width < initial_width - 100
+    assert any(target == "rail" and 1 < rail_width < 370 for target, rail_width, _ in samples)
+    assert any(target == "chart" and expanded_width < chart_width < initial_width
+               for target, chart_width, _ in samples)
+    assert transitions and abs(transitions[0] - 220) <= 5
+    opened_range = chart.get_attribute("data-visible-time-from"), chart.get_attribute("data-visible-time-to")
+    assert opened_range == initial_range
+    assert canvases.count() == canvas_count
+    assert chart.evaluate("node => node.__watchlistCanvases.every((canvas, i) => node.querySelectorAll('canvas')[i] === canvas)")
+    assert polls["history"] == 1
+    row = sidebar.locator(".quote-entry button[aria-current=true]")
+    expect(row).to_be_visible()
+    expect(row).not_to_have_attribute("data-tooltip")
+    expect(row).not_to_have_attribute("title")
+    row.hover()
+    page.wait_for_timeout(700)
+    expect(page.locator('[role="tooltip"]')).to_have_count(0)
+
+    # Reversals during the transition must settle at the latest requested state.
+    for _ in range(4):
+        toggle.click()
+        page.wait_for_timeout(45)
+    expect(sidebar).to_have_attribute("data-expanded", "true")
+    page.wait_for_timeout(280)
+    expect(sidebar).to_have_css("visibility", "visible")
+    assert chart.evaluate("node => [...node.querySelectorAll('canvas')].length") == canvas_count
+    assert polls["history"] == 1
+    previous_poll = polls["poll"]
+    page.wait_for_timeout(2_100)
+    assert polls["poll"] > previous_poll
+    expect(section.get_by_label("Data freshness", exact=True)).to_have_text("Live")
+
+    # Reverse a close during an active viewport resize, then change timeframe while closing.
+    toggle.click()
+    page.wait_for_timeout(45)
+    page.set_viewport_size({"width": 1580, "height": 900})
+    toggle.click()
+    expect(sidebar).to_have_attribute("data-expanded", "true")
+    page.wait_for_timeout(280)
+    resized_open_width = chart.evaluate("node => node.getBoundingClientRect().width")
+    assert resized_open_width < initial_width - 100
+    assert (chart.get_attribute("data-visible-time-from"), chart.get_attribute("data-visible-time-to")) == initial_range
+    toggle.click()
+    page.wait_for_timeout(45)
+    section.get_by_role("group", name="Timeframe").get_by_role("button", name="4h", exact=True).click()
+    page.wait_for_url("**interval=4h")
+    expect(section.get_by_label("Chart readout", exact=True)).to_contain_text("O ", timeout=15_000)
+    expect(sidebar).to_have_attribute("data-expanded", "false")
+
+    # A symbol switch during an opening transition must keep the live chart instance.
+    toggle.click()
+    page.wait_for_timeout(45)
+    section.get_by_role("button", name="BTCUSDT", exact=True).click()
+    expect(page.get_by_role("dialog", name="Symbol search").get_by_role("option", name=re.compile("ETHUSDT"))).to_be_visible()
+    page.get_by_role("dialog", name="Symbol search").get_by_role("option", name=re.compile("ETHUSDT")).click()
+    page.wait_for_url("**instrument=crypto%3ABINANCE%3AETHUSDT**")
+    expect(section.get_by_label("Chart readout", exact=True)).to_contain_text("O ", timeout=15_000)
+    expect(sidebar).to_have_attribute("data-expanded", "true")
+    assert chart.evaluate("node => [...node.querySelectorAll('canvas')].length") == canvas_count
+    assert chart.evaluate("node => node.__watchlistCanvases.every((canvas, i) => node.querySelectorAll('canvas')[i] === canvas)")
+    final_range = chart.get_attribute("data-visible-time-from"), chart.get_attribute("data-visible-time-to")
+    history_after_switch = polls["history"]
+
+    page.emulate_media(reduced_motion="reduce")
+    toggle.click()
+    expect(sidebar).to_have_attribute("data-expanded", "false")
+    expect(sidebar).to_have_css("visibility", "hidden")
+    page.wait_for_timeout(20)
+    closed_width = chart.evaluate("node => node.getBoundingClientRect().width")
+    assert closed_width > resized_open_width + 100
+    assert (chart.get_attribute("data-visible-time-from"), chart.get_attribute("data-visible-time-to")) == final_range
+    assert polls["history"] == history_after_switch
+
 def expect_time_range(page, chart, expected, tolerance=1, note=""):
     page.wait_for_timeout(450)
     actual = chart_data_window(chart)
@@ -595,6 +707,11 @@ def test_superview_pane_settings_and_fullscreen(page, site):
 
     page.get_by_role("button", name="Fullscreen", exact=True).click()
     expect(page.locator(":fullscreen")).to_have_count(1)
+    watchlist_toggle = page.locator(".sv-utilities button[aria-label='Watchlist']")
+    watchlist_toggle.click()
+    expect(page.locator("#superview-watchlist")).to_have_attribute("data-expanded", "true")
+    watchlist_toggle.click()
+    expect(page.locator("#superview-watchlist")).to_have_attribute("data-expanded", "false")
     page.get_by_role("button", name="Exit fullscreen", exact=True).click()
     expect(page.locator(":fullscreen")).to_have_count(0)
 
@@ -769,7 +886,13 @@ def test_drawing_and_alert_persistence(page, site):
     button("Line tools").click()
     button("Horizontal line").click()
     page.locator(".research-canvas").click(position={"x": 400, "y": 180})
-    expect(page.get_by_role("group", name="Selected drawing")).to_contain_text("Horizontal line")
+    selected_drawing = page.get_by_role("group", name="Selected drawing")
+    expect(selected_drawing).to_contain_text("Horizontal line")
+    watchlist_toggle = page.locator(".sv-utilities button[aria-label='Watchlist']")
+    watchlist_toggle.click()
+    expect(selected_drawing).to_contain_text("Horizontal line")
+    watchlist_toggle.click()
+    expect(selected_drawing).to_contain_text("Horizontal line")
     button("Alert").click()
     page.get_by_label("Price level").fill("1")
     button("Create alert").click()

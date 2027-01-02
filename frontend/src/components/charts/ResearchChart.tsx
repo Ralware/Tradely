@@ -1,6 +1,6 @@
 import { MarketStatus, marketState } from '../common/MarketStatus';
 import { exactTimeIndex, lowerBound } from '../../utils/timeIndex';
-import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
   CandlestickSeries, CrosshairMode, HistogramSeries, LineStyle, createChart,
   type IChartApi, type IPaneApi, type ISeriesApi, type Logical, type MouseEventParams, type Time, type TickMarkType, type UTCTimestamp,
@@ -106,7 +106,7 @@ function saveViewport(key: string, range: LogicalRange, candles: readonly Reconc
   } catch { /* Optional. */ }
 }
 
-export function ResearchChart({
+export const ResearchChart = memo(function ResearchChart({
   ref, source, liveHistory, contextKey, viewKey, instrument, title, timeframe, market, exchange, metadata, timezone, grid, smc, squeeze, selecting, onSelectStart, onReplayFollow, onOlder,
   chartType = 'candlestick', onDrawingSurface, indicatorOptions,
 }: Props) {
@@ -235,9 +235,12 @@ export function ResearchChart({
   useLayoutEffect(() => {
     if (!container.current) return;
     const element = container.current;
+    const width = Math.max(1, Math.round(element.clientWidth));
+    const height = Math.max(1, Math.round(element.clientHeight));
     const api = createChart(element, {
       ...chartStyle,
-      autoSize: true,
+      width,
+      height,
       grid: { vertLines: { color: '#484848', style: LineStyle.SparseDotted },
         horzLines: { color: '#484848', style: LineStyle.SparseDotted } },
       rightPriceScale: { borderVisible: false, minimumWidth: 72, tickMarkDensity: 4, scaleMargins: { top: .07, bottom: .15 } },
@@ -245,6 +248,69 @@ export function ResearchChart({
         lockVisibleTimeRangeOnResize: true, shiftVisibleRangeOnNewBar: true },
       crosshair: normalCrosshair(),
     });
+    let lastWidth = width;
+    let lastHeight = height;
+    let resizeFrame = 0;
+    let releaseLayoutResizeFrame = 0;
+    let layoutResize = false;
+    let layoutTransitioning = false;
+    let pendingSize: { width: number; height: number; force: boolean } | null = null;
+    const layoutRoot = element.closest('.superview');
+    function holdLayoutResize() {
+      layoutResize = true;
+      if (releaseLayoutResizeFrame) cancelAnimationFrame(releaseLayoutResizeFrame);
+      releaseLayoutResizeFrame = requestAnimationFrame(() => {
+        releaseLayoutResizeFrame = 0;
+        if (!layoutTransitioning) layoutResize = false;
+      });
+    }
+    function scheduleResize(nextWidth = element.clientWidth, nextHeight = element.clientHeight, force = false) {
+      pendingSize = { width: nextWidth, height: nextHeight, force: force || Boolean(pendingSize?.force) };
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        const size = pendingSize;
+        pendingSize = null;
+        if (!size || !element.isConnected) return;
+        const nextWidth = Math.max(1, Math.round(size.width));
+        const nextHeight = Math.max(1, Math.round(size.height));
+        if (!size.force && nextWidth === lastWidth && nextHeight === lastHeight) return;
+        layoutResize = true;
+        try { api.resize(nextWidth, nextHeight, size.force); }
+        finally { holdLayoutResize(); }
+        lastWidth = nextWidth;
+        lastHeight = nextHeight;
+        if (size.force) publishAxis(api.timeScale());
+      });
+    }
+    const resizeObserver = new ResizeObserver(entries => {
+      const entry = entries.at(-1);
+      if (entry) scheduleResize(entry.contentRect.width, entry.contentRect.height);
+    });
+    resizeObserver.observe(element);
+    function isLayoutTransition(event: Event) {
+      return event.target === layoutRoot && (event as TransitionEvent).propertyName === 'grid-template-columns';
+    }
+    function startLayoutTransition(event: Event) {
+      if (!isLayoutTransition(event)) return;
+      layoutTransitioning = true;
+      layoutResize = true;
+      if (releaseLayoutResizeFrame) cancelAnimationFrame(releaseLayoutResizeFrame);
+      releaseLayoutResizeFrame = 0;
+    }
+    function finishLayoutTransition(event: Event) {
+      if (!isLayoutTransition(event)) return;
+      layoutTransitioning = false;
+      scheduleResize(element.clientWidth, element.clientHeight, true);
+    }
+    function cancelLayoutTransition(event: Event) {
+      if (!isLayoutTransition(event)) return;
+      layoutTransitioning = false;
+      scheduleResize(element.clientWidth, element.clientHeight, true);
+    }
+    layoutRoot?.addEventListener('transitionrun', startLayoutTransition);
+    layoutRoot?.addEventListener('transitionend', finishLayoutTransition);
+    layoutRoot?.addEventListener('transitioncancel', cancelLayoutTransition);
     const series = api.addSeries(CandlestickSeries, {
       borderVisible: false, priceLineVisible: false, lastValueVisible: false,
     });
@@ -312,7 +378,7 @@ export function ResearchChart({
     };
     let timer = 0;
     const save = (range: LogicalRange | null) => {
-      if (!range) return;
+      if (!range || layoutResize || layoutTransitioning) return;
       publishAxis(api.timeScale());
       if (changing.current || !sync.current?.candles.length) return;
       // Replay navigation is intentionally ephemeral: only live viewports persist.
@@ -354,6 +420,12 @@ export function ResearchChart({
     element.addEventListener('pointerup', rememberPane);
     return () => {
       window.clearTimeout(timer);
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+      if (releaseLayoutResizeFrame) cancelAnimationFrame(releaseLayoutResizeFrame);
+      resizeObserver.disconnect();
+      layoutRoot?.removeEventListener('transitionrun', startLayoutTransition);
+      layoutRoot?.removeEventListener('transitionend', finishLayoutTransition);
+      layoutRoot?.removeEventListener('transitioncancel', cancelLayoutTransition);
       // Navigation may beat the debounce. Persist only the pending live range,
       // without triggering the older-history request during teardown.
       pendingViewport.current?.();
@@ -559,7 +631,7 @@ export function ResearchChart({
     </div>
     <div ref={container} className="research-canvas" aria-label="SuperView price and indicator chart" />
   </div>;
-}
+});
 
 function logicalRange(from: number, to: number) {
   return { from: from as Logical, to: to as Logical };

@@ -10,7 +10,7 @@ import { ChartIcon, type ChartAction } from '../components/charts/ChartIcon';
 import '../styles/watchlist.css';
 import '../styles/superview.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type {  PointerEvent } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { useSelectedInstrument } from '../contexts/SelectedInstrumentContext';
 import { useChartCandles } from '../hooks/useChartCandles';
@@ -38,6 +38,7 @@ import { DateTimeField } from '../components/common/DateTimeField';
 import { Select } from '../components/common/Select';
 import { Dialog, DialogLayer } from '../components/common/Dialog';
 import { WatchlistSidebar } from '../components/watchlist/WatchlistSidebar';
+import { MarketStatus, marketState } from '../components/common/MarketStatus';
 import type { WatchlistItem } from '../types/api';
 import { compactTimeframe, defaultDaysFor, tvInterval } from '../utils/timeframes';
 import { instrumentPath } from '../utils/navigation';
@@ -137,10 +138,15 @@ export function SuperViewPage() {
     try { localStorage.setItem(SV_WATCHLIST_PREF, next ? 'expanded' : 'collapsed'); } catch { /* ignore */ }
   }
 
+  function setWatchlistTrackWidth(width: number) {
+    watchlistRailRef.current?.closest<HTMLElement>('.superview')
+      ?.style.setProperty('--sv-side-track', `${width + 4}px`);
+  }
+
   function saveWatchlistWidth(next: number) {
     const value = clampWatchlistWidth(next);
     setWatchlistWidth(value);
-    watchlistRailRef.current?.style.setProperty('width', `${value}px`);
+    setWatchlistTrackWidth(value);
     try { localStorage.setItem(SV_WATCHLIST_WIDTH_PREF, String(value)); } catch { /* ignore */ }
   }
 
@@ -161,7 +167,7 @@ export function SuperViewPage() {
     if (active.frame !== null) return;
     active.frame = requestAnimationFrame(() => {
       active.frame = null;
-      watchlistRailRef.current?.style.setProperty('width', `${active.width}px`);
+      setWatchlistTrackWidth(active.width);
     });
   }
 
@@ -211,6 +217,8 @@ export function SuperViewPage() {
   }, [dismissed, state, instrumentId, interval]);
   const supported = instrument?.capabilities?.historical_ohlcv !== false ? instrument : null;
   const live = useChartCandles(supported, interval, historyDays, !session && !selecting && !replayRouting);
+  const footerStatus = marketState({ market: live.marketStatus,
+    freshness: live.feedError ? 'disconnected' : live.freshness, pending: live.loading && !live.forming });
   const replayClose = session?.instant;
   const clockZone = preferences.timezone === 'utc' ? 'UTC'
     : session ? replayTimezone : live.timezone ?? exchangeClock(market, selected.exchange).timezone;
@@ -234,6 +242,14 @@ export function SuperViewPage() {
     instrumentId, currency: instrument?.price_currency ?? instrument?.currency, interval, days: historyDays, mode: source.mode, candles: source.candles,
     replayCeiling: session?.ceiling ?? (selectingTimeline ? selectingTimeline.closeAt(selectingTimeline.count - 1) : undefined),
   });
+  const indicatorOptions = useMemo(() => ({ entries: catalog.entries, comparison: comparison.values,
+    comparisonStatus: comparison.status }), [catalog.entries, comparison.values, comparison.status]);
+  const onSelectStart = useCallback((time: number | null) => {
+    const index = time === null ? -1 : selectingTimeline?.indexOfOpen(time) ?? -1;
+    if (index < 0 || index >= selectionBars.length) return;
+    setMessage(undefined);
+    dispatch({ type: 'start', index });
+  }, [selectionBars, selectingTimeline]);
   const catalogActive = (id: keyof typeof catalog.entries) => catalog.entries[id].enabled && catalog.entries[id].visible;
   const smcActive = catalogActive('superview_smc_v1');
   const squeezeActive = catalogActive('superview_squeeze_v1');
@@ -459,10 +475,10 @@ export function SuperViewPage() {
     void navigate(instrumentPath(instrument, { workspace: '/superview', interval: next }));
   }
 
-  function expandHistory() {
-    if (live.loading || live.error || !live.history || live.history.truncated || session || selecting || historyDays>= 3650) return;
+  const expandHistory = useCallback(() => {
+    if (live.loading || live.error || !live.history || live.history.truncated || session || selecting || historyDays >= 3650) return;
     setHistory({ key: viewKey, days: Math.min(3650, historyDays * 2) });
-  }
+  }, [historyDays, live.error, live.history, live.loading, selecting, session, viewKey]);
 
   function dateDialog() {
     setDate('');
@@ -558,7 +574,9 @@ export function SuperViewPage() {
     </AnchoredPopover>
   </div>;
 
-  return <section className="superview" aria-label="SuperView">
+  const sideTrack = desktop && (showNews || watchlistOpen && !focused) ? watchlistWidth + 4 : 0;
+  return <section className="superview" aria-label="SuperView"
+    style={{ '--sv-side-track': `${sideTrack}px` } as CSSProperties}>
     <header className="sv-top">
       <button popoverTarget="workspace-links" aria-label="Workspaces" title="Workspaces"><ChartIcon name="Workspaces" /></button>
       <nav id="workspace-links" popover="auto" aria-label="Workspaces">
@@ -625,14 +643,9 @@ export function SuperViewPage() {
         timeframe={interval} market={market} exchange={selected.exchange} grid={preferences.grid !== false} timezone={clockZone}
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
         chartType={chartType} onDrawingSurface={setDrawingSurface}
-        indicatorOptions={{ entries: catalog.entries, comparison: comparison.values, comparisonStatus: comparison.status }}
+        indicatorOptions={indicatorOptions}
         smc={screen?.config.superview_smc_v1 ?? smc} squeeze={screen?.config.superview_squeeze_v1 ?? squeeze} selecting={selecting} onOlder={expandHistory} onReplayFollow={setFollowing}
-        onSelectStart={time => {
-          const index = time === null ? -1 : selectingTimeline?.indexOfOpen(time) ?? -1;
-          if (index < 0 || index>= selectionBars.length) return;
-          setMessage(undefined);
-          dispatch({ type: 'start', index });
-        }} />}
+        onSelectStart={onSelectStart} />}
       {eventsOpen && instrument && drawingSurface && !replayRouting && !selecting && !switching &&
         <NewsMarkers category={eventCategory} relevance={eventRelevance} key={viewKey} surface={drawingSurface} candles={source.candles}
           instrumentId={instrument.instrument_id} asOf={replayClose == null ? undefined : replayClose/1000} />}
@@ -693,9 +706,7 @@ export function SuperViewPage() {
         {!selecting && <button type="button" aria-label="Fit" title="Fit" onClick={() => { rangeRequest.current = null; setRange(undefined); controls.current?.fit(); }} disabled={!source.candles.length}><ChartIcon name="Fit" /></button>}
         <ZoneClock zone={clockZone} />
         <span>{clockZone}</span>
-        {!session && !selecting && supported && <span tabIndex={0}>
-          {live.marketStatus === 'closed' ? 'Market closed' : live.freshness.replaceAll('_', ' ')}
-        </span>}
+        {!session && !selecting && supported && <MarketStatus state={footerStatus} />}
       </div>
     </footer>
     {!focused && <nav className="sv-utilities" aria-label="Chart utilities">
@@ -707,11 +718,11 @@ export function SuperViewPage() {
         onClose={() => { setNewsOpen(false); newsToggle.current?.focus(); }} />
     </section>}
     <aside id="superview-watchlist" ref={watchlistRailRef} aria-label="SuperView watchlist"
-       data-expanded={desktop && watchlistOpen && !focused} hidden={focused || !desktop || showNews} inert={!watchlistOpen || showNews}
-      style={{ width: `${watchlistWidth}px` }}>
+       data-expanded={desktop && watchlistOpen && !focused && !showNews}
+       hidden={!desktop || showNews} inert={!watchlistOpen || focused || showNews}>
       {desktop && <>
         <div role="separator" aria-label="Resize SuperView watchlist"
-          aria-orientation="vertical" aria-controls="superview-watchlist-panel" aria-valuemin={SV_MIN_WIDTH}
+          hidden={!watchlistOpen || focused || showNews} aria-orientation="vertical" aria-controls="superview-watchlist-panel" aria-valuemin={SV_MIN_WIDTH}
           aria-valuemax={SV_MAX_WIDTH} aria-valuenow={watchlistWidth} aria-valuetext={`${watchlistWidth} pixels`}
           tabIndex={watchlistOpen ? 0 : -1}
           onPointerDown={beginWatchlistResize} onPointerMove={resizeWatchlist} onLostPointerCapture={endWatchlistResize}

@@ -121,12 +121,10 @@ main:has(> .sc-page) {
 .sc-menu {
   max-height: min(52dvh, 420px);
   overflow: auto;
+  scrollbar-color: #414141 transparent;
+  overscroll-behavior: contain;
 }
 .sc-options {
-  position: absolute;
-  z-index: 5;
-  width: min(330px, 80vw);
-  top: 100%;
   padding: 5px;
 }
 .sc-options button {
@@ -324,8 +322,9 @@ dialog:has(.sc-catalog) {
   scrollbar-gutter: stable;
 }
 .sc-menu h3 {
+  position: sticky; top: 0; z-index: 1;
   color: var(--muted); font-size: 11px; letter-spacing: .055em; text-transform: uppercase;
-  background: var(--popup); padding: 10px 9px 6px; border-top: 1px solid var(--popup-border);
+  background: var(--popup); padding: 9px 9px 6px; border-top: 1px solid var(--popup-border);
 }
 .sc-menu button {
   margin: 0; width: 100%; text-align: left; justify-content: flex-start; padding: 7px 9px;
@@ -335,9 +334,13 @@ dialog:has(.sc-catalog) {
 .sc-menu button small { display: block; line-height: 16px; font-size: 12px; margin-top: 1px; }
 .sc-menu button b { font-weight: 500; }
 .sc-menu button svg { color: var(--muted); }
+.sc-menu button[aria-current=true], .sc-menu button[aria-current=true]:hover:enabled {
+  background: var(--popup-selected); color: var(--text);
+}
 .sc-menu button[aria-current=true] svg:last-child { color: var(--signal-buy); }
-.sc-menu button[aria-current=true] { background: var(--popup-selected); color: var(--active); }
-.sc-menu button:hover:enabled, .sc-options button:hover:enabled { background: var(--popup-hover); }
+.sc-menu button:hover:enabled:not([aria-current=true]),
+.sc-options button:hover:enabled { background: var(--popup-hover); }
+.sc-menu button:focus-visible, .sc-options button:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 .sc-options button { background: transparent; }
 .sc-catalog footer { margin-top: 9px; color: var(--muted); font-size: 12px; padding: 0 6px; }
 @media (max-width: 480px) {

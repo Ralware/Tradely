@@ -175,14 +175,6 @@ dialog .quote-list { margin: 0; height: 72dvh; }
 .instrument-news a { text-decoration: none; }
 .instrument-news a:hover { text-decoration: underline; }
 .instrument-news p { max-width: 100ch; font-size: 15px; line-height: 22px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.listing-details { border-top: 4px solid var(--rule); padding: 16px; height: min(36dvh,340px); overflow: auto; scrollbar-width: thin; }
-.listing-details > div { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.listing-details > div:first-child { align-items: center; gap: 16px; margin-bottom: 16px; font-size: 16px; }
-.listing-details small { display: block; font-size: 12px; }
-.listing-details > div:nth-child(3) { margin: 12px 0 4px; }
-.listing-details > div:nth-child(3) strong { font-size: 24px; line-height: 32px; }
-.listing-details dl { margin-top: 16px; }
-.listing-details dl > div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 @container (max-width: 1240px) {
   .rating-tables { gap: 24px; }
   .rating-tables table :is(th,td):first-child { width: 48%; }

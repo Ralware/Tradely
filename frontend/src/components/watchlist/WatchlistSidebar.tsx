@@ -1,9 +1,8 @@
 import { ArrowUp, ArrowDown, Clock3, ChevronDown, Ellipsis, PanelRightClose, Plus, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useSelectedInstrument } from '../../contexts/SelectedInstrumentContext';
-import { pricePrecisionFor } from '../../utils/precision';
 import type { WatchlistItem } from '../../types/api';
-import { formatCompact, formatNumber, formatPercent, formatSignedFixed } from '../../utils/format';
+import { pricePrecisionFor } from '../../utils/precision';
+import { formatNumber, formatPercent } from '../../utils/format';
 import { quoteDayChange, quoteDayChangePct, quoteLabel } from '../../utils/quotes';
 import { nextWatchlistSort } from '../../utils/watchlistSort';
 import { InstrumentSearch } from '../instruments/InstrumentSearch';
@@ -103,7 +102,7 @@ export function WatchlistSidebar({ selectedInstrumentId, onSelectInstrument, onC
         return <div className="quote-entry" key={key}>
           <button aria-current={key === selectedInstrumentId || undefined}
             aria-label={listing} aria-description={[quoteLabel(quote), formatNumber(quote?.price, digits), formatPercent(pct)].join(', ')}
-            data-tooltip={[listing, item.name, quoteLabel(quote)].filter(Boolean).join(' · ')} onClick={() => onSelectInstrument(item)}>
+            onClick={() => onSelectInstrument(item)}>
             <span><b className="ticker">{item.symbol}</b>
               {stale && <small role="img" aria-label="Stale quote"><Clock3 aria-hidden="true" /></small>}</span>
             <span>{formatNumber(quote?.price, digits)}</span>
@@ -114,23 +113,5 @@ export function WatchlistSidebar({ selectedInstrumentId, onSelectInstrument, onC
         </div>;
       })}
     </div>
-    {!onClose && <SelectedDetails/>}
   </div>;
-}
-
-function SelectedDetails() {
-  const { instrument, quote, symbol, name, exchange, currency } = useSelectedInstrument();
-  if (!instrument) return null;
-  const digits = pricePrecisionFor(quote?.last, instrument);
-  return <section className="listing-details" aria-label="Selected instrument">
-    <div><strong>{symbol}</strong><small>{name}</small></div>
-    <small>{exchange} · {quote?.marketStatus || 'Session unknown'}{quote?.isStale && ' · Stale quote'}</small>
-    <div><strong>{formatNumber(quote?.last, digits)}</strong> {currency}
-      <b data-tone={tone(quote?.change)}>{formatSignedFixed(quote?.change, digits)} {formatPercent(quote?.changePct, 2, true)}</b>
-    </div>
-    {quote?.observationAt && <small>As of {new Date(quote.observationAt).toLocaleString()}</small>}
-    {quote && <dl>{([['Day high', quote.high], ['Day low', quote.low], ['Volume', quote.volume]] as const)
-      .map(([label, value]) => value != null && <div key={label}><dt>{label}</dt>
-        <dd>{label === 'Volume' ? formatCompact(value) : formatNumber(value, digits)}</dd></div>)}</dl>}
-  </section>;
 }

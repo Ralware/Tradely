@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from playwright.sync_api import expect
-from test_superview import VIEW, market_fixture
+from test_superview import BTC, VIEW, market_fixture
 
 POPUP = "rgb(10, 10, 10)"
 
@@ -19,6 +19,13 @@ def test_live_marker_portal_and_calendar(page, site):
     legend = page.get_by_label("Data freshness")
     expect(legend).to_have_text("Live", timeout=15000)
     dot = legend.locator(".market-status")
+    footer_clock = page.locator(".superview > footer .sv-clock")
+    footer_status = footer_clock.locator(".market-status")
+    expect(footer_clock).to_contain_text("UTC")
+    expect(footer_clock).not_to_contain_text("Live")
+    expect(footer_status).to_have_attribute("data-state", "live")
+    expect(footer_status).to_have_attribute("aria-label", "Live")
+    expect(footer_status).to_have_css("background-color", "rgb(8, 153, 129)")
     expect(dot).to_have_css("background-color", "rgb(8, 153, 129)")
     expect(dot).to_have_css("width", "7px")
     expect(dot).to_have_css("border-width", "0px")
@@ -50,9 +57,13 @@ def test_live_marker_portal_and_calendar(page, site):
     expect(calendar).to_have_count(0)
     expect(page.get_by_role("dialog", name="Go to date")).to_be_visible()
     page.keyboard.press("Escape")
+    if folder := os.getenv("TRADELY_SCREENSHOTS"):
+        page.locator(".superview > footer").screenshot(path=Path(folder) / "after-superview-footer.png", animations="disabled")
     page.evaluate("window.dispatchEvent(new Event('offline'))")
     expect(dot).to_have_attribute("data-state", "disconnected")
     expect(dot).to_have_css("background-color", "rgb(242, 54, 69)")
+    expect(footer_status).to_have_attribute("data-state", "disconnected")
+    expect(footer_status).to_have_css("background-color", "rgb(242, 54, 69)")
 
 
 def test_condition_theme_keyboard_and_viewport(page, site):
@@ -100,3 +111,54 @@ def test_select_fallback_keyboard(page, site):
     choice.press("Enter")
     choice.press("Escape")
     expect(page.get_by_role("dialog", name="Choose a condition")).to_be_visible()
+
+
+def test_screener_instrument_suggestions_are_themed_and_viewport_safe(page, site):
+    page.goto(site + "/screener")
+    search = page.get_by_role("combobox", name="Instrument search", exact=True)
+    search.fill("BTC")
+    popup = page.get_by_role("listbox", name="Instrument search results")
+    expect(popup).to_be_visible()
+    expect(popup).to_have_css("background-color", POPUP)
+    assert popup.evaluate("node => node.matches(':popover-open')")
+    first = popup.get_by_role("option").first
+    expect(first).to_be_visible()
+    first.hover()
+    expect(first).to_have_css("background-color", "rgb(23, 23, 23)")
+    capture(page, "instrument-search")
+
+    page.set_viewport_size({"width": 360, "height": 480})
+    bounds = popup.evaluate("node => { const r=node.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; }")
+    assert bounds["left"] >= 0 and bounds["right"] <= 360
+    assert bounds["top"] >= 0 and bounds["bottom"] <= 480
+    search.press("ArrowDown")
+    expect(first).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(search).to_be_focused()
+    expect(search).to_have_attribute("aria-expanded", "false")
+
+
+def test_watchlist_sidebar_fills_height_without_selected_summary(page, site):
+    market_fixture(page)
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.goto(site + "/analysis?instrument=" + BTC)
+    sidebar = page.locator("#overview-list .quote-list")
+    expect(sidebar).to_be_visible(timeout=15000)
+    expect(sidebar.locator(".listing-details")).to_have_count(0)
+    selected = sidebar.locator(".quote-entry button[aria-current=true]")
+    expect(selected).to_be_visible()
+    expect(sidebar.locator(".quote-entry")).to_have_count(2)
+    second_instrument = sidebar.get_by_role("button", name="ETHUSDT · BINANCE", exact=True)
+    expect(second_instrument).to_contain_text("100")
+    second_instrument.click()
+    expect(second_instrument).to_have_attribute("aria-current", "true")
+    geometry = sidebar.evaluate("""node => ({
+      height: node.getBoundingClientRect().height,
+      viewport: innerHeight,
+      bodyHeight: node.querySelector('.list-body').clientHeight,
+      overflowY: getComputedStyle(node.querySelector('.list-body')).overflowY,
+    })""")
+    assert abs(geometry["height"] - geometry["viewport"]) <= 2
+    assert geometry["bodyHeight"] > 0 and geometry["overflowY"] == "auto"
+    if folder := os.getenv("TRADELY_SCREENSHOTS"):
+        sidebar.screenshot(path=Path(folder) / "after-watchlist-sidebar.png", animations="disabled")

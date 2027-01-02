@@ -29,7 +29,7 @@ const edge = 8;
 export function AnchoredPopover({
   open, anchorRef, anchorElement, ref, align = 'start', preferAbove = false, preferRight = false, matchAnchorWidth = false,
   minWidth = 0, width, maxWidth, maxHeight = 288, gap = 4, initialFocus,
-  onDismiss, interactive = true, children, ...props
+  onDismiss, interactive = true, children, className, ...props
 }: AnchoredPopoverProps) {
   const localRef = useRef<HTMLDivElement>(null);
   const surfaceRef = ref ?? localRef;
@@ -150,7 +150,8 @@ export function AnchoredPopover({
 
   return createPortal(
     <div {...props} ref={surfaceRef} popover="manual" inert={!open}
-      data-open={open} data-interactive={interactive} aria-hidden={!open || undefined} className="anchored-popover">
+      data-open={open} data-interactive={interactive} aria-hidden={!open || undefined}
+      className={['anchored-popover', className].filter(Boolean).join(' ')}>
       {children}
     </div>,
     container,

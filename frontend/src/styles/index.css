@@ -95,7 +95,7 @@ summary { color: #dbdbdb; }
 details[open] > summary { margin-bottom: 16px; }
 [role=alert], [data-tone=negative] { color: var(--down); }
 [data-tone=positive] { color: var(--up); }
-[inert][data-expanded=false], [hidden] { display: none !important; }
+[inert][data-expanded=false]:not(#superview-watchlist), [hidden] { display: none !important; }
 .sr-only, .skip:not(:focus) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .skip:focus { position: fixed; inset: var(--space-1) auto auto var(--space-1); z-index: var(--layer-skip); padding: 10px; background: var(--panel); }
 .app { display: grid; grid-template-columns: 188px minmax(0,1fr); min-height: 100dvh; }

@@ -4,23 +4,27 @@
     [aria-label="Drawing tools"] [role=group], [aria-label="Selected drawing"]) {
   --control: var(--popup-selected);
   --control-hover: var(--popup-hover);
-  --control-border: #343434;
+  --control-border: var(--popup-border);
   --hover: var(--popup-hover);
   --field: var(--popup-field);
   --rule: var(--popup-border);
-  --focus-ring: 2px solid var(--accent);
+  --focus-ring: 2px solid var(--signal-buy);
+  --text: #d1d4dc;
   --label: #d1d4dc;
-  --muted: #9b9da6;
-  background: var(--popup);
+  --muted: #787b86;
+  background-color: var(--popup);
   color: var(--text);
   scrollbar-color: #414141 transparent;
 }
-:where(dialog, [popover], .research-drawing-context, .sc-options,
+:where(dialog, [popover], .research-drawing-context, [role=listbox], [role=menu], .sc-options,
     [aria-label="Drawing tools"] [role=group], [aria-label="Selected drawing"]) {
   border: 1px solid var(--popup-border);
-  border-radius: 8px;
-  padding: var(--space-5);
+  border-radius: 7px;
   box-shadow: 0 6px 22px #0006;
+}
+:where(dialog, [popover], .research-drawing-context, .sc-options,
+    [aria-label="Drawing tools"] [role=group], [aria-label="Selected drawing"]) {
+  padding: var(--space-5);
 }
 dialog { width: min(560px,94vw); max-height: 88dvh; overflow: auto; overscroll-behavior: contain; }
 dialog::backdrop { background: #000a; }
@@ -62,19 +66,21 @@ button.select-trigger {
 
 .market-status {
   --status-color: var(--muted);
-  display: inline-block; flex: none; width: 7px; height: 7px;
-  border-radius: 50%; background: var(--status-color); vertical-align: middle;
+  display: inline-flex; flex: none; align-self: center; position: relative;
+  width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%;
+  appearance: none; background-color: var(--status-color); vertical-align: middle;
 }
 .market-status[data-state=live] { --status-color: var(--live); }
 .market-status:is([data-state=connecting],[data-state=stale]) { --status-color: var(--warn); }
 .market-status[data-state=disconnected] { --status-color: var(--signal-sell); }
 .market-status:is([data-state=live],[data-state=connecting]) {
-  box-shadow: 0 0 5px 2px color-mix(in srgb, var(--status-color) 30%, transparent);
+  box-shadow: 0 0 4px 1px color-mix(in srgb, var(--status-color) 25%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .market-status:is([data-state=live],[data-state=connecting]) { animation: market-pulse 2s ease-in-out infinite; }
   @keyframes market-pulse {
-    50% { box-shadow: 0 0 6px 4px color-mix(in srgb, var(--status-color) 12%, transparent); }
+    0%, 100% { box-shadow: 0 0 3px 1px color-mix(in srgb, var(--status-color) 22%, transparent); }
+    50% { box-shadow: 0 0 6px 3px color-mix(in srgb, var(--status-color) 34%, transparent); }
   }
 }
 @media (forced-colors: active) {
