@@ -9,6 +9,7 @@ function LegacyRedirect() {
   return <Navigate to={{ pathname: "/", search, hash }} replace />;
 }
 const SuperViewPage = lazy(() => import("./pages/SuperViewPage").then(module => ({ default: module.SuperViewPage })));
+const ScreenerPage = lazy(() => import("./pages/ScreenerPage"));
 const PortfolioPage = lazy(() => import("./pages/PortfolioPage").then(module => ({ default: module.PortfolioPage })));
 const BacktestingPage = lazy(() => import("./pages/BacktestingPage").then(module => ({ default: module.BacktestingPage })));
 const NewsPage = lazy(() => import("./pages/NewsPage").then(module => ({ default: module.NewsPage })));
@@ -20,6 +21,7 @@ export function App() {
         <Route index element={<WatchlistPage />} />
         <Route path="analysis" element={<LegacyRedirect />} />
         <Route path="superview" element={<SuperViewPage />} />
+        <Route path="screener" element={<ScreenerPage />} />
         <Route path="portfolio" element={<PortfolioPage />} />
         <Route path="backtesting" element={<BacktestingPage />} />
         <Route path="news" element={<NewsPage />} />

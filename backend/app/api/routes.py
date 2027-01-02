@@ -10,12 +10,14 @@ from app.api import (
     market_data,
     portfolio,
     precomputed,
+    screener,
     streaming,
     watchlist,
 )
 
 router = APIRouter(prefix="/api")
 router.include_router(health.router)
+router.include_router(screener.router)
 router.include_router(precomputed.router)
 router.include_router(market_data.router)
 router.include_router(analysis.router)

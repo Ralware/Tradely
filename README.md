@@ -6,12 +6,13 @@ Tradely is a local market research workstation. A React and TypeScript client co
 | --- | --- |
 | [Watchlist](frontend/src/pages) at `/` | Search listings, follow quotes, compare historical returns and inspect technical ratings |
 | `/superview` | Change timeframes and chart types, study indicators, draw, set browser alerts and replay closed candles |
+| [Smart Screener](docs/smart-screener.md) at `/screener` | Combine timeframe-specific SMC, Squeeze Momentum and SuperTrend conditions, inspect matches, save local presets and open SuperView |
 | `/portfolio` | Record and close long and short positions and review valuations |
 | `/backtesting` | Configure an experiment, run or cancel jobs and inspect results, trades and saved runs |
 | `/news` | Browse international and market headlines by topic, country, publisher, date, watchlist or listing |
 | `/preferences.html` | Export and restore supported browser preferences |
 
-The older `/analysis`, `/dashboard`, `/stocks` and `/crypto` links open Watchlist. Binance and Yahoo Finance coverage, adjustment, delay and history vary by listing. Check timestamps, price basis and warnings before comparing data. Alerts require the appropriate chart to be open with live observations.
+The older `/analysis`, `/dashboard`, `/stocks` and `/crypto` links open Watchlist. Binance and Yahoo Finance coverage, adjustment, delay and history vary by listing. Check timestamps, price basis and warnings before comparing data. Price alerts require the appropriate chart to be open with live observations. Screener alerts require the saved query running in live mode on the open screener page and the local backend.
 
 Open **News → Event Intelligence** to compare historical observations and investigate differences between headline language and subsequent returns. Enable **News Events** on SuperView for chart markers. The [event research guide](docs/news-intelligence.md) covers timing, study filters, benchmarks, replay and limitations.
 

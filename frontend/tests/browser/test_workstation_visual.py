@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 ROUTES = (
     ("watchlist", "/", "Watchlist"),
     ("technicals", "/analysis?instrument=crypto%3ABINANCE%3ABTCUSDT&section=technicals", "Technical analysis"),
+    ("screener", "/screener", "Smart Screener"),
     ("portfolio", "/portfolio", "Portfolio"),
     ("backtesting", "/backtesting", "Backtesting"),
     ("news", "/news", "News"),
@@ -99,9 +100,10 @@ def test_dark_navigation_on_mobile_and_desktop(page, site):
     nav = page.get_by_role("navigation", name="Main")
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 850})
-        expect(nav.get_by_role("link")).to_have_count(5)
+        expect(nav.get_by_role("link")).to_have_count(6)
+        expect(nav.get_by_role("link", name="Smart Screener")).to_be_visible()
         expect(nav.get_by_role("link", name="Watchlist")).to_have_attribute("aria-current", "page")
-        expect(nav.locator('svg[aria-hidden="true"]')).to_have_count(5)
+        expect(nav.locator('svg[aria-hidden="true"]')).to_have_count(6)
 
 
 def capture_populated_workspaces(page, site, output):

@@ -17,6 +17,7 @@ from app.api.shared import (
     _market_target,
     _to_json_records,
 )
+from app.core.candle_finality import publication_delay
 from app.core.candle_repository import IDENTITY
 from app.core.instruments import parse_instrument_id
 from app.core.sessions import regular_session_windows
@@ -290,6 +291,7 @@ def candles(
         "verified_available": {"first": frame.index[0].isoformat(), "last": latest.isoformat(), "count": len(frame)},
         "action_basis_revision": frame.attrs.get("action_basis_revision"),
         "price_basis_status": frame.attrs.get("price_basis_status"), "price_basis_warning": frame.attrs.get("price_basis_warning"),
+        "publication_delay_seconds": publication_delay(frame.attrs.get("provider_id")).total_seconds(),
         "last_candle_at": latest.isoformat(), "count": len(frame),
         "candles": _to_json_records(frame),
         "warnings": warnings,

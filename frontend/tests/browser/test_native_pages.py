@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 @pytest.mark.parametrize("path", [
     "/", "/analysis?instrument=global%3ANASDAQ%3AMSFT",
     "/superview?instrument=crypto%3ABINANCE%3ABTCUSDT", "/portfolio",
-    "/backtesting", "/news", "/preferences.html", "/stocks", "/crypto", "/dashboard", "/missing",
+    "/backtesting", "/screener", "/news", "/preferences.html", "/stocks", "/crypto", "/dashboard", "/missing",
 ])
 def test_native_pages(page, site, path):
     errors = []
@@ -15,10 +15,12 @@ def test_native_pages(page, site, path):
     expect(page.locator("main")).to_be_visible()
     if path.startswith("/superview"):
         page.get_by_role("button", name="Workspaces").click()
-        expect(page.get_by_role("navigation", name="Workspaces").get_by_role("link")).to_have_count(5)
+        expect(page.get_by_role("navigation", name="Workspaces").get_by_role("link")).to_have_count(6)
+        expect(page.get_by_role("navigation", name="Workspaces").get_by_role("link", name="Smart Screener")).to_have_attribute("href", "/screener")
         page.keyboard.press("Escape")
     elif path != "/preferences.html":
-        expect(page.get_by_role("navigation", name="Main").get_by_role("link")).to_have_count(5)
+        expect(page.get_by_role("navigation", name="Main").get_by_role("link")).to_have_count(6)
+        expect(page.get_by_role("navigation", name="Main").get_by_role("link", name="Smart Screener")).to_have_attribute("href", "/screener")
     if path.startswith(("/analysis", "/superview")):
         expect(page.locator("canvas").first).to_be_visible(timeout=15000)
     page.wait_for_timeout(600)

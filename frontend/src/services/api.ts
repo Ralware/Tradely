@@ -63,7 +63,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 45_000;
   let timedOut = false;
-  const timeoutId = window.setTimeout(() => {
+  const timeoutId = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
@@ -150,7 +150,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       error instanceof Error ? error.message : 'Network request failed. Is the backend running?',
     );
   } finally {
-    window.clearTimeout(timeoutId);
+    globalThis.clearTimeout(timeoutId);
     externalSignal?.removeEventListener('abort', forwardAbort);
   }
 }

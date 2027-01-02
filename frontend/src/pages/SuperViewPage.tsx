@@ -1,7 +1,9 @@
 import { NewsMarkers } from '../components/charts/NewsMarkers';
 import { CalendarRss, ChevronDown, Download, Ellipsis, X, StepBack, StepForward, Play, Pause } from 'lucide-react';
 import { StockNewsPreview } from '../components/analysis/StockNewsPreview';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { settings as screenSettings, visibleSettings } from '../screener/snapshot';
+import { history as screenHistory } from '../screener/scan';
 import { workspaces } from '../components/layout/workspaces';
 import { ChartIcon, type ChartAction } from '../components/charts/ChartIcon';
 import '../styles/watchlist.css';
@@ -188,6 +190,18 @@ export function SuperViewPage() {
   const selecting = replay.phase === 'SELECTING_START' && replayScope === instrumentId && sessionInterval === interval;
   const replayRouting = replayScope === instrumentId && pendingFrame.current?.interval === interval;
   const research = useResearchIndicators();
+  const { state } = useLocation();
+  const [dismissed, dismissScreen] = useState(false);
+  const screen = useMemo(() => {
+    const request = state?.screen;
+    if (dismissed || !request || request.instrumentId !== instrumentId || request.interval !== interval) return;
+    try {
+      const config = visibleSettings(screenSettings(request.config));
+      const cutoff = Number.isFinite(request.cutoff) ? Number(request.cutoff) : undefined;
+      const time = Number.isFinite(request.time) ? Number(request.time) : undefined;
+      return { config, cutoff, time };
+    } catch { return; }
+  }, [dismissed, state, instrumentId, interval]);
   const supported = instrument?.capabilities?.historical_ohlcv !== false ? instrument : null;
   const live = useChartCandles(supported, interval, historyDays, !session && !selecting && !replayRouting);
   const replayClose = session?.instant;
@@ -243,6 +257,41 @@ export function SuperViewPage() {
       ...live.replayDiagnostics, readiness: live.replayGate.kind, phase: replay.phase, cursor };
     console.debug('[Tradely replay]', report);
   }, [instrumentId, interval, live.replayIdentity, live.replayDiagnostics, live.replayGate.kind, replay.phase, cursor]);
+
+  const appliedScreen = useRef<typeof screen>(undefined);
+  useEffect(() => {
+    if (!instrument || !screen || appliedScreen.current === screen) return;
+    if (!screen.cutoff) {
+      if (live.loading || !live.confirmed.length) return;
+      appliedScreen.current = screen;
+      goToRequest.current = screen.time ?? null;
+      return;
+    }
+    const cutoff = screen.cutoff;
+    const controller = new AbortController();
+    setMessage('Loading historical screen…');
+    void marketService.getCandles({ instrumentId, interval, days: defaultDaysFor(interval),
+      endAt: new Date(cutoff).toISOString() }, controller.signal).then(response => {
+      if (controller.signal.aborted) return;
+      if (!isDatasetIdentity(response.dataset_identity)) throw Error();
+      const bars = screenHistory(response, instrument, interval, cutoff);
+      const frozen = freezeTimeline(bars, response.dataset_identity, cutoff);
+      if (!frozen.count || frozen.omitted) throw Error();
+      appliedScreen.current = screen;
+      frozenFrames.current.set(interval, frozen);
+      goToRequest.current = screen.time ?? null;
+      setReplayDrawingId(crypto.randomUUID());
+      setReplayScope(instrumentId);
+      setSessionInterval(interval);
+      setReplayTimezone(clockZone);
+      setMessage(undefined);
+      dispatch({ type: 'select', timeline: frozen });
+      dispatch({ type: 'start', index: frozen.count - 1 });
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage('Historical screen unavailable. Showing the live chart.');
+    });
+    return () => controller.abort();
+  }, [screen, instrument, instrumentId, interval, clockZone, live.loading, live.confirmed.length]);
 
   const resetReplay = useCallback(() => {
     switchRequest.current?.abort();
@@ -314,7 +363,7 @@ export function SuperViewPage() {
   }, [session, selecting, focused, setFocused, switching, exitReplay, newsOpen]);
 
   useEffect(() => {
-    if (live.loading || session || selecting) return;
+    if ((live.loading && !session) || (session && !screen) || selecting) return;
     if (rangeRequest.current !== null) {
       if (rangeRequest.current.key === viewKey) controls.current?.showRange(rangeRequest.current.since);
       rangeRequest.current = null;
@@ -323,7 +372,7 @@ export function SuperViewPage() {
       if (!controls.current?.goTo(goToRequest.current)) setMessage('That date is outside available history.');
       goToRequest.current = null;
     }
-  }, [live.loading, session, selecting, viewKey]);
+  }, [live.loading, session, selecting, viewKey, screen, live.confirmed.length]);
 
   function navigateSymbol(id: string) {
     setModal(null);
@@ -527,6 +576,10 @@ export function SuperViewPage() {
       }}>
         <Tool label="Indicators" onClick={() => {
           if (session) dispatch({ type: 'pause' });
+          if (screen) {
+            research.applyPresetForSession(screen.config);
+            dismissScreen(true);
+          }
           setModal('indicators');
         }} />
         <Tool label="Alert" onClick={() => setModal('alerts')} />
@@ -559,7 +612,7 @@ export function SuperViewPage() {
         metadata={session || selecting ? instrument : live.history?.priceMetadata ?? instrument}
         chartType={chartType} onDrawingSurface={setDrawingSurface}
         indicatorOptions={{ entries: catalog.entries, comparison: comparison.values, comparisonStatus: comparison.status }}
-        smc={smc} squeeze={squeeze} selecting={selecting} onOlder={expandHistory} onReplayFollow={setFollowing}
+        smc={screen?.config.superview_smc_v1 ?? smc} squeeze={screen?.config.superview_squeeze_v1 ?? squeeze} selecting={selecting} onOlder={expandHistory} onReplayFollow={setFollowing}
         onSelectStart={time => {
           const index = time === null ? -1 : selectingTimeline?.indexOfOpen(time) ?? -1;
           if (index < 0 || index>= selectionBars.length) return;

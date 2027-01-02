@@ -9,6 +9,10 @@
             "title": "SuperView"
         },
         {
+            "path": "/screener",
+            "title": "Smart Screener"
+        },
+        {
             "path": "/portfolio",
             "title": "Portfolio"
         },

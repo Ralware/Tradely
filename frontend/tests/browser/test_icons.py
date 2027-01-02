@@ -7,7 +7,8 @@ from test_superview import VIEW, market_fixture
 def test_lucide_navigation_and_native_indicators(page, site):
     page.goto(site + "/news")
     nav = page.get_by_role("navigation", name="Main")
-    expect(nav.locator("a > svg.lucide[aria-hidden=true]")).to_have_count(5)
+    expect(nav.locator("a > svg.lucide[aria-hidden=true]")).to_have_count(6)
+    expect(nav.get_by_role("link", name="Smart Screener").locator("svg.lucide")).to_have_count(1)
     for link in nav.get_by_role("link").all():
         expect(link).to_have_accessible_name(link.inner_text().strip())
         expect(link.locator("svg")).to_have_css("width", "20px")
