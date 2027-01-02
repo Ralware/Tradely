@@ -1,9 +1,10 @@
 import { memo, useLayoutEffect, useRef } from 'react';
 import { AreaSeries, ColorType, createChart, CrosshairMode, LineStyle, type UTCTimestamp } from 'lightweight-charts';
+import type { tone } from './presentation';
 import { formatFixed } from '../../utils/format';
 
 type Point = { time: number; value: number };
-type Props = { identity: string; prices: Point[]; digits: number; previous?: number | null; intraday: boolean };
+type Props = { identity: string; prices: Point[]; digits: number; previous?: number | null; intraday: boolean; tone: ReturnType<typeof tone> };
 
 function createOverview(element: HTMLDivElement) {
   const style = getComputedStyle(element);
@@ -16,15 +17,15 @@ function createOverview(element: HTMLDivElement) {
     handleScale: false, handleScroll: false,
     crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: '#707070' }, horzLine: { color: '#707070' } },
   });
-  const line = style.getPropertyValue('--up').trim();
+  const line = style.getPropertyValue('--label').trim();
   const series = chart.addSeries(AreaSeries, {
-    lineColor: line, lineWidth: 2, topColor: line + '33', bottomColor: line + '00', priceLineVisible: false,
+    lineColor: line, lastValueVisible: true, lineWidth: 2, topColor: line + '33', bottomColor: line + '00', priceLineVisible: false,
   });
   let prior: Point[] = [];
   let key = '';
   let precision = -1;
   let reference: ReturnType<typeof series.createPriceLine> | undefined;
-  function sync({ prices, digits, identity, previous, intraday }: Props) {
+  function sync({ prices, digits, identity, previous, intraday, tone }: Props) {
     const reset = key !== identity;
     if (reset || series.options().priceFormat.type !== 'custom' || precision !== digits) {
       precision = digits;
@@ -37,6 +38,10 @@ function createOverview(element: HTMLDivElement) {
     }
     if (!reference && previous != null && Number.isFinite(previous)) {
       reference = series.createPriceLine({ price: previous, title: 'Prev close', color: '#555555', lineWidth: 1, lineStyle: LineStyle.Dashed });
+    }
+    const color = getComputedStyle(element).getPropertyValue(tone === 'positive' ? '--up' : tone === 'negative' ? '--down' : '--label').trim();
+    if (series.options().lineColor !== color) {
+      series.applyOptions({ lineColor: color, topColor: color + '33', bottomColor: color + '00' });
     }
     if (prices === prior && !reset) return;
     const last = prices.at(-1)!;

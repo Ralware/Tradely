@@ -59,6 +59,7 @@ export function InstrumentOverview({ watchlistControl }: { watchlistControl: Rea
     }
   }, [instrument, instrumentId, interval, days, range, params]);
 
+  const rangeChange = (id: typeof range) => id === '1d' ? quote?.changePct : returns.get(id);
   const price = quote?.last ?? prices.at(-1)?.value;
   const digits = pricePrecisionFor(price, chart.history?.priceMetadata ?? instrument);
   const status = quote?.marketStatus ?? chart.marketStatus;
@@ -100,13 +101,13 @@ export function InstrumentOverview({ watchlistControl }: { watchlistControl: Rea
         : !symbol ? 'Select or add an instrument.' : 'Price history unavailable for this range.')}
         {enabled && !loading && <button onClick={chart.retry}>Retry</button>}</div>
         : <OverviewPriceChart identity={[instrumentId, interval, range].join('/')} prices={prices}
-          digits={digits} previous={range === '1d' ? previous : null}
+          digits={digits} tone={tone(rangeChange(range))} previous={range === '1d' ? previous : null}
           intraday={interval.endsWith('h') || interval.endsWith('m')}/>}
       {!unavailable && (chart.freshness === 'stale' || chart.error || chart.history?.freshness === 'stale') && <small>Stale history <button onClick={chart.retry}>Retry</button></small>}
     </div>
     {symbol && <div className="history-buttons" role="group" aria-label="Historical range">
       {ranges.map(([id, label]) => {
-        const change = id === '1d' ? quote?.changePct : returns.get(id);
+        const change = rangeChange(id);
         return <button key={id} aria-pressed={range === id} onClick={() => {
           const next = new URLSearchParams(params);
           next.set('range', id);
